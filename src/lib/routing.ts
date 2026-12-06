@@ -17,6 +17,7 @@ import {
   RouteOption,
   RoutePriority,
   Station,
+  TransitLine,
   TransitMode,
 } from "./types";
 
@@ -47,14 +48,84 @@ function calculatePolylineDistanceKm(coords: [number, number][]): number {
   return Math.round(km * 10) / 10;
 }
 
+export interface TimeScheduleContext {
+  hour: number;
+  minute: number;
+  totalMinutesOfDay: number;
+  isMorningPromo: boolean; // 05:00 - 06:59 WIB (TJ Rp 2.000)
+  isPeakHour: boolean; // 06:30 - 09:00 or 16:30 - 19:30
+  isNightAmari: boolean; // 22:00 - 04:59 WIB
+}
+
+export function getTimeScheduleContext(date?: Date | null): TimeScheduleContext {
+  const d = date ?? new Date();
+  const hour = d.getHours();
+  const minute = d.getMinutes();
+  const totalMinutesOfDay = hour * 60 + minute;
+
+  const isMorningPromo = hour >= 5 && hour < 7;
+  const isPeakHour =
+    (totalMinutesOfDay >= 390 && totalMinutesOfDay <= 540) || // 06:30 - 09:00
+    (totalMinutesOfDay >= 990 && totalMinutesOfDay <= 1170); // 16:30 - 19:30
+  const isNightAmari = hour >= 22 || hour < 5;
+
+  return {
+    hour,
+    minute,
+    totalMinutesOfDay,
+    isMorningPromo,
+    isPeakHour,
+    isNightAmari,
+  };
+}
+
+function parseClockMinutes(clock: string): number {
+  const match = clock.match(/(\d{1,2}):(\d{2})/);
+  if (!match) return 0;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+export function isLine24HourAmari(line: TransitLine): boolean {
+  return line.operatingHours.toLowerCase().includes("24 jam");
+}
+
+export function isLineOperatingAt(
+  line: TransitLine,
+  ctx: TimeScheduleContext
+): boolean {
+  if (isLine24HourAmari(line)) return true;
+
+  const startMin = parseClockMinutes(line.firstDeparture);
+  const endMin = parseClockMinutes(line.lastDeparture);
+  const effectiveEnd = endMin === 0 ? 1440 : endMin;
+
+  return ctx.totalMinutesOfDay >= startMin && ctx.totalMinutesOfDay <= effectiveEnd;
+}
+
+function getEffectiveHeadway(line: TransitLine, ctx: TimeScheduleContext): number {
+  if (ctx.isNightAmari && isLine24HourAmari(line)) {
+    return 15; // AMARI night headway ~15 min
+  }
+  if (ctx.isPeakHour) {
+    return line.peakHeadwayMinutes;
+  }
+  return line.headwayMinutes;
+}
+
 export function findNearestStations(
   lat: number,
   lng: number,
   allowedModes: TransitMode[],
-  limit = 6
+  limit = 6,
+  operatingStationIds?: Set<string>
 ): Array<{ station: Station; distanceKm: number }> {
   const modeSet = new Set(allowedModes);
-  return STATIONS.filter((s) => s.modes.some((m) => modeSet.has(m)))
+  return STATIONS.filter((s) => {
+    const modeOk = s.modes.some((m) => modeSet.has(m));
+    if (!modeOk) return false;
+    if (operatingStationIds && !operatingStationIds.has(s.id)) return false;
+    return true;
+  })
     .map((station) => ({
       station,
       distanceKm:
@@ -111,7 +182,7 @@ function buildAccessLeg(
       stage === "first_mile"
         ? `Lokasi berjarak ${roadKm.toFixed(
             1
-          )} km dari jaringan utama. Naik ojek/taksi online menuju ${
+          )} km dari koridor aktif. Naik ojek/taksi online menuju ${
             station.name
           } lalu lanjut transum.`
         : `Dari ${station.name}, naik ojek/taksi online sejauh ${roadKm.toFixed(
@@ -143,7 +214,10 @@ function buildAccessLeg(
   };
 }
 
-function calculateSingleLegFare(leg: RideLeg): number {
+function calculateSingleLegFare(
+  leg: RideLeg,
+  ctx: TimeScheduleContext
+): number {
   const distKm = leg.distanceKm;
   switch (leg.mode) {
     case "krl": {
@@ -155,15 +229,16 @@ function calculateSingleLegFare(leg: RideLeg): number {
       return Math.min(14000, 3000 + Math.min(11, stops) * 1000);
     }
     case "lrt_jabodebek": {
+      const maxCap = ctx.isPeakHour ? 20000 : 10000;
       if (distKm <= 1) return 5000;
       const raw = 5000 + Math.round((distKm - 1) * 700);
-      return Math.min(20000, Math.max(5000, Math.ceil(raw / 500) * 500));
+      return Math.min(maxCap, Math.max(5000, Math.ceil(raw / 500) * 500));
     }
     case "lrt_jakarta":
       return 5000;
     case "transjakarta":
     case "transjabodetabek":
-      return 3500;
+      return ctx.isMorningPromo ? 2000 : 3500;
     case "jaklingko":
       return 0;
     case "ka_bandara": {
@@ -180,7 +255,8 @@ function calculateSingleLegFare(leg: RideLeg): number {
 
 function calculateRouteFare(
   legs: RouteLeg[],
-  totalDistanceKm: number
+  totalDistanceKm: number,
+  ctx: TimeScheduleContext
 ): FareBreakdown {
   const rideLegs = legs.filter((l): l is RideLeg => l.type === "ride");
   const accessLegs = legs.filter((l): l is AccessLeg => l.type === "access");
@@ -213,17 +289,20 @@ function calculateRouteFare(
 
   const flushLrtJbd = () => {
     if (!lrtJbdActive) return;
+    const maxCap = ctx.isPeakHour ? 20000 : 10000;
     const raw =
       lrtJbdAccumulatedKm <= 1
         ? 5000
         : 5000 + Math.round((lrtJbdAccumulatedKm - 1) * 700);
-    const fare = Math.min(20000, Math.max(5000, Math.ceil(raw / 500) * 500));
+    const fare = Math.min(maxCap, Math.max(5000, Math.ceil(raw / 500) * 500));
     modeTotals.lrt_jabodebek = (modeTotals.lrt_jabodebek ?? 0) + fare;
     items.push({
       mode: "lrt_jabodebek",
       label: `LRT Jabodebek (${lrtJbdAccumulatedKm.toFixed(1)} km)`,
       amount: fare,
-      note: "Maks Rp 10.000 di luar jam sibuk / akhir pekan",
+      note: ctx.isPeakHour
+        ? "Tarif jam sibuk (maks Rp 20.000)"
+        : "Tarif luar jam sibuk (maks Rp 10.000)",
     });
     lrtJbdAccumulatedKm = 0;
     lrtJbdActive = false;
@@ -235,13 +314,13 @@ function calculateRouteFare(
       tjPaid = false;
       krlActive = true;
       krlAccumulatedKm += leg.distanceKm;
-      leg.fare = calculateSingleLegFare(leg);
+      leg.fare = calculateSingleLegFare(leg, ctx);
     } else if (leg.mode === "lrt_jabodebek") {
       flushKrl();
       tjPaid = false;
       lrtJbdActive = true;
       lrtJbdAccumulatedKm += leg.distanceKm;
-      leg.fare = calculateSingleLegFare(leg);
+      leg.fare = calculateSingleLegFare(leg, ctx);
     } else if (
       leg.mode === "transjakarta" ||
       leg.mode === "transjabodetabek"
@@ -249,13 +328,16 @@ function calculateRouteFare(
       flushKrl();
       flushLrtJbd();
       if (!tjPaid) {
-        modeTotals[leg.mode] = (modeTotals[leg.mode] ?? 0) + 3500;
-        leg.fare = 3500;
+        const tjFare = ctx.isMorningPromo ? 2000 : 3500;
+        modeTotals[leg.mode] = (modeTotals[leg.mode] ?? 0) + tjFare;
+        leg.fare = tjFare;
         items.push({
           mode: leg.mode,
           label: `${MODE_META[leg.mode].label} (flat)`,
-          amount: 3500,
-          note: "Rp 2.000 jika tap pukul 05:00–07:00 WIB",
+          amount: tjFare,
+          note: ctx.isMorningPromo
+            ? "Tarif Promo Pagi aktif (05:00–07:00 WIB)"
+            : "Rp 2.000 jika tap pukul 05:00–07:00 WIB",
         });
         tjPaid = true;
       } else {
@@ -265,7 +347,7 @@ function calculateRouteFare(
       flushKrl();
       flushLrtJbd();
       tjPaid = false;
-      const f = calculateSingleLegFare(leg);
+      const f = calculateSingleLegFare(leg, ctx);
       leg.fare = f;
       modeTotals[leg.mode] = (modeTotals[leg.mode] ?? 0) + f;
       items.push({
@@ -279,7 +361,6 @@ function calculateRouteFare(
   flushKrl();
   flushLrtJbd();
 
-  // Access legs (first-mile / last-mile)
   let accessEstimatedTotal = 0;
   for (const acc of accessLegs) {
     if (acc.estimatedFare > 0) {
@@ -300,7 +381,6 @@ function calculateRouteFare(
     0
   );
 
-  // JakLingko integration cap (Rp 10.000 max for MRT + LRTJ + TJ/Transjabo/Mikrotrans)
   const integratedBuckets = new Set<string>();
   for (const leg of rideLegs) {
     if (MODE_META[leg.mode].jaklingkoIntegrated) {
@@ -384,7 +464,13 @@ function calculateRouteFare(
 interface GraphEdge {
   toState: string;
   cost: number;
-  kind: "board" | "ride" | "alight" | "walk_transfer" | "access_start" | "access_end";
+  kind:
+    | "board"
+    | "ride"
+    | "alight"
+    | "walk_transfer"
+    | "access_start"
+    | "access_end";
   lineId?: string;
   fromStationId: string;
   toStationId: string;
@@ -422,7 +508,9 @@ function buildGraph(
   origin: LocationPoint,
   dest: LocationPoint,
   allowedModes: Set<TransitMode>,
-  priority: RoutePriority
+  priority: RoutePriority,
+  ctx: TimeScheduleContext,
+  enforceOperatingHours: boolean
 ): { adj: Map<string, GraphEdge[]>; startState: string; goalState: string } {
   const adj = new Map<string, GraphEdge[]>();
   const addEdge = (from: string, edge: GraphEdge) => {
@@ -437,14 +525,21 @@ function buildGraph(
   const transferBasePenalty =
     priority === "least_transfers" ? 28 : priority === "cheapest" ? 6 : 5;
 
+  const operatingStationIds = new Set<string>();
+
   for (const line of TRANSIT_LINES) {
     if (!allowedModes.has(line.mode)) continue;
-    const waitMin = Math.max(2, Math.round(line.headwayMinutes * 0.5));
+    if (enforceOperatingHours && !isLineOperatingAt(line, ctx)) continue;
+
+    const effHeadway = getEffectiveHeadway(line, ctx);
+    const waitMin = Math.max(2, Math.round(effHeadway * 0.5));
     const fareCost =
       priority === "cheapest" ? getModeFarePenalty(line.mode) * 2.8 : 0;
 
     for (let i = 0; i < line.stops.length; i++) {
       const stId = line.stops[i].stationId;
+      operatingStationIds.add(stId);
+
       const stationState = `S:${stId}`;
       const lineState = `L:${line.id}:${stId}`;
 
@@ -540,9 +635,13 @@ function buildGraph(
     });
   }
 
-  // Handle flexible origin (station OR arbitrary lat/lng via top 5 nearest stations)
+  // Flexible origin: if station is closed during AMARI night mode, automatically route to nearest open AMARI stop!
   let startState: string;
-  if (origin.kind === "station" && origin.stationId) {
+  if (
+    origin.kind === "station" &&
+    origin.stationId &&
+    (!enforceOperatingHours || operatingStationIds.has(origin.stationId))
+  ) {
     startState = `S:${origin.stationId}`;
   } else {
     startState = "VIRTUAL:ORIGIN";
@@ -550,7 +649,8 @@ function buildGraph(
       origin.lat,
       origin.lng,
       Array.from(allowedModes),
-      5
+      5,
+      enforceOperatingHours ? operatingStationIds : undefined
     );
     for (const { station } of candidates) {
       const acc = buildAccessLeg("first_mile", origin, station);
@@ -569,9 +669,12 @@ function buildGraph(
     }
   }
 
-  // Handle flexible destination
   let goalState: string;
-  if (dest.kind === "station" && dest.stationId) {
+  if (
+    dest.kind === "station" &&
+    dest.stationId &&
+    (!enforceOperatingHours || operatingStationIds.has(dest.stationId))
+  ) {
     goalState = `S:${dest.stationId}`;
   } else {
     goalState = "VIRTUAL:DEST";
@@ -579,7 +682,8 @@ function buildGraph(
       dest.lat,
       dest.lng,
       Array.from(allowedModes),
-      5
+      5,
+      enforceOperatingHours ? operatingStationIds : undefined
     );
     for (const { station } of candidates) {
       const acc = buildAccessLeg("last_mile", dest, station);
@@ -605,7 +709,9 @@ function runDijkstra(
   origin: LocationPoint,
   dest: LocationPoint,
   allowedModes: Set<TransitMode>,
-  priority: RoutePriority
+  priority: RoutePriority,
+  ctx: TimeScheduleContext,
+  enforceOperatingHours: boolean
 ): RouteOption | null {
   if (
     origin.kind === "station" &&
@@ -619,7 +725,9 @@ function runDijkstra(
     origin,
     dest,
     allowedModes,
-    priority
+    priority,
+    ctx,
+    enforceOperatingHours
   );
 
   const dist = new Map<string, number>();
@@ -708,7 +816,7 @@ function runDijkstra(
       distanceKm,
       rideMinutes: activeRide.rideMinutes,
       waitMinutes: activeRide.waitMinutes,
-      headwayMinutes: line.headwayMinutes,
+      headwayMinutes: getEffectiveHeadway(line, ctx),
       fare: 0,
       coordinates,
     });
@@ -716,7 +824,10 @@ function runDijkstra(
   };
 
   for (const edge of edges) {
-    if ((edge.kind === "access_start" || edge.kind === "access_end") && edge.accessLeg) {
+    if (
+      (edge.kind === "access_start" || edge.kind === "access_end") &&
+      edge.accessLeg
+    ) {
       flushRide();
       legs.push(edge.accessLeg);
     } else if (edge.kind === "board" && edge.lineId) {
@@ -753,7 +864,6 @@ function runDijkstra(
   const rideLegs = legs.filter((l): l is RideLeg => l.type === "ride");
   if (rideLegs.length === 0) return null;
 
-  // Insert in-station transfer instructions when switching lines at the same station
   const enrichedLegs: RouteLeg[] = [];
   for (let i = 0; i < legs.length; i++) {
     const curr = legs[i];
@@ -817,9 +927,12 @@ function runDijkstra(
     totalWaitMinutes +
     enrichedLegs
       .filter((l) => l.type !== "ride")
-      .reduce((s, l) => s + (l.type === "transfer" ? l.walkMinutes : l.minutes), 0);
+      .reduce(
+        (s, l) => s + (l.type === "transfer" ? l.walkMinutes : l.minutes),
+        0
+      );
 
-  const fare = calculateRouteFare(enrichedLegs, totalDistanceKm);
+  const fare = calculateRouteFare(enrichedLegs, totalDistanceKm, ctx);
   const transferCount = Math.max(0, rideLegs.length - 1);
   const modesUsed = Array.from(new Set(rideLegs.map((l) => l.mode)));
 
@@ -828,6 +941,18 @@ function runDijkstra(
     cheapest: { label: "Rute Paling Hemat", tag: "Termurah" },
     least_transfers: { label: "Paling Sedikit Transit", tag: "Minim Transit" },
   };
+
+  let timeContextNote: string | undefined;
+  const usesTj =
+    modesUsed.includes("transjakarta") ||
+    modesUsed.includes("transjabodetabek");
+  if (enforceOperatingHours && ctx.isNightAmari) {
+    timeContextNote =
+      "Mode Layanan Malam (AMARI 24 Jam): hanya menampilkan koridor 24 jam dan jalur rel yang masih beroperasi pada jam keberangkatan ini.";
+  } else if (ctx.isMorningPromo && usesTj) {
+    timeContextNote =
+      "Promo Pagi Transjakarta Rp 2.000 otomatis diterapkan (berangkat pukul 05:00–07:00 WIB).";
+  }
 
   return {
     id: `${priority}-${rideLegs.map((l) => l.lineId).join("_")}-${
@@ -847,6 +972,9 @@ function runDijkstra(
     transferCount,
     fare,
     modesUsed,
+    timeContextNote,
+    isNightAmariMode: enforceOperatingHours && ctx.isNightAmari,
+    isMorningPromo: ctx.isMorningPromo && usesTj,
   };
 }
 
@@ -854,8 +982,11 @@ export function findFlexibleTransitRoutes(
   origin: LocationPoint,
   dest: LocationPoint,
   allowedModes: TransitMode[],
-  primaryPriority: RoutePriority = "fastest"
+  primaryPriority: RoutePriority = "fastest",
+  departureDate?: Date | null,
+  enforceOperatingHours = true
 ): RouteOption[] {
+  const ctx = getTimeScheduleContext(departureDate);
   const modeSet = new Set(allowedModes);
   const priorities: RoutePriority[] = [
     primaryPriority,
@@ -868,7 +999,14 @@ export function findFlexibleTransitRoutes(
   const seenSignatures = new Set<string>();
 
   for (const p of priorities) {
-    const opt = runDijkstra(origin, dest, modeSet, p);
+    const opt = runDijkstra(
+      origin,
+      dest,
+      modeSet,
+      p,
+      ctx,
+      enforceOperatingHours
+    );
     if (!opt) continue;
     const sig = opt.legs
       .filter((l): l is RideLeg => l.type === "ride")
@@ -880,7 +1018,6 @@ export function findFlexibleTransitRoutes(
     }
   }
 
-  // Always offer an alternative without KA Bandara if KA Bandara was chosen
   if (
     modeSet.has("ka_bandara") &&
     results.some((r) => r.modesUsed.includes("ka_bandara")) &&
@@ -888,7 +1025,14 @@ export function findFlexibleTransitRoutes(
   ) {
     const budgetSet = new Set(modeSet);
     budgetSet.delete("ka_bandara");
-    const opt = runDijkstra(origin, dest, budgetSet, "cheapest");
+    const opt = runDijkstra(
+      origin,
+      dest,
+      budgetSet,
+      "cheapest",
+      ctx,
+      enforceOperatingHours
+    );
     if (opt) {
       const sig = opt.legs
         .filter((l): l is RideLeg => l.type === "ride")
@@ -919,6 +1063,96 @@ export function stationToLocationPoint(stationId: string): LocationPoint | null 
     lat: st.lat,
     lng: st.lng,
   };
+}
+
+export function buildShareableRouteUrl(
+  origin: LocationPoint,
+  dest: LocationPoint,
+  priority: RoutePriority,
+  customTimeStr: string | null
+): string {
+  const base =
+    typeof window !== "undefined"
+      ? `${window.location.origin}${window.location.pathname}`
+      : "https://jabotransit.vercel.app/";
+  const params = new URLSearchParams();
+
+  if (origin.kind === "station" && origin.stationId) {
+    params.set("from", origin.stationId);
+  } else {
+    params.set("fromLat", origin.lat.toFixed(5));
+    params.set("fromLng", origin.lng.toFixed(5));
+    params.set("fromName", origin.name.slice(0, 80));
+  }
+
+  if (dest.kind === "station" && dest.stationId) {
+    params.set("to", dest.stationId);
+  } else {
+    params.set("toLat", dest.lat.toFixed(5));
+    params.set("toLng", dest.lng.toFixed(5));
+    params.set("toName", dest.name.slice(0, 80));
+  }
+
+  if (priority !== "fastest") params.set("p", priority);
+  if (customTimeStr) params.set("time", customTimeStr);
+
+  return `${base}?${params.toString()}`;
+}
+
+export function formatWhatsAppRouteText(
+  origin: LocationPoint,
+  dest: LocationPoint,
+  route: RouteOption,
+  shareUrl: string,
+  departureTime: Date | null
+): string {
+  const startClock = departureTime ? formatClockAdd(departureTime, 0) : "";
+  const endClock = departureTime
+    ? formatClockAdd(departureTime, route.totalMinutes)
+    : "";
+
+  const lines: string[] = [
+    `*Panduan Rute JaboTransit*`,
+    `Dari: ${origin.name}`,
+    `Ke: ${dest.name}`,
+    `Estimasi: ${formatDuration(route.totalMinutes)} (${route.totalDistanceKm.toFixed(
+      1
+    )} km) | Tarif: ${formatRupiah(route.fare.finalTotal)}${
+      route.fare.isJaklingkoIntegrated ? " (Tarif Integrasi JakLingko)" : ""
+    }`,
+  ];
+
+  if (startClock && endClock) {
+    lines.push(`Perkiraan Waktu: ${startClock} - ${endClock} WIB`);
+  }
+
+  lines.push("", "*Langkah Perjalanan:*");
+
+  route.legs.forEach((leg, idx) => {
+    const num = idx + 1;
+    if (leg.type === "access") {
+      const dist =
+        leg.distanceKm < 1
+          ? `${leg.distanceMeters} m`
+          : `${leg.distanceKm.toFixed(1)} km`;
+      lines.push(
+        `${num}. [${leg.transportLabel}] ${leg.fromName} ke ${leg.toName} (${dist}, ±${leg.minutes} mnt${
+          leg.estimatedFare > 0 ? `, est. ${formatRupiah(leg.estimatedFare)}` : ""
+        })`
+      );
+    } else if (leg.type === "ride") {
+      lines.push(
+        `${num}. [${leg.lineCode}] Naik ${leg.lineName} (${leg.directionLabel}) dari ${leg.fromStationName} -> turun di ${leg.toStationName} (${leg.stopCount} perhentian, ±${leg.rideMinutes} mnt)`
+      );
+    } else {
+      lines.push(
+        `${num}. [Transit] ${leg.facility} (${leg.distanceMeters} m, ±${leg.walkMinutes} mnt) - ${leg.instructions}`
+      );
+    }
+  });
+
+  lines.push("", `Lihat peta & detail rute: ${shareUrl}`);
+  return lines.join("\n");
 }
 
 export function formatRupiah(amount: number): string {

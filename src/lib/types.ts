@@ -190,6 +190,21 @@ export interface RouteOption {
   transferCount: number;
   fare: FareBreakdown;
   modesUsed: TransitMode[];
+  timeContextNote?: string;
+  isNightAmariMode?: boolean;
+  isMorningPromo?: boolean;
+}
+
+export interface SavedPlace {
+  slot: "home" | "work" | "campus";
+  point: LocationPoint;
+}
+
+export interface RecentTrip {
+  id: string;
+  origin: LocationPoint;
+  dest: LocationPoint;
+  timestamp: number;
 }
 
 export interface LiveWeatherCity {

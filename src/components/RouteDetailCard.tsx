@@ -6,27 +6,43 @@ import {
   Bike,
   Bus,
   Car,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   CreditCard,
   Footprints,
+  Link2,
   MapPin,
+  MessageCircle,
+  Moon,
   Receipt,
   Repeat,
   Route as RouteIcon,
   ShieldCheck,
+  Sun,
   TrainFront,
   Umbrella,
 } from "lucide-react";
 import { MODE_META, STATION_MAP } from "@/lib/transitData";
-import { formatClockAdd, formatDuration, formatRupiah } from "@/lib/routing";
-import { RouteOption } from "@/lib/types";
+import {
+  buildShareableRouteUrl,
+  formatClockAdd,
+  formatDuration,
+  formatRupiah,
+  formatWhatsAppRouteText,
+} from "@/lib/routing";
+import { LocationPoint, RouteOption, RoutePriority } from "@/lib/types";
 
 interface RouteDetailCardProps {
   route: RouteOption;
   isSelected: boolean;
   departureTime: Date | null;
+  originPoint: LocationPoint | null;
+  destPoint: LocationPoint | null;
+  priority: RoutePriority;
+  customTimeStr: string | null;
   onSelect: () => void;
   onFocusStation: (stationId: string) => void;
 }
@@ -35,12 +51,61 @@ export default function RouteDetailCard({
   route,
   isSelected,
   departureTime,
+  originPoint,
+  destPoint,
+  priority,
+  customTimeStr,
   onSelect,
   onFocusStation,
 }: RouteDetailCardProps) {
   const [expandedStops, setExpandedStops] = useState<Record<number, boolean>>(
     {}
   );
+  const [copiedKind, setCopiedKind] = useState<"text" | "link" | null>(null);
+
+  const shareUrl = useMemo(() => {
+    if (!originPoint || !destPoint) return "https://jabotransit.vercel.app/";
+    return buildShareableRouteUrl(originPoint, destPoint, priority, customTimeStr);
+  }, [originPoint, destPoint, priority, customTimeStr]);
+
+  const handleCopy = async (kind: "text" | "link", e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!originPoint || !destPoint) return;
+    const payload =
+      kind === "link"
+        ? shareUrl
+        : formatWhatsAppRouteText(
+            originPoint,
+            destPoint,
+            route,
+            shareUrl,
+            departureTime
+          );
+    try {
+      await navigator.clipboard.writeText(payload);
+      setCopiedKind(kind);
+      setTimeout(() => setCopiedKind(null), 2000);
+    } catch {
+      // fallback for restricted clipboard contexts
+    }
+  };
+
+  const handleOpenWhatsApp = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!originPoint || !destPoint) return;
+    const text = formatWhatsAppRouteText(
+      originPoint,
+      destPoint,
+      route,
+      shareUrl,
+      departureTime
+    );
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(text)}`,
+      "_blank",
+      "noopener,noreferrer"
+    );
+  };
 
   const legSchedule = useMemo(() => {
     let cursorMin = 0;
@@ -121,6 +186,18 @@ export default function RouteDetailCard({
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <ShieldCheck className="w-3 h-3" />
                   Tarif Integrasi
+                </span>
+              )}
+              {route.isMorningPromo && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                  <Sun className="w-3 h-3" />
+                  Promo Pagi Rp 2rb
+                </span>
+              )}
+              {route.isNightAmariMode && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-zinc-900 text-zinc-100">
+                  <Moon className="w-3 h-3" />
+                  AMARI 24 Jam
                 </span>
               )}
             </div>
@@ -219,6 +296,62 @@ export default function RouteDetailCard({
       {/* Expanded Details */}
       {isSelected && (
         <div className="px-3.5 pb-4 pt-3 bg-[#F6F5F1] border-t border-zinc-200 space-y-3.5">
+          {/* Quick Share Actions (WhatsApp + Copy Guide + Copy Shareable URL) */}
+          <div className="grid grid-cols-3 gap-1.5">
+            <button
+              type="button"
+              onClick={handleOpenWhatsApp}
+              className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Kirim WA
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleCopy("text", e)}
+              className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-800 text-[11px] font-bold transition"
+            >
+              {copiedKind === "text" ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  Tersalin
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-zinc-500" />
+                  Salin Teks
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => handleCopy("link", e)}
+              className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-white hover:bg-zinc-50 border border-zinc-200 text-zinc-800 text-[11px] font-bold transition"
+            >
+              {copiedKind === "link" ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-700" />
+                  Tersalin
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-3.5 h-3.5 text-zinc-500" />
+                  Salin Link
+                </>
+              )}
+            </button>
+          </div>
+
+          {route.timeContextNote && (
+            <div className="rounded-lg bg-white border border-zinc-200 border-l-4 border-l-zinc-900 px-3 py-2 text-[11px] text-zinc-700 flex items-start gap-2">
+              {route.isNightAmariMode ? (
+                <Moon className="w-3.5 h-3.5 text-zinc-800 shrink-0 mt-0.5" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+              )}
+              <span>{route.timeContextNote}</span>
+            </div>
+          )}
           {/* Time breakdown bar */}
           <div className="grid grid-cols-3 gap-1.5 bg-white border border-zinc-200 rounded-lg p-2 text-center tabular-nums">
             <div>
