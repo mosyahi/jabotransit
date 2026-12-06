@@ -211,6 +211,7 @@ export default function JaboTransitApp() {
     ...MODE_ORDER,
   ]);
   const [mapViewMode, setMapViewMode] = useState<"geo" | "schematic">("geo");
+  const [hasOpenedSchematic, setHasOpenedSchematic] = useState(false);
   const [waypoints, setWaypoints] = useState<Array<LocationPoint | null>>(() => [
     stationToLocationPoint("lrtjkt-boulevard-utara"),
     stationToLocationPoint("krl-manggarai"),
@@ -809,8 +810,8 @@ export default function JaboTransitApp() {
     mobileSheet === "peek"
       ? "h-[52px]"
       : mobileSheet === "half"
-      ? "h-[52vh]"
-      : "h-[84vh]";
+      ? "h-[50dvh]"
+      : "h-[82dvh]";
 
   const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (typeof window === "undefined" || window.innerWidth >= 768) return;
@@ -878,8 +879,8 @@ export default function JaboTransitApp() {
   };
 
   return (
-    <div className="relative flex flex-col md:flex-row h-screen w-screen overflow-hidden bg-[#F6F5F1]">
-      {/* Desktop Left Sidebar / Mobile Swipeable Bottom Sheet (hidden on mobile while a station detail sheet is active to prevent overlap) */}
+    <div className="relative flex flex-col md:flex-row h-screen supports-[height:100dvh]:h-[100dvh] w-screen overflow-hidden bg-[#F6F5F1]">
+      {/* Desktop Left Sidebar / Mobile Swipeable Bottom Sheet (z-40 so full sheet sits cleanly above ALL map controls) */}
       <aside
         ref={sheetRef}
         style={
@@ -887,7 +888,7 @@ export default function JaboTransitApp() {
         }
         className={`${
           selectedStation ? "hidden md:flex" : "flex"
-        } fixed md:static bottom-[56px] md:bottom-0 left-0 right-0 z-30 md:w-[430px] md:h-full ${
+        } fixed md:static bottom-[56px] md:bottom-0 left-0 right-0 z-40 md:w-[360px] lg:w-[420px] md:h-full ${
           dragHeightPx === null ? mobileSheetHeightClass : ""
         } md:max-h-none bg-white border-t md:border-t-0 md:border-r border-zinc-200 rounded-t-2xl md:rounded-none flex-col shadow-2xl md:shadow-none ${
           dragHeightPx === null ? "transition-[height] duration-300 ease-out" : ""
@@ -1541,6 +1542,7 @@ export default function JaboTransitApp() {
                 <div className="grid grid-cols-2 gap-1.5">
                   {POPULAR_TRIPS.map((trip) => {
                     const isActive =
+                      viaPoints.length === 0 &&
                       originPoint?.stationId === trip.from &&
                       destPoint?.stationId === trip.to;
                     return (
@@ -2234,9 +2236,9 @@ export default function JaboTransitApp() {
       </aside>
 
       {/* Main Map Area */}
-      <main className="relative flex-1 h-full w-full">
-        {/* Top Floating Mode Filter Bar (full-width row 1 on mobile, leaves right room on desktop) */}
-        <div className="absolute top-3 left-3 right-3 md:left-4 md:right-48 lg:right-[215px] z-20 pointer-events-none">
+      <main className="relative flex-1 h-full w-full min-w-0">
+        {/* Top Floating Mode Filter Bar (full-width row 1 on mobile, leaves right room on tablet/desktop) */}
+        <div className="absolute top-3 left-3 right-3 md:left-4 md:right-[178px] lg:right-[196px] z-20 pointer-events-none">
           <div className="no-scrollbar inline-flex flex-nowrap md:flex-wrap items-center gap-1 bg-white/95 backdrop-blur border border-zinc-200 p-1.5 rounded-xl shadow-sm pointer-events-auto max-w-full overflow-x-auto">
             {MODE_ORDER.map((m) => {
               const meta = MODE_META[m];
@@ -2265,8 +2267,8 @@ export default function JaboTransitApp() {
           </div>
         </div>
 
-        {/* Shared Map Mode Switcher: Row 2 left on mobile (zero overlap), top-right on desktop */}
-        <div className="absolute top-[54px] left-3 md:top-3 md:left-auto md:right-3 z-30">
+        {/* Shared Map Mode Switcher: z-20 so mobile full bottom sheet (z-40) slides cleanly over it */}
+        <div className="absolute top-[54px] left-3 md:top-3 md:left-auto md:right-3 z-20">
           <div className="inline-flex items-center bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm gap-0.5">
             <button
               type="button"
@@ -2285,6 +2287,7 @@ export default function JaboTransitApp() {
               type="button"
               onClick={() => {
                 setMapPickTarget(null);
+                setHasOpenedSchematic(true);
                 setMapViewMode("schematic");
               }}
               title="Diagram Skematik Rel Jabodetabek (SVG Ringan)"
@@ -2300,7 +2303,15 @@ export default function JaboTransitApp() {
           </div>
         </div>
 
-        {mapViewMode === "geo" ? (
+        {/* Keep TransitMap mounted when switching to Skematik so WebGL context & tiles stay cached (0ms switch back) */}
+        <div
+          className={
+            mapViewMode === "geo"
+              ? "w-full h-full"
+              : "invisible pointer-events-none absolute inset-0"
+          }
+          aria-hidden={mapViewMode !== "geo"}
+        >
           <TransitMap
             visibleModes={visibleModes}
             selectedLineId={selectedLineId}
@@ -2316,22 +2327,33 @@ export default function JaboTransitApp() {
             onPickMapPoint={handlePickMapPoint}
             onCancelMapPick={handleCancelMapPick}
           />
-        ) : (
-          <SchematicRailMap
-            visibleModes={visibleModes}
-            selectedLineId={selectedLineId}
-            selectedRoute={activeRoute}
-            selectedStationId={selectedStationId}
-            waypoints={waypoints}
-            onSelectStation={handleSelectStationFromMap}
-            onSelectLine={handleSelectLineFromMap}
-            onSwitchToGeoMap={handleSwitchToGeoMap}
-          />
+        </div>
+
+        {hasOpenedSchematic && (
+          <div
+            className={
+              mapViewMode === "schematic"
+                ? "w-full h-full"
+                : "hidden"
+            }
+            aria-hidden={mapViewMode !== "schematic"}
+          >
+            <SchematicRailMap
+              visibleModes={visibleModes}
+              selectedLineId={selectedLineId}
+              selectedRoute={activeRoute}
+              selectedStationId={selectedStationId}
+              waypoints={waypoints}
+              onSelectStation={handleSelectStationFromMap}
+              onSelectLine={handleSelectLineFromMap}
+              onSwitchToGeoMap={handleSwitchToGeoMap}
+            />
+          </div>
         )}
 
-        {/* Station Detail Card: clean bottom sheet on mobile (replaces main sheet so zero overlap), floating bottom-right card on desktop */}
+        {/* Station Detail Card: clean bottom sheet on mobile (z-40 above map controls, below z-50 bottom nav) */}
         {selectedStation && (
-          <div className="fixed md:absolute bottom-[56px] md:bottom-4 right-0 md:right-14 left-0 md:left-auto md:w-[375px] z-30 bg-white border-t md:border border-zinc-200 rounded-t-2xl md:rounded-xl shadow-2xl md:shadow-xl overflow-hidden">
+          <div className="fixed md:absolute bottom-[56px] md:bottom-4 right-0 md:right-14 left-0 md:left-auto md:w-[375px] z-40 bg-white border-t md:border border-zinc-200 rounded-t-2xl md:rounded-xl shadow-2xl md:shadow-xl overflow-hidden">
             <div className="p-3 bg-zinc-900 text-white flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -2527,8 +2549,8 @@ export default function JaboTransitApp() {
         )}
       </main>
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[56px] z-40 bg-white border-t border-zinc-200 grid grid-cols-4 px-1">
+      {/* Mobile Fixed Bottom Navigation Bar (z-50 always on top) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[56px] z-50 bg-white border-t border-zinc-200 grid grid-cols-4 px-1">
         {(
           [
             { id: "route", label: "Rute", icon: RouteIcon },

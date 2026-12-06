@@ -932,6 +932,24 @@ function buildLinePolyline(lineId: string, stationIds: string[]): string {
   return pts.map(([x, y]) => `${x},${y}`).join(" ");
 }
 
+// Precompute static rail polylines and station primary colors once at module load
+const RAIL_LINES_STATIC = TRANSIT_LINES.filter((l) =>
+  RAIL_MODES.includes(l.mode)
+);
+const PRECOMPUTED_RAIL_POLYLINES: Record<string, string> = {};
+const STATION_LINE_COLOR_MAP: Record<string, string> = {};
+for (const line of RAIL_LINES_STATIC) {
+  PRECOMPUTED_RAIL_POLYLINES[line.id] = buildLinePolyline(
+    line.id,
+    line.stops.map((s) => s.stationId)
+  );
+  for (const stop of line.stops) {
+    if (!STATION_LINE_COLOR_MAP[stop.stationId]) {
+      STATION_LINE_COLOR_MAP[stop.stationId] = line.color;
+    }
+  }
+}
+
 function SchematicRailMap({
   visibleModes,
   selectedLineId,
@@ -1202,10 +1220,7 @@ function SchematicRailMap({
     };
   }, []);
 
-  const railLines = useMemo(
-    () => TRANSIT_LINES.filter((l) => RAIL_MODES.includes(l.mode)),
-    []
-  );
+  const railLines = RAIL_LINES_STATIC;
 
   const visibleModeSet = useMemo(() => new Set(visibleModes), [visibleModes]);
 
@@ -1356,6 +1371,302 @@ function SchematicRailMap({
     ? STATION_MAP[hoveredStationId] ?? null
     : null;
 
+  // Memoize SVG scene so 60fps pinch-zoom & pan only updates GPU transform (0 SVG reconciliation)
+  const svgDiagram = useMemo(
+    () => (
+      <svg
+        viewBox="0 0 1240 785"
+        style={{ touchAction: "none" }}
+        className="w-full h-full max-w-[1440px] max-h-[92vh]"
+        role="img"
+        aria-label="Diagram Skematik Jaringan Rel Jabodetabek"
+      >
+        <defs>
+          <pattern
+            id="schematic-grid"
+            width="36"
+            height="36"
+            patternUnits="userSpaceOnUse"
+          >
+            <path
+              d="M 36 0 L 0 0 0 36"
+              fill="none"
+              stroke={gridStroke}
+              strokeWidth="1"
+            />
+          </pattern>
+        </defs>
+        <rect width="1240" height="785" fill="url(#schematic-grid)" />
+
+        {/* Subtle Compass / Region Watermarks */}
+        <text
+          x="44"
+          y="60"
+          fontSize="11"
+          fontWeight="700"
+          letterSpacing="1.6"
+          fill={mutedTextColor}
+          opacity="0.5"
+        >
+          TANGERANG &amp; SOETTA
+        </text>
+        <text
+          x="1040"
+          y="60"
+          fontSize="11"
+          fontWeight="700"
+          letterSpacing="1.6"
+          fill={mutedTextColor}
+          opacity="0.5"
+        >
+          JAKARTA UTARA
+        </text>
+        <text
+          x="1090"
+          y="376"
+          fontSize="11"
+          fontWeight="700"
+          letterSpacing="1.6"
+          fill={mutedTextColor}
+          opacity="0.5"
+        >
+          BEKASI &amp; CIKARANG
+        </text>
+        <text
+          x="44"
+          y="735"
+          fontSize="11"
+          fontWeight="700"
+          letterSpacing="1.6"
+          fill={mutedTextColor}
+          opacity="0.5"
+        >
+          SERPONG &amp; BSD
+        </text>
+
+        {/* Base Rail Lines */}
+        {railLines.map((line) => {
+          if (!visibleModeSet.has(line.mode)) return null;
+          const pointsStr = PRECOMPUTED_RAIL_POLYLINES[line.id];
+          if (!pointsStr) return null;
+
+          const isFocusedLine = !selectedRoute && selectedLineId === line.id;
+          const dimmed = hasHighlight && !isFocusedLine;
+
+          return (
+            <g
+              key={line.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (suppressClickRef.current) return;
+                onSelectLine(line.id);
+              }}
+              className="cursor-pointer"
+              opacity={dimmed ? 0.16 : 0.92}
+            >
+              <polyline
+                points={pointsStr}
+                fill="none"
+                stroke={line.color}
+                strokeWidth={isFocusedLine ? 7 : 5}
+                strokeDasharray={
+                  line.mode === "ka_bandara" ? "9 6" : undefined
+                }
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          );
+        })}
+
+        {/* Interchange Hub Bridges */}
+        {INTERCHANGE_BRIDGES.map(([aId, bId]) => {
+          const a = SCHEMATIC_NODES[aId];
+          const b = SCHEMATIC_NODES[bId];
+          if (!a || !b) return null;
+          return (
+            <line
+              key={`${aId}-${bId}`}
+              x1={a.x}
+              y1={a.y}
+              x2={b.x}
+              y2={b.y}
+              stroke={textColor}
+              strokeWidth="7"
+              strokeLinecap="round"
+              opacity={hasHighlight ? 0.25 : 0.85}
+            />
+          );
+        })}
+
+        {/* Highlighted Active Route Rail Segments */}
+        {activeRouteRailLegs.map((leg, idx) => {
+          const pts = buildLinePolyline(leg.lineId, leg.stationIds);
+          if (!pts) return null;
+          return (
+            <g key={`active-leg-${idx}`}>
+              <polyline
+                points={pts}
+                fill="none"
+                stroke={nodeFill}
+                strokeWidth="12"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <polyline
+                points={pts}
+                fill="none"
+                stroke={leg.color}
+                strokeWidth="7.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          );
+        })}
+
+        {/* Station Nodes & Labels */}
+        {Object.entries(SCHEMATIC_NODES).map(([stId, node]) => {
+          const station = STATION_MAP[stId];
+          if (!station) return null;
+          const visible = station.modes.some((m) => visibleModeSet.has(m));
+          if (!visible) return null;
+
+          const isSelected = selectedStationId === stId;
+          const isHighlighted = highlightedStationSet.has(stId);
+          const dimmed = hasHighlight && !isHighlighted && !isSelected;
+          const strokeColor = isSelected
+            ? "#18181B"
+            : node.major
+            ? textColor
+            : STATION_LINE_COLOR_MAP[stId] ?? textColor;
+
+          return (
+            <g
+              key={stId}
+              data-station-node="true"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (suppressClickRef.current) return;
+                onSelectStation(stId);
+              }}
+              onMouseEnter={() => setHoveredStationId(stId)}
+              onMouseLeave={() => setHoveredStationId(null)}
+              className="cursor-pointer"
+              opacity={dimmed ? 0.24 : 1}
+            >
+              {/* Invisible generous hit area for touch/mouse */}
+              <circle cx={node.x} cy={node.y} r="13" fill="transparent" />
+
+              {node.major ? (
+                <rect
+                  x={node.x - 6.5}
+                  y={node.y - 6.5}
+                  width="13"
+                  height="13"
+                  rx="6.5"
+                  fill={isSelected ? "#18181B" : nodeFill}
+                  stroke={isSelected ? "#FFFFFF" : strokeColor}
+                  strokeWidth={isSelected ? 3 : 2.6}
+                />
+              ) : (
+                <circle
+                  cx={node.x}
+                  cy={node.y}
+                  r={isSelected ? 6.5 : isHighlighted ? 5.2 : 4.2}
+                  fill={isSelected ? "#18181B" : nodeFill}
+                  stroke={isSelected ? "#FFFFFF" : strokeColor}
+                  strokeWidth={isSelected ? 2.8 : 2.2}
+                />
+              )}
+
+              {node.label && (
+                <text
+                  x={node.x + (node.labelDx ?? 0)}
+                  y={node.y + (node.labelDy ?? -12)}
+                  textAnchor={node.anchor ?? "middle"}
+                  fontSize={node.major ? "11.5" : "10"}
+                  fontWeight={node.major || isHighlighted ? "700" : "500"}
+                  fill={node.major || isHighlighted ? textColor : mutedTextColor}
+                  paintOrder="stroke"
+                  stroke={nodeFill}
+                  strokeWidth="3.5"
+                  strokeLinejoin="round"
+                >
+                  {node.label}
+                </text>
+              )}
+
+              {node.brtBadge && !dimmed && (
+                <g transform={`translate(${node.x + 10}, ${node.y + 8})`}>
+                  <rect
+                    x="0"
+                    y="0"
+                    width={node.brtBadge.length * 5.6 + 8}
+                    height="13"
+                    rx="3"
+                    fill="#0284C7"
+                    opacity="0.92"
+                  />
+                  <text
+                    x="4"
+                    y="9.5"
+                    fontSize="8.5"
+                    fontWeight="700"
+                    fill="#FFFFFF"
+                  >
+                    {node.brtBadge}
+                  </text>
+                </g>
+              )}
+            </g>
+          );
+        })}
+
+        {/* Multi-Stop Waypoint Pins (A, B, C, D, E) */}
+        {waypointMarkers.map((wp) => (
+          <g key={`wp-pin-${wp.badge}-${wp.x}-${wp.y}`}>
+            <circle
+              cx={wp.x}
+              cy={wp.y - 16}
+              r="11"
+              fill={wp.color}
+              stroke="#FFFFFF"
+              strokeWidth="2.5"
+            />
+            <text
+              x={wp.x}
+              y={wp.y - 12}
+              textAnchor="middle"
+              fontSize="11"
+              fontWeight="800"
+              fill="#FFFFFF"
+            >
+              {wp.badge}
+            </text>
+          </g>
+        ))}
+      </svg>
+    ),
+    [
+      railLines,
+      visibleModeSet,
+      selectedLineId,
+      selectedRoute,
+      activeRouteRailLegs,
+      highlightedStationSet,
+      waypointMarkers,
+      selectedStationId,
+      hasHighlight,
+      gridStroke,
+      mutedTextColor,
+      textColor,
+      nodeFill,
+      onSelectLine,
+      onSelectStation,
+    ]
+  );
+
   return (
     <div
       ref={containerRef}
@@ -1376,287 +1687,7 @@ function SchematicRailMap({
           transition: isInteracting ? "none" : "transform 160ms ease-out",
         }}
       >
-        <svg
-          viewBox="0 0 1240 785"
-          style={{ touchAction: "none" }}
-          className="w-full h-full max-w-[1440px] max-h-[92vh]"
-          role="img"
-          aria-label="Diagram Skematik Jaringan Rel Jabodetabek"
-        >
-          <defs>
-            <pattern
-              id="schematic-grid"
-              width="36"
-              height="36"
-              patternUnits="userSpaceOnUse"
-            >
-              <path
-                d="M 36 0 L 0 0 0 36"
-                fill="none"
-                stroke={gridStroke}
-                strokeWidth="1"
-              />
-            </pattern>
-          </defs>
-          <rect width="1240" height="785" fill="url(#schematic-grid)" />
-
-          {/* Subtle Compass / Region Watermarks */}
-          <text
-            x="44"
-            y="60"
-            fontSize="11"
-            fontWeight="700"
-            letterSpacing="1.6"
-            fill={mutedTextColor}
-            opacity="0.5"
-          >
-            TANGERANG &amp; SOETTA
-          </text>
-          <text
-            x="1040"
-            y="60"
-            fontSize="11"
-            fontWeight="700"
-            letterSpacing="1.6"
-            fill={mutedTextColor}
-            opacity="0.5"
-          >
-            JAKARTA UTARA
-          </text>
-          <text
-            x="1090"
-            y="376"
-            fontSize="11"
-            fontWeight="700"
-            letterSpacing="1.6"
-            fill={mutedTextColor}
-            opacity="0.5"
-          >
-            BEKASI &amp; CIKARANG
-          </text>
-          <text
-            x="44"
-            y="735"
-            fontSize="11"
-            fontWeight="700"
-            letterSpacing="1.6"
-            fill={mutedTextColor}
-            opacity="0.5"
-          >
-            SERPONG &amp; BSD
-          </text>
-
-          {/* Base Rail Lines */}
-          {railLines.map((line) => {
-            if (!visibleModeSet.has(line.mode)) return null;
-            const pointsStr = buildLinePolyline(
-              line.id,
-              line.stops.map((s) => s.stationId)
-            );
-            if (!pointsStr) return null;
-
-            const isFocusedLine =
-              !selectedRoute && selectedLineId === line.id;
-            const dimmed = hasHighlight && !isFocusedLine;
-
-            return (
-              <g
-                key={line.id}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (suppressClickRef.current) return;
-                  onSelectLine(line.id);
-                }}
-                className="cursor-pointer"
-                opacity={dimmed ? 0.16 : 0.92}
-              >
-                <polyline
-                  points={pointsStr}
-                  fill="none"
-                  stroke={line.color}
-                  strokeWidth={isFocusedLine ? 7 : 5}
-                  strokeDasharray={
-                    line.mode === "ka_bandara" ? "9 6" : undefined
-                  }
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </g>
-            );
-          })}
-
-          {/* Interchange Hub Bridges */}
-          {INTERCHANGE_BRIDGES.map(([aId, bId]) => {
-            const a = SCHEMATIC_NODES[aId];
-            const b = SCHEMATIC_NODES[bId];
-            if (!a || !b) return null;
-            return (
-              <line
-                key={`${aId}-${bId}`}
-                x1={a.x}
-                y1={a.y}
-                x2={b.x}
-                y2={b.y}
-                stroke={textColor}
-                strokeWidth="7"
-                strokeLinecap="round"
-                opacity={hasHighlight ? 0.25 : 0.85}
-              />
-            );
-          })}
-
-          {/* Highlighted Active Route Rail Segments */}
-          {activeRouteRailLegs.map((leg, idx) => {
-            const pts = buildLinePolyline(leg.lineId, leg.stationIds);
-            if (!pts) return null;
-            return (
-              <g key={`active-leg-${idx}`}>
-                <polyline
-                  points={pts}
-                  fill="none"
-                  stroke={nodeFill}
-                  strokeWidth="12"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <polyline
-                  points={pts}
-                  fill="none"
-                  stroke={leg.color}
-                  strokeWidth="7.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </g>
-            );
-          })}
-
-          {/* Station Nodes & Labels */}
-          {Object.entries(SCHEMATIC_NODES).map(([stId, node]) => {
-            const station = STATION_MAP[stId];
-            if (!station) return null;
-            const visible = station.modes.some((m) => visibleModeSet.has(m));
-            if (!visible) return null;
-
-            const isSelected = selectedStationId === stId;
-            const isHighlighted = highlightedStationSet.has(stId);
-            const dimmed = hasHighlight && !isHighlighted && !isSelected;
-            const strokeColor = isSelected
-              ? "#18181B"
-              : node.major
-              ? textColor
-              : TRANSIT_LINES.find((l) =>
-                  l.stops.some((s) => s.stationId === stId)
-                )?.color ?? textColor;
-
-            return (
-              <g
-                key={stId}
-                data-station-node="true"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (suppressClickRef.current) return;
-                  onSelectStation(stId);
-                }}
-                onMouseEnter={() => setHoveredStationId(stId)}
-                onMouseLeave={() => setHoveredStationId(null)}
-                className="cursor-pointer"
-                opacity={dimmed ? 0.24 : 1}
-              >
-                {/* Invisible generous hit area for touch/mouse */}
-                <circle cx={node.x} cy={node.y} r="13" fill="transparent" />
-
-                {node.major ? (
-                  <rect
-                    x={node.x - 6.5}
-                    y={node.y - 6.5}
-                    width="13"
-                    height="13"
-                    rx="6.5"
-                    fill={isSelected ? "#18181B" : nodeFill}
-                    stroke={isSelected ? "#FFFFFF" : strokeColor}
-                    strokeWidth={isSelected ? 3 : 2.6}
-                  />
-                ) : (
-                  <circle
-                    cx={node.x}
-                    cy={node.y}
-                    r={isSelected ? 6.5 : isHighlighted ? 5.2 : 4.2}
-                    fill={isSelected ? "#18181B" : nodeFill}
-                    stroke={isSelected ? "#FFFFFF" : strokeColor}
-                    strokeWidth={isSelected ? 2.8 : 2.2}
-                  />
-                )}
-
-                {node.label && (
-                  <text
-                    x={node.x + (node.labelDx ?? 0)}
-                    y={node.y + (node.labelDy ?? -12)}
-                    textAnchor={node.anchor ?? "middle"}
-                    fontSize={node.major ? "11.5" : "10"}
-                    fontWeight={node.major || isHighlighted ? "700" : "500"}
-                    fill={node.major || isHighlighted ? textColor : mutedTextColor}
-                    paintOrder="stroke"
-                    stroke={nodeFill}
-                    strokeWidth="3.5"
-                    strokeLinejoin="round"
-                  >
-                    {node.label}
-                  </text>
-                )}
-
-                {node.brtBadge && !dimmed && (
-                  <g
-                    transform={`translate(${node.x + 10}, ${node.y + 8})`}
-                  >
-                    <rect
-                      x="0"
-                      y="0"
-                      width={node.brtBadge.length * 5.6 + 8}
-                      height="13"
-                      rx="3"
-                      fill="#0284C7"
-                      opacity="0.92"
-                    />
-                    <text
-                      x="4"
-                      y="9.5"
-                      fontSize="8.5"
-                      fontWeight="700"
-                      fill="#FFFFFF"
-                    >
-                      {node.brtBadge}
-                    </text>
-                  </g>
-                )}
-              </g>
-            );
-          })}
-
-          {/* Multi-Stop Waypoint Pins (A, B, C, D, E) */}
-          {waypointMarkers.map((wp) => (
-            <g key={`wp-pin-${wp.badge}-${wp.x}-${wp.y}`}>
-              <circle
-                cx={wp.x}
-                cy={wp.y - 16}
-                r="11"
-                fill={wp.color}
-                stroke="#FFFFFF"
-                strokeWidth="2.5"
-              />
-              <text
-                x={wp.x}
-                y={wp.y - 12}
-                textAnchor="middle"
-                fontSize="11"
-                fontWeight="800"
-                fill="#FFFFFF"
-              >
-                {wp.badge}
-              </text>
-            </g>
-          ))}
-        </svg>
+        {svgDiagram}
       </div>
 
       {/* Top-right Theme & Zoom Controls (Row 2 right on mobile, below Peta/Skematik on desktop) */}
@@ -1702,9 +1733,9 @@ function SchematicRailMap({
       </div>
 
       {/* Bottom-left Compact Legend + Hover Readout + Non-Rail Helper */}
-      <div className="hidden md:flex flex-col items-start gap-2 absolute bottom-6 left-3 z-20 max-w-[680px]">
+      <div className="hidden md:flex flex-col items-start gap-2 absolute bottom-6 left-3 right-14 z-20 max-w-[680px] pointer-events-none">
         {routeUsesNonRail && (
-          <div className="flex items-center gap-2 bg-white/95 backdrop-blur border border-amber-300 rounded-xl px-3 py-1.5 shadow-sm text-[11px] text-amber-950">
+          <div className="flex items-center gap-2 bg-white/95 backdrop-blur border border-amber-300 rounded-xl px-3 py-1.5 shadow-sm text-[11px] text-amber-950 pointer-events-auto">
             <span>
               Rute aktif juga memakai koridor Transjakarta / Mikrotrans.
             </span>
@@ -1719,7 +1750,7 @@ function SchematicRailMap({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-3 py-2 shadow-sm text-[11px] text-zinc-700">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-3 py-2 shadow-sm text-[11px] text-zinc-700 pointer-events-auto">
           <span className="inline-flex items-center gap-1.5 font-extrabold text-zinc-900">
             <TrainFront className="w-3.5 h-3.5" />
             Skematik Rel (SVG 100% Lokal)

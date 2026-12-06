@@ -54,7 +54,7 @@ export default function StationSearchInput({
   }, [value]);
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
+    const handleClickOutside = (e: PointerEvent) => {
       if (
         containerRef.current &&
         !containerRef.current.contains(e.target as Node)
@@ -63,8 +63,9 @@ export default function StationSearchInput({
         if (value) setQuery(value.name);
       }
     };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("pointerdown", handleClickOutside);
+    return () =>
+      document.removeEventListener("pointerdown", handleClickOutside);
   }, [value]);
 
   // Debounced live Nominatim geocoding for arbitrary addresses/places in Jabodetabek
@@ -155,7 +156,7 @@ export default function StationSearchInput({
       </div>
 
       {open && (
-        <div className="absolute z-50 mt-1.5 w-full bg-white border border-zinc-200 rounded-xl shadow-xl max-h-80 overflow-y-auto">
+        <div className="absolute z-50 mt-1.5 w-full bg-white border border-zinc-200 rounded-xl shadow-xl max-h-64 sm:max-h-80 overflow-y-auto">
           {/* Quick Flexible Location Pickers: GPS & Pick on Map */}
           <div className="grid grid-cols-2 gap-1.5 p-2 bg-[#F6F5F1] border-b border-zinc-200">
             <button
