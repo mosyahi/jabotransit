@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Compass,
   Map as MapIcon,
@@ -942,16 +942,265 @@ function SchematicRailMap({
   onSelectLine,
   onSwitchToGeoMap,
 }: SchematicRailMapProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const [darkTheme, setDarkTheme] = useState(false);
-  const [scale, setScale] = useState(1);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const dragRef = useRef<{
+  const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const [isInteracting, setIsInteracting] = useState(false);
+
+  const pointersRef = useRef<{
+    pointerId: number;
     startX: number;
     startY: number;
     origX: number;
     origY: number;
   } | null>(null);
+  const suppressClickRef = useRef(false);
   const [hoveredStationId, setHoveredStationId] = useState<string | null>(null);
+
+  const MIN_SCALE = 0.7;
+  const MAX_SCALE = 4.2;
+
+  const clampScale = (s: number) =>
+    Math.max(MIN_SCALE, Math.min(MAX_SCALE, s));
+
+  // Native non-passive wheel + touch (1-finger pan, 2-finger pinch-zoom, double-tap)
+  // Using native TouchEvent guarantees reliable multi-touch on all Android Chrome & iOS Safari devices.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    let touchPan: {
+      startX: number;
+      startY: number;
+      origX: number;
+      origY: number;
+    } | null = null;
+    let touchPinch: {
+      startDist: number;
+      startMidRelX: number;
+      startMidRelY: number;
+      startScale: number;
+      startX: number;
+      startY: number;
+    } | null = null;
+    let touchMoved = false;
+    let wasMultiTouch = false;
+    let lastTap: { time: number; x: number; y: number } | null = null;
+
+    const getRel = (clientX: number, clientY: number) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        relX: clientX - (rect.left + rect.width / 2),
+        relY: clientY - (rect.top + rect.height / 2),
+      };
+    };
+
+    const startPinch = (t1: Touch, t2: Touch) => {
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const midX = (t1.clientX + t2.clientX) / 2;
+      const midY = (t1.clientY + t2.clientY) / 2;
+      const { relX, relY } = getRel(midX, midY);
+      const cur = viewRef.current;
+      touchPinch = {
+        startDist: Math.max(10, dist),
+        startMidRelX: relX,
+        startMidRelY: relY,
+        startScale: cur.scale,
+        startX: cur.x,
+        startY: cur.y,
+      };
+      touchPan = null;
+      wasMultiTouch = true;
+      touchMoved = true;
+      suppressClickRef.current = true;
+      setIsInteracting(true);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if ((e.target as HTMLElement | null)?.closest("button")) return;
+
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        startPinch(e.touches[0], e.touches[1]);
+        return;
+      }
+
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        const cur = viewRef.current;
+        touchPan = {
+          startX: t.clientX,
+          startY: t.clientY,
+          origX: cur.x,
+          origY: cur.y,
+        };
+        touchPinch = null;
+        touchMoved = false;
+        wasMultiTouch = false;
+        suppressClickRef.current = false;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        if (!touchPinch) {
+          startPinch(t1, t2);
+          return;
+        }
+        const currDist = Math.hypot(
+          t2.clientX - t1.clientX,
+          t2.clientY - t1.clientY
+        );
+        const currMidX = (t1.clientX + t2.clientX) / 2;
+        const currMidY = (t1.clientY + t2.clientY) / 2;
+        const { relX: currMidRelX, relY: currMidRelY } = getRel(
+          currMidX,
+          currMidY
+        );
+
+        const nextScale = Math.max(
+          MIN_SCALE,
+          Math.min(MAX_SCALE, touchPinch.startScale * (currDist / touchPinch.startDist))
+        );
+        const nextX =
+          currMidRelX -
+          ((touchPinch.startMidRelX - touchPinch.startX) /
+            touchPinch.startScale) *
+            nextScale;
+        const nextY =
+          currMidRelY -
+          ((touchPinch.startMidRelY - touchPinch.startY) /
+            touchPinch.startScale) *
+            nextScale;
+
+        const next = { scale: nextScale, x: nextX, y: nextY };
+        viewRef.current = next;
+        setView(next);
+        return;
+      }
+
+      if (e.touches.length === 1 && touchPan) {
+        const t = e.touches[0];
+        const dx = t.clientX - touchPan.startX;
+        const dy = t.clientY - touchPan.startY;
+        if (!touchMoved && Math.hypot(dx, dy) > 6) {
+          touchMoved = true;
+          suppressClickRef.current = true;
+          setIsInteracting(true);
+        }
+        if (touchMoved) {
+          e.preventDefault();
+          const next = {
+            scale: viewRef.current.scale,
+            x: touchPan.origX + dx,
+            y: touchPan.origY + dy,
+          };
+          viewRef.current = next;
+          setView(next);
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        startPinch(e.touches[0], e.touches[1]);
+        return;
+      }
+      if (e.touches.length === 1) {
+        // Seamless transition from 2-finger pinch back to 1-finger pan
+        touchPinch = null;
+        const t = e.touches[0];
+        const cur = viewRef.current;
+        touchPan = {
+          startX: t.clientX,
+          startY: t.clientY,
+          origX: cur.x,
+          origY: cur.y,
+        };
+        touchMoved = true;
+        return;
+      }
+
+      // All fingers lifted
+      const finishedMoved = touchMoved;
+      const finishedMulti = wasMultiTouch;
+      touchPinch = null;
+      touchPan = null;
+      setIsInteracting(false);
+
+      // Double-tap empty canvas to smoothly zoom in (or reset if already zoomed in)
+      if (
+        !finishedMoved &&
+        !finishedMulti &&
+        e.changedTouches.length === 1 &&
+        !(e.target as HTMLElement | null)?.closest("[data-station-node]") &&
+        !(e.target as HTMLElement | null)?.closest("button")
+      ) {
+        const t = e.changedTouches[0];
+        const now = Date.now();
+        if (
+          lastTap &&
+          now - lastTap.time < 300 &&
+          Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) < 36
+        ) {
+          lastTap = null;
+          const cur = viewRef.current;
+          if (cur.scale > 2.4) {
+            const reset = { scale: 1, x: 0, y: 0 };
+            viewRef.current = reset;
+            setView(reset);
+          } else {
+            const nextScale = Math.max(
+              MIN_SCALE,
+              Math.min(MAX_SCALE, cur.scale * 1.6)
+            );
+            const { relX, relY } = getRel(t.clientX, t.clientY);
+            const nextX = relX - ((relX - cur.x) / cur.scale) * nextScale;
+            const nextY = relY - ((relY - cur.y) / cur.scale) * nextScale;
+            const next = { scale: nextScale, x: nextX, y: nextY };
+            viewRef.current = next;
+            setView(next);
+          }
+        } else {
+          lastTap = { time: now, x: t.clientX, y: t.clientY };
+        }
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const cur = viewRef.current;
+      const factor = e.deltaY < 0 ? 1.16 : 1 / 1.16;
+      const nextScale = Math.max(
+        MIN_SCALE,
+        Math.min(MAX_SCALE, cur.scale * factor)
+      );
+      const { relX, relY } = getRel(e.clientX, e.clientY);
+      const nextX = relX - ((relX - cur.x) / cur.scale) * nextScale;
+      const nextY = relY - ((relY - cur.y) / cur.scale) * nextScale;
+      const next = { scale: nextScale, x: nextX, y: nextY };
+      viewRef.current = next;
+      setView(next);
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: false });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, []);
 
   const railLines = useMemo(
     () => TRANSIT_LINES.filter((l) => RAIL_MODES.includes(l.mode)),
@@ -1023,38 +1272,76 @@ function SchematicRailMap({
       (selectedLineId && railLines.some((l) => l.id === selectedLineId))
   );
 
+  // Mouse / Pen drag-to-pan (touch gestures handled natively via TouchEvent above)
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("[data-station-node]")) return;
+    if (e.pointerType === "touch") return;
     if ((e.target as HTMLElement).closest("button")) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = {
+
+    suppressClickRef.current = false;
+    const cur = viewRef.current;
+    pointersRef.current = {
+      pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      origX: offset.x,
-      origY: offset.y,
+      origX: cur.x,
+      origY: cur.y,
     };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
-    const dx = e.clientX - dragRef.current.startX;
-    const dy = e.clientY - dragRef.current.startY;
-    setOffset({ x: dragRef.current.origX + dx, y: dragRef.current.origY + dy });
+    if (e.pointerType === "touch") return;
+    if (!pointersRef.current || pointersRef.current.pointerId !== e.pointerId) {
+      return;
+    }
+
+    const dx = e.clientX - pointersRef.current.startX;
+    const dy = e.clientY - pointersRef.current.startY;
+    if (!suppressClickRef.current && Math.hypot(dx, dy) > 5) {
+      suppressClickRef.current = true;
+      setIsInteracting(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    if (suppressClickRef.current) {
+      const next = {
+        scale: viewRef.current.scale,
+        x: pointersRef.current.origX + dx,
+        y: pointersRef.current.origY + dy,
+      };
+      viewRef.current = next;
+      setView(next);
+    }
   };
 
-  const handlePointerUp = () => {
-    dragRef.current = null;
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "touch") return;
+    pointersRef.current = null;
+    setIsInteracting(false);
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.14 : -0.14;
-    setScale((prev) => Math.max(0.75, Math.min(2.6, +(prev + delta).toFixed(2))));
+  const zoomByStep = (delta: number) => {
+    const cur = viewRef.current;
+    const nextScale = clampScale(+(cur.scale + delta).toFixed(2));
+    const ratio = nextScale / cur.scale;
+    const next = { scale: nextScale, x: cur.x * ratio, y: cur.y * ratio };
+    viewRef.current = next;
+    setView(next);
   };
 
   const resetView = () => {
-    setScale(1);
-    setOffset({ x: 0, y: 0 });
+    const next = { scale: 1, x: 0, y: 0 };
+    viewRef.current = next;
+    setView(next);
   };
 
   const bgClass = darkTheme ? "bg-[#0F172A]" : "bg-[#FAF9F7]";
@@ -1071,24 +1358,27 @@ function SchematicRailMap({
 
   return (
     <div
+      ref={containerRef}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      onWheel={handleWheel}
+      style={{ touchAction: "none" }}
       className={`relative w-full h-full overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing ${bgClass} transition-colors duration-200`}
     >
       {/* Interactive Pan/Zoom SVG Stage */}
       <div
-        className="w-full h-full flex items-center justify-center"
+        className="w-full h-full flex items-center justify-center will-change-transform"
         style={{
-          transform: `translate3d(${offset.x}px, ${offset.y}px, 0) scale(${scale})`,
+          touchAction: "none",
+          transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`,
           transformOrigin: "center center",
-          transition: dragRef.current ? "none" : "transform 160ms ease-out",
+          transition: isInteracting ? "none" : "transform 160ms ease-out",
         }}
       >
         <svg
           viewBox="0 0 1240 785"
+          style={{ touchAction: "none" }}
           className="w-full h-full max-w-[1440px] max-h-[92vh]"
           role="img"
           aria-label="Diagram Skematik Jaringan Rel Jabodetabek"
@@ -1174,6 +1464,7 @@ function SchematicRailMap({
                 key={line.id}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (suppressClickRef.current) return;
                   onSelectLine(line.id);
                 }}
                 className="cursor-pointer"
@@ -1264,6 +1555,7 @@ function SchematicRailMap({
                 data-station-node="true"
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (suppressClickRef.current) return;
                   onSelectStation(stId);
                 }}
                 onMouseEnter={() => setHoveredStationId(stId)}
@@ -1384,7 +1676,7 @@ function SchematicRailMap({
           </button>
           <button
             type="button"
-            onClick={() => setScale((s) => Math.min(2.6, +(s + 0.25).toFixed(2)))}
+            onClick={() => zoomByStep(0.35)}
             title="Perbesar diagram"
             className="p-2 rounded-lg text-zinc-700 hover:bg-zinc-100 transition"
           >
@@ -1392,7 +1684,7 @@ function SchematicRailMap({
           </button>
           <button
             type="button"
-            onClick={() => setScale((s) => Math.max(0.75, +(s - 0.25).toFixed(2)))}
+            onClick={() => zoomByStep(-0.35)}
             title="Perkecil diagram"
             className="p-2 rounded-lg text-zinc-700 hover:bg-zinc-100 transition"
           >
