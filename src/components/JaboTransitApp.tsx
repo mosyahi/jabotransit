@@ -27,6 +27,8 @@ import {
   MapPin,
   Moon,
   Navigation,
+  Network,
+  Plus,
   Radio,
   RefreshCw,
   Repeat,
@@ -49,9 +51,10 @@ import {
   TRANSIT_LINES,
 } from "@/lib/transitData";
 import {
-  findFlexibleTransitRoutes,
+  findMultiStopTransitRoutes,
   findNearestStations,
   stationToLocationPoint,
+  WAYPOINT_BADGES,
 } from "@/lib/routing";
 import {
   LiveStatusPayload,
@@ -62,8 +65,6 @@ import {
 } from "@/lib/types";
 import StationSearchInput from "./StationSearchInput";
 import RouteDetailCard from "./RouteDetailCard";
-import LiveReportsBoard from "./LiveReportsBoard";
-import GtfsLinesExplorer from "./GtfsLinesExplorer";
 import {
   getResolvedGtfsStops,
   GtfsNetworkData,
@@ -76,6 +77,33 @@ const TransitMap = dynamic(() => import("./TransitMap"), {
   loading: () => (
     <div className="w-full h-full flex items-center justify-center bg-[#F6F5F1] text-zinc-500 text-sm">
       Memuat peta jaringan Jabodetabek...
+    </div>
+  ),
+});
+
+const SchematicRailMap = dynamic(() => import("./SchematicRailMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-full flex items-center justify-center bg-[#FAF9F7] text-zinc-500 text-sm">
+      Memuat diagram skematik rel...
+    </div>
+  ),
+});
+
+const LiveReportsBoard = dynamic(() => import("./LiveReportsBoard"), {
+  ssr: false,
+  loading: () => (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500">
+      Memuat papan laporan kondisi lapangan...
+    </div>
+  ),
+});
+
+const GtfsLinesExplorer = dynamic(() => import("./GtfsLinesExplorer"), {
+  ssr: false,
+  loading: () => (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500">
+      Memuat direktori 241 rute GTFS Transjakarta...
     </div>
   ),
 });
@@ -182,25 +210,58 @@ export default function JaboTransitApp() {
   const [visibleModes, setVisibleModes] = useState<TransitMode[]>([
     ...MODE_ORDER,
   ]);
-  const [originPoint, setOriginPoint] = useState<LocationPoint | null>(() =>
-    stationToLocationPoint("lrtjkt-boulevard-utara")
+  const [mapViewMode, setMapViewMode] = useState<"geo" | "schematic">("geo");
+  const [waypoints, setWaypoints] = useState<Array<LocationPoint | null>>(() => [
+    stationToLocationPoint("lrtjkt-boulevard-utara"),
+    stationToLocationPoint("krl-manggarai"),
+  ]);
+  const originPoint = waypoints[0] ?? null;
+  const destPoint = waypoints[waypoints.length - 1] ?? null;
+  const viaPoints = useMemo(
+    () =>
+      waypoints
+        .slice(1, -1)
+        .filter((pt): pt is LocationPoint => pt !== null),
+    [waypoints]
   );
-  const [destPoint, setDestPoint] = useState<LocationPoint | null>(() =>
-    stationToLocationPoint("krl-manggarai")
-  );
+
+  const setOriginPoint = useCallback((pt: LocationPoint | null) => {
+    setWaypoints((prev) => [pt, ...prev.slice(1)]);
+  }, []);
+
+  const setDestPoint = useCallback((pt: LocationPoint | null) => {
+    setWaypoints((prev) => [...prev.slice(0, -1), pt]);
+  }, []);
+
+  const setWaypointAt = useCallback((idx: number, pt: LocationPoint | null) => {
+    setWaypoints((prev) => prev.map((item, i) => (i === idx ? pt : item)));
+  }, []);
+
+  const addWaypoint = useCallback(() => {
+    setWaypoints((prev) => {
+      if (prev.length >= 5) return prev;
+      return [...prev, null];
+    });
+    setSelectedRouteIndex(0);
+  }, []);
+
+  const removeWaypoint = useCallback((idx: number) => {
+    setWaypoints((prev) => {
+      if (prev.length <= 2) return prev;
+      return prev.filter((_, i) => i !== idx);
+    });
+    setSelectedRouteIndex(0);
+  }, []);
+
   const [priority, setPriority] = useState<RoutePriority>("fastest");
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
 
   const [userGps, setUserGps] = useState<{ lat: number; lng: number } | null>(
     null
   );
-  const [gpsLoadingTarget, setGpsLoadingTarget] = useState<
-    "origin" | "dest" | null
-  >(null);
+  const [gpsLoadingTarget, setGpsLoadingTarget] = useState<number | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
-  const [mapPickMode, setMapPickMode] = useState<"origin" | "dest" | null>(
-    null
-  );
+  const [mapPickTarget, setMapPickTarget] = useState<number | null>(null);
 
   // Live clock + custom departure time planning (AMARI night / morning promo)
   const [now, setNow] = useState<Date | null>(null);
@@ -324,8 +385,62 @@ export default function JaboTransitApp() {
         params.get("toLng"),
         params.get("toName")
       );
-      if (urlOrigin) setOriginPoint(urlOrigin);
-      if (urlDest) setDestPoint(urlDest);
+
+      // Parse optional multi-stop ?via=s:id|g:lat,lng,name
+      const parsedVia: LocationPoint[] = [];
+      const viaRaw = params.get("via");
+      if (viaRaw) {
+        viaRaw
+          .split("|")
+          .slice(0, 3)
+          .forEach((token) => {
+            if (token.startsWith("s:")) {
+              const st = stationToLocationPoint(token.slice(2));
+              if (st) parsedVia.push(st);
+            } else if (token.startsWith("g:")) {
+              const parts = token.slice(2).split(",");
+              if (parts.length >= 2) {
+                const lat = Number(parts[0]);
+                const lng = Number(parts[1]);
+                if (
+                  Number.isFinite(lat) &&
+                  Number.isFinite(lng) &&
+                  lat >= -11 &&
+                  lat <= 6 &&
+                  lng >= 95 &&
+                  lng <= 141
+                ) {
+                  let label = "Titik Singgah";
+                  try {
+                    if (parts[2]) {
+                      label = decodeURIComponent(parts.slice(2).join(",")).slice(
+                        0,
+                        80
+                      );
+                    }
+                  } catch {
+                    // keep fallback
+                  }
+                  parsedVia.push({
+                    kind: "custom",
+                    name: label,
+                    subtitle: "Jabodetabek",
+                    lat,
+                    lng,
+                  });
+                }
+              }
+            }
+          });
+      }
+
+      if (urlOrigin || urlDest || parsedVia.length > 0) {
+        setWaypoints((prev) => [
+          urlOrigin ?? prev[0],
+          ...parsedVia,
+          urlDest ?? prev[prev.length - 1],
+        ]);
+      }
 
       const urlP = params.get("p");
       if (
@@ -347,38 +462,69 @@ export default function JaboTransitApp() {
 
     hasHydratedRef.current = true;
 
-    // Lazy-load 241 official Transjakarta & Mikrotrans GTFS routes in background (155 KB gzipped)
-    const gtfsTimer = setTimeout(() => {
-      setGtfsLoading(true);
-      loadGtfsNetwork()
-        .then((data) => {
-          if (data) setGtfsNetwork(data);
-        })
-        .finally(() => setGtfsLoading(false));
-    }, 350);
-
     return () => {
-      clearTimeout(gtfsTimer);
       clearInterval(clockTimer);
       clearInterval(liveTimer);
     };
   }, [fetchLiveStatus]);
 
+  // Smart on-demand + idle lazy-load of 241 official Transjakarta & Mikrotrans GTFS routes (155 KB gzipped)
+  const gtfsRequestedRef = useRef(false);
+  const ensureGtfsLoaded = useCallback(() => {
+    if (gtfsRequestedRef.current) return;
+    gtfsRequestedRef.current = true;
+    setGtfsLoading(true);
+    loadGtfsNetwork()
+      .then((data) => {
+        if (data) setGtfsNetwork(data);
+      })
+      .finally(() => setGtfsLoading(false));
+  }, []);
+
+  const hasOffStationWaypoint = useMemo(
+    () => waypoints.some((pt) => pt !== null && pt.kind !== "station"),
+    [waypoints]
+  );
+
+  useEffect(() => {
+    if (linesCatalogTab === "gtfs" || hasOffStationWaypoint) {
+      ensureGtfsLoaded();
+      return;
+    }
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(() => ensureGtfsLoaded(), {
+        timeout: 2500,
+      });
+      return () => win.cancelIdleCallback?.(idleId);
+    }
+    const timer = setTimeout(() => ensureGtfsLoaded(), 2200);
+    return () => clearTimeout(timer);
+  }, [linesCatalogTab, hasOffStationWaypoint, ensureGtfsLoaded]);
+
   const effectiveDepartureDate = useMemo<Date | null>(() => {
     if (timeMode === "custom" && /^([01]\d|2[0-3]):[0-5]\d$/.test(customTimeStr)) {
       const [hh, mm] = customTimeStr.split(":").map(Number);
-      const d = new Date(now ?? Date.now());
-      d.setHours(hh, mm, 0, 0);
+      const d = new Date(2026, 0, 1, hh, mm, 0, 0);
       return d;
     }
     return now;
   }, [timeMode, customTimeStr, now]);
 
+  const hasEmptyWaypoint = useMemo(
+    () => waypoints.some((pt) => pt === null),
+    [waypoints]
+  );
+
   const routes = useMemo(() => {
-    if (!originPoint || !destPoint) return [];
-    return findFlexibleTransitRoutes(
-      originPoint,
-      destPoint,
+    if (hasEmptyWaypoint) return [];
+    const filled = waypoints.filter((pt): pt is LocationPoint => pt !== null);
+    if (filled.length < 2) return [];
+    return findMultiStopTransitRoutes(
+      filled,
       visibleModes,
       priority,
       effectiveDepartureDate,
@@ -386,8 +532,8 @@ export default function JaboTransitApp() {
       gtfsNetwork
     );
   }, [
-    originPoint,
-    destPoint,
+    waypoints,
+    hasEmptyWaypoint,
     visibleModes,
     priority,
     effectiveDepartureDate,
@@ -406,20 +552,31 @@ export default function JaboTransitApp() {
 
   // Auto-save valid route searches to recent history (skip default initial trip)
   useEffect(() => {
-    if (!hasHydratedRef.current || !originPoint || !destPoint) return;
+    if (!hasHydratedRef.current || hasEmptyWaypoint || !originPoint || !destPoint) {
+      return;
+    }
     if (
+      viaPoints.length === 0 &&
       originPoint.stationId === "lrtjkt-boulevard-utara" &&
       destPoint.stationId === "krl-manggarai"
     ) {
       return;
     }
-    const id = `${originPoint.stationId ?? originPoint.name}__${
-      destPoint.stationId ?? destPoint.name
-    }`;
+    const id = [
+      originPoint.stationId ?? originPoint.name,
+      ...viaPoints.map((v) => v.stationId ?? v.name),
+      destPoint.stationId ?? destPoint.name,
+    ].join("__");
     setRecentTrips((prev) => {
       const filtered = prev.filter((item) => item.id !== id);
       const next: RecentTrip[] = [
-        { id, origin: originPoint, dest: destPoint, timestamp: Date.now() },
+        {
+          id,
+          origin: originPoint,
+          dest: destPoint,
+          via: viaPoints.length > 0 ? viaPoints : undefined,
+          timestamp: Date.now(),
+        },
         ...filtered,
       ].slice(0, 5);
       try {
@@ -429,7 +586,7 @@ export default function JaboTransitApp() {
       }
       return next;
     });
-  }, [originPoint, destPoint]);
+  }, [originPoint, destPoint, viaPoints, hasEmptyWaypoint]);
 
   const savePlaceToSlot = (
     slot: "home" | "work" | "campus",
@@ -490,120 +647,136 @@ export default function JaboTransitApp() {
     });
   };
 
-  const handleSwap = () => {
-    const tmp = originPoint;
-    setOriginPoint(destPoint);
-    setDestPoint(tmp);
+  const handleSwap = useCallback(() => {
+    setWaypoints((prev) => [...prev].reverse());
     setSelectedRouteIndex(0);
-  };
+  }, []);
 
-  const handleRequestGps = (target: "origin" | "dest") => {
-    setGpsError(null);
-    if (!navigator.geolocation) {
-      setGpsError(
-        "Browser tidak mendukung GPS. Gunakan tombol Pilih di Peta atau ketik alamat."
-      );
-      return;
-    }
-    setGpsLoadingTarget(target);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        setUserGps({ lat, lng });
-
-        let name = "Lokasi Saya (GPS)";
-        let subtitle = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-        try {
-          const res = await fetch(`/api/geocode?lat=${lat}&lng=${lng}`);
-          if (res.ok) {
-            const data = await res.json();
-            if (data.name) name = `Lokasi Saya (${data.name})`;
-            if (data.subtitle) subtitle = data.subtitle;
-          }
-        } catch {
-          // fallback name
-        }
-
-        const point: LocationPoint = {
-          kind: "gps",
-          name,
-          subtitle,
-          lat,
-          lng,
-        };
-        if (target === "origin") setOriginPoint(point);
-        else setDestPoint(point);
-
-        setSelectedRouteIndex(0);
-        setFocusTarget({ lat, lng, zoom: 13.8, ts: Date.now() });
-        setGpsLoadingTarget(null);
-      },
-      () => {
+  const handleRequestGps = useCallback(
+    (targetIdx: number) => {
+      setGpsError(null);
+      if (!navigator.geolocation) {
         setGpsError(
-          "Izin lokasi ditolak atau GPS tidak tersedia. Anda tetap bisa ketik alamat bebas atau klik Pilih di Peta."
+          "Browser tidak mendukung GPS. Gunakan tombol Pilih di Peta atau ketik alamat."
         );
-        setGpsLoadingTarget(null);
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
-  };
-
-  const handlePickMapPoint = async (lat: number, lng: number) => {
-    const target = mapPickMode;
-    setMapPickMode(null);
-    if (!target) return;
-
-    let name = `Titik Peta (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
-    let subtitle = "Jabodetabek";
-    try {
-      const res = await fetch(`/api/geocode?lat=${lat}&lng=${lng}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.name) name = data.name;
-        if (data.subtitle) subtitle = data.subtitle;
+        return;
       }
-    } catch {
-      // keep coordinate label
-    }
+      setGpsLoadingTarget(targetIdx);
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          setUserGps({ lat, lng });
 
-    const point: LocationPoint = {
-      kind: "custom",
-      name,
-      subtitle,
-      lat,
-      lng,
-    };
-    if (target === "origin") setOriginPoint(point);
-    else setDestPoint(point);
-    setSelectedRouteIndex(0);
-    setActiveTab("route");
-    setMobileSheet("half");
-  };
+          let name = "Lokasi Saya (GPS)";
+          let subtitle = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+          try {
+            const res = await fetch(`/api/geocode?lat=${lat}&lng=${lng}`);
+            if (res.ok) {
+              const data = await res.json();
+              if (data.name) name = `Lokasi Saya (${data.name})`;
+              if (data.subtitle) subtitle = data.subtitle;
+            }
+          } catch {
+            // fallback name
+          }
 
-  const handleFocusStation = (stationId: string, openCard = true) => {
+          const point: LocationPoint = {
+            kind: "gps",
+            name,
+            subtitle,
+            lat,
+            lng,
+          };
+          setWaypointAt(targetIdx, point);
+          setSelectedRouteIndex(0);
+          setFocusTarget({ lat, lng, zoom: 13.8, ts: Date.now() });
+          setGpsLoadingTarget(null);
+        },
+        () => {
+          setGpsError(
+            "Izin lokasi ditolak atau GPS tidak tersedia. Anda tetap bisa ketik alamat bebas atau klik Pilih di Peta."
+          );
+          setGpsLoadingTarget(null);
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    },
+    [setWaypointAt]
+  );
+
+  const handlePickMapPoint = useCallback(
+    async (lat: number, lng: number) => {
+      const targetIdx = mapPickTarget;
+      setMapPickTarget(null);
+      if (targetIdx === null) return;
+
+      let name = `Titik Peta (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+      let subtitle = "Jabodetabek";
+      try {
+        const res = await fetch(`/api/geocode?lat=${lat}&lng=${lng}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.name) name = data.name;
+          if (data.subtitle) subtitle = data.subtitle;
+        }
+      } catch {
+        // keep coordinate label
+      }
+
+      const point: LocationPoint = {
+        kind: "custom",
+        name,
+        subtitle,
+        lat,
+        lng,
+      };
+      setWaypointAt(targetIdx, point);
+      setSelectedRouteIndex(0);
+      setActiveTab("route");
+      setMobileSheet("half");
+    },
+    [mapPickTarget, setWaypointAt]
+  );
+
+  const handleFocusStation = useCallback((stationId: string, openCard = true) => {
     const st = STATION_MAP[stationId];
     if (!st) return;
     if (openCard) setSelectedStationId(stationId);
     setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 14.2, ts: Date.now() });
     setMobileSheet("peek");
-  };
+  }, []);
 
-  const handleSelectLineFromMap = (lineId: string) => {
+  const handleSelectStationFromMap = useCallback((id: string) => {
+    setSelectedStationId(id);
+    setMobileSheet("peek");
+  }, []);
+
+  const handleSelectLineFromMap = useCallback((lineId: string) => {
     setSelectedLineId(lineId);
     setActiveTab("lines");
     setLineModeFilter("all");
     setMobileSheet("half");
-  };
+  }, []);
+
+  const handleCancelMapPick = useCallback(() => setMapPickTarget(null), []);
+  const handleSwitchToGeoMap = useCallback(() => setMapViewMode("geo"), []);
 
   const handlePresetTrip = (from: string, to: string) => {
     setVisibleModes([...MODE_ORDER]);
-    setOriginPoint(stationToLocationPoint(from));
-    setDestPoint(stationToLocationPoint(to));
+    setWaypoints([stationToLocationPoint(from), stationToLocationPoint(to)]);
     setSelectedRouteIndex(0);
     setSelectedLineId(null);
     setActiveTab("route");
   };
+
+  const mapPickLabel = useMemo(() => {
+    if (mapPickTarget === null) return null;
+    const badge = WAYPOINT_BADGES[mapPickTarget] ?? String(mapPickTarget + 1);
+    if (mapPickTarget === 0) return `Asal (${badge})`;
+    if (mapPickTarget === waypoints.length - 1) return `Tujuan (${badge})`;
+    return `Singgah (${badge})`;
+  }, [mapPickTarget, waypoints.length]);
 
   const selectedStation = selectedStationId
     ? STATION_MAP[selectedStationId] ?? null
@@ -888,67 +1061,101 @@ export default function JaboTransitApp() {
                 </button>
               )}
 
-              {/* Flexible Origin / Destination Card */}
+              {/* Flexible Multi-Stop Origin / Waypoints / Destination Card */}
               <div className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2.5">
-                <div className="flex items-center gap-2">
-                  <div className="flex-1 space-y-2">
-                    <StationSearchInput
-                      badgeText="A"
-                      badgeColor="#15803D"
-                      placeholder="Asal: lokasi saya, alamat, atau stasiun..."
-                      value={originPoint}
-                      onChange={(pt) => {
-                        setOriginPoint(pt);
-                        setSelectedRouteIndex(0);
-                      }}
-                      onRequestGps={() => handleRequestGps("origin")}
-                      onRequestMapPick={() => {
-                        setMapPickMode("origin");
-                        setMobileSheet("peek");
-                      }}
-                      gpsLoading={gpsLoadingTarget === "origin"}
-                    />
-                    <StationSearchInput
-                      badgeText="B"
-                      badgeColor="#B91C1C"
-                      placeholder="Tujuan: alamat, mall, kantor, atau stasiun..."
-                      value={destPoint}
-                      onChange={(pt) => {
-                        setDestPoint(pt);
-                        setSelectedRouteIndex(0);
-                      }}
-                      onRequestGps={() => handleRequestGps("dest")}
-                      onRequestMapPick={() => {
-                        setMapPickMode("dest");
-                        setMobileSheet("peek");
-                      }}
-                      gpsLoading={gpsLoadingTarget === "dest"}
-                    />
+                <div className="flex items-start gap-2">
+                  <div className="flex-1 space-y-2 min-w-0">
+                    {waypoints.map((wp, idx) => {
+                      const isFirst = idx === 0;
+                      const isLast = idx === waypoints.length - 1;
+                      const badge = WAYPOINT_BADGES[idx] ?? String(idx + 1);
+                      const badgeColor = isFirst
+                        ? "#15803D"
+                        : isLast
+                        ? "#B91C1C"
+                        : "#0284C7";
+                      const placeholder = isFirst
+                        ? "Asal: lokasi saya, alamat, atau stasiun..."
+                        : isLast
+                        ? "Tujuan: alamat, mall, kantor, atau stasiun..."
+                        : `Singgah ${badge}: stasiun, mall, alamat...`;
+
+                      return (
+                        <div key={`wp-${idx}`} className="flex items-center gap-1.5">
+                          <div className="flex-1 min-w-0">
+                            <StationSearchInput
+                              badgeText={badge}
+                              badgeColor={badgeColor}
+                              placeholder={placeholder}
+                              value={wp}
+                              onChange={(pt) => {
+                                setWaypointAt(idx, pt);
+                                setSelectedRouteIndex(0);
+                              }}
+                              onRequestGps={() => handleRequestGps(idx)}
+                              onRequestMapPick={() => {
+                                setMapViewMode("geo");
+                                setMapPickTarget(idx);
+                                setMobileSheet("peek");
+                              }}
+                              gpsLoading={gpsLoadingTarget === idx}
+                            />
+                          </div>
+                          {waypoints.length > 2 && !isFirst && (
+                            <button
+                              type="button"
+                              onClick={() => removeWaypoint(idx)}
+                              title={`Hapus titik ${badge}`}
+                              aria-label={`Hapus titik ${badge}`}
+                              className="p-1.5 rounded-lg border border-zinc-200 bg-[#F6F5F1] hover:bg-red-50 hover:border-red-300 text-zinc-500 hover:text-red-700 transition shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                   <button
                     type="button"
                     onClick={handleSwap}
-                    title="Tukar Asal & Tujuan"
-                    className="p-2 rounded-lg border border-zinc-200 bg-[#F6F5F1] hover:bg-zinc-200/70 text-zinc-700 transition shrink-0"
+                    title="Balik Urutan Rute"
+                    className="p-2 mt-1 rounded-lg border border-zinc-200 bg-[#F6F5F1] hover:bg-zinc-200/70 text-zinc-700 transition shrink-0"
                   >
                     <ArrowUpDown className="w-4 h-4" />
                   </button>
                 </div>
 
-                {/* Quick GPS button & error feedback */}
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => handleRequestGps("origin")}
-                    className="inline-flex items-center gap-1.5 font-semibold text-zinc-700 hover:text-zinc-950"
-                  >
-                    <LocateFixed className="w-3.5 h-3.5 text-sky-700" />
-                    Mulai dari Lokasi Saya (GPS)
-                  </button>
+                {/* Quick Multi-Stop + GPS + Map Pick controls */}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    {waypoints.length < 5 && (
+                      <button
+                        type="button"
+                        onClick={addWaypoint}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#F6F5F1] border border-zinc-300 hover:border-zinc-900 font-bold text-zinc-800 transition"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Tambah Titik (
+                        {WAYPOINT_BADGES[waypoints.length] ??
+                          waypoints.length + 1}
+                        )
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRequestGps(0)}
+                      className="inline-flex items-center gap-1 font-semibold text-zinc-700 hover:text-zinc-950"
+                    >
+                      <LocateFixed className="w-3.5 h-3.5 text-sky-700" />
+                      GPS (A)
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => {
-                      setMapPickMode("dest");
+                      setMapViewMode("geo");
+                      setMapPickTarget(waypoints.length - 1);
                       setMobileSheet("peek");
                     }}
                     className="inline-flex items-center gap-1 font-semibold text-zinc-600 hover:text-zinc-950"
@@ -1266,20 +1473,28 @@ export default function JaboTransitApp() {
                         key={item.id}
                         type="button"
                         onClick={() => {
-                          setOriginPoint(item.origin);
-                          setDestPoint(item.dest);
+                          setWaypoints([
+                            item.origin,
+                            ...(item.via ?? []),
+                            item.dest,
+                          ]);
                           setSelectedRouteIndex(0);
                         }}
                         className="inline-flex items-center gap-1 max-w-full px-2.5 py-1.5 rounded-lg bg-white border border-zinc-200 hover:border-zinc-900 text-[11px] font-semibold text-zinc-700 transition"
                       >
-                        <span className="truncate max-w-[120px]">
+                        <span className="truncate max-w-[110px]">
                           {item.origin.name.replace(
                             /^(Stasiun|Halte TJ|MRT|LRTJ|LRT)\s+/i,
                             ""
                           )}
                         </span>
+                        {item.via && item.via.length > 0 && (
+                          <span className="text-[10px] font-bold text-sky-700 bg-sky-50 px-1 rounded shrink-0">
+                            +{item.via.length}
+                          </span>
+                        )}
                         <ArrowRight className="w-3 h-3 text-zinc-400 shrink-0" />
-                        <span className="truncate max-w-[120px]">
+                        <span className="truncate max-w-[110px]">
                           {item.dest.name.replace(
                             /^(Stasiun|Halte TJ|MRT|LRTJ|LRT)\s+/i,
                             ""
@@ -1370,11 +1585,27 @@ export default function JaboTransitApp() {
                   )}
                 </div>
 
-                {!originPoint || !destPoint ? (
+                {hasEmptyWaypoint || !originPoint || !destPoint ? (
                   <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-5 text-center text-xs text-zinc-500">
-                    Pilih <strong>Asal (A)</strong> dan{" "}
-                    <strong>Tujuan (B)</strong> dari stasiun, alamat bebas,
-                    lokasi GPS, atau klik langsung di peta.
+                    {waypoints.length > 2 ? (
+                      <>
+                        Lengkapi semua titik rute{" "}
+                        <strong>
+                          (
+                          {waypoints
+                            .map((_, i) => WAYPOINT_BADGES[i] ?? i + 1)
+                            .join(" → ")}
+                          )
+                        </strong>{" "}
+                        atau hapus titik kosong dengan tombol <strong>×</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Pilih <strong>Asal (A)</strong> dan{" "}
+                        <strong>Tujuan (B)</strong> dari stasiun, alamat bebas,
+                        lokasi GPS, atau klik langsung di peta.
+                      </>
+                    )}
                   </div>
                 ) : routes.length === 0 ? (
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950 space-y-2">
@@ -1414,13 +1645,14 @@ export default function JaboTransitApp() {
                       departureTime={effectiveDepartureDate}
                       originPoint={originPoint}
                       destPoint={destPoint}
+                      viaPoints={viaPoints}
                       priority={priority}
                       customTimeStr={timeMode === "custom" ? customTimeStr : null}
                       isSelected={
                         idx === Math.min(selectedRouteIndex, routes.length - 1)
                       }
                       onSelect={() => setSelectedRouteIndex(idx)}
-                      onFocusStation={(id) => handleFocusStation(id)}
+                      onFocusStation={handleFocusStation}
                     />
                   ))
                 )}
@@ -1471,8 +1703,10 @@ export default function JaboTransitApp() {
                   onSelectGtfsRoute={(route) => {
                     setSelectedGtfsRoute(route);
                     setSelectedLineId(null);
+                    if (route) setMapViewMode("geo");
                   }}
                   onFlyToPoint={(lat, lng, zoom) => {
+                    setMapViewMode("geo");
                     setFocusTarget({ lat, lng, zoom: zoom ?? 15, ts: Date.now() });
                     setMobileSheet("peek");
                   }}
@@ -2002,7 +2236,7 @@ export default function JaboTransitApp() {
       {/* Main Map Area */}
       <main className="relative flex-1 h-full w-full">
         {/* Top Floating Mode Filter Bar */}
-        <div className="absolute top-3 left-3 right-32 md:left-4 md:right-36 lg:right-[248px] z-20 pointer-events-none">
+        <div className="absolute top-3 left-3 right-36 md:left-4 md:right-48 lg:right-[215px] z-20 pointer-events-none">
           <div className="no-scrollbar inline-flex flex-nowrap md:flex-wrap items-center gap-1 bg-white/95 backdrop-blur border border-zinc-200 p-1.5 rounded-xl shadow-sm pointer-events-auto max-w-full overflow-x-auto">
             {MODE_ORDER.map((m) => {
               const meta = MODE_META[m];
@@ -2031,25 +2265,69 @@ export default function JaboTransitApp() {
           </div>
         </div>
 
-        <TransitMap
-          visibleModes={visibleModes}
-          selectedLineId={selectedLineId}
-          selectedGtfsRoute={selectedGtfsOverlay}
-          selectedRoute={activeRoute}
-          selectedStationId={selectedStationId}
-          originPoint={originPoint}
-          destPoint={destPoint}
-          userGps={userGps}
-          mapPickMode={mapPickMode}
-          focusTarget={focusTarget}
-          onSelectStation={(id) => {
-            setSelectedStationId(id);
-            setMobileSheet("peek");
-          }}
-          onSelectLine={handleSelectLineFromMap}
-          onPickMapPoint={handlePickMapPoint}
-          onCancelMapPick={() => setMapPickMode(null)}
-        />
+        {/* Shared Top-Right Map Mode Switcher: Peta Geografis <-> Skematik Rel (SVG) */}
+        <div className="absolute top-3 right-3 z-30">
+          <div className="inline-flex items-center bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm gap-0.5">
+            <button
+              type="button"
+              onClick={() => setMapViewMode("geo")}
+              title="Peta Geografis Jalan & Halte"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                mapViewMode === "geo"
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+              }`}
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              <span>Peta</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMapPickTarget(null);
+                setMapViewMode("schematic");
+              }}
+              title="Diagram Skematik Rel Jabodetabek (SVG Ringan)"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                mapViewMode === "schematic"
+                  ? "bg-zinc-900 text-white"
+                  : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+              }`}
+            >
+              <Network className="w-3.5 h-3.5" />
+              <span>Skematik</span>
+            </button>
+          </div>
+        </div>
+
+        {mapViewMode === "geo" ? (
+          <TransitMap
+            visibleModes={visibleModes}
+            selectedLineId={selectedLineId}
+            selectedGtfsRoute={selectedGtfsOverlay}
+            selectedRoute={activeRoute}
+            selectedStationId={selectedStationId}
+            waypoints={waypoints}
+            userGps={userGps}
+            mapPickLabel={mapPickLabel}
+            focusTarget={focusTarget}
+            onSelectStation={handleSelectStationFromMap}
+            onSelectLine={handleSelectLineFromMap}
+            onPickMapPoint={handlePickMapPoint}
+            onCancelMapPick={handleCancelMapPick}
+          />
+        ) : (
+          <SchematicRailMap
+            visibleModes={visibleModes}
+            selectedLineId={selectedLineId}
+            selectedRoute={activeRoute}
+            selectedStationId={selectedStationId}
+            waypoints={waypoints}
+            onSelectStation={handleSelectStationFromMap}
+            onSelectLine={handleSelectLineFromMap}
+            onSwitchToGeoMap={handleSwitchToGeoMap}
+          />
+        )}
 
         {/* Station Detail Card: clean bottom sheet on mobile (replaces main sheet so zero overlap), floating bottom-right card on desktop */}
         {selectedStation && (
@@ -2191,7 +2469,7 @@ export default function JaboTransitApp() {
 
             </div>
 
-            <div className="grid grid-cols-2 gap-2 p-3 bg-white border-t border-zinc-100">
+            <div className="flex flex-wrap gap-2 p-3 bg-white border-t border-zinc-100">
               <button
                 type="button"
                 onClick={() => {
@@ -2201,11 +2479,35 @@ export default function JaboTransitApp() {
                   setSelectedStationId(null);
                   setMobileSheet("half");
                 }}
-                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition"
               >
                 <Navigation className="w-3.5 h-3.5" />
-                Jadikan Asal (A)
+                Asal (A)
               </button>
+              {waypoints.length < 5 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const pt = stationToLocationPoint(selectedStation.id);
+                    if (pt) {
+                      setWaypoints((prev) => [
+                        ...prev.slice(0, -1),
+                        pt,
+                        prev[prev.length - 1],
+                      ]);
+                    }
+                    setActiveTab("route");
+                    setSelectedRouteIndex(0);
+                    setSelectedStationId(null);
+                    setMobileSheet("half");
+                  }}
+                  className="inline-flex items-center justify-center gap-1 py-2.5 px-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold transition"
+                  title="Tambahkan sebagai titik singgah di tengah perjalanan"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Singgah
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -2215,10 +2517,10 @@ export default function JaboTransitApp() {
                   setSelectedStationId(null);
                   setMobileSheet("half");
                 }}
-                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold transition"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold transition"
               >
                 <RouteIcon className="w-3.5 h-3.5" />
-                Jadikan Tujuan (B)
+                Tujuan ({WAYPOINT_BADGES[waypoints.length - 1] ?? "B"})
               </button>
             </div>
           </div>

@@ -21,6 +21,7 @@ import {
 } from "@/lib/transitData";
 import { LocationPoint, RouteOption, TransitMode } from "@/lib/types";
 import { GtfsRouteItem } from "@/lib/gtfsFeeders";
+import { WAYPOINT_BADGES } from "@/lib/routing";
 
 export interface SelectedGtfsOverlay {
   route: GtfsRouteItem;
@@ -33,10 +34,9 @@ interface TransitMapProps {
   selectedGtfsRoute?: SelectedGtfsOverlay | null;
   selectedRoute: RouteOption | null;
   selectedStationId: string | null;
-  originPoint: LocationPoint | null;
-  destPoint: LocationPoint | null;
+  waypoints: Array<LocationPoint | null>;
   userGps: { lat: number; lng: number } | null;
-  mapPickMode: "origin" | "dest" | null;
+  mapPickLabel: string | null;
   focusTarget: { lat: number; lng: number; zoom?: number; ts: number } | null;
   onSelectStation: (stationId: string) => void;
   onSelectLine: (lineId: string) => void;
@@ -85,16 +85,15 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-export default function TransitMap({
+function TransitMap({
   visibleModes,
   selectedLineId,
   selectedGtfsRoute = null,
   selectedRoute,
   selectedStationId,
-  originPoint,
-  destPoint,
+  waypoints,
   userGps,
-  mapPickMode,
+  mapPickLabel,
   focusTarget,
   onSelectStation,
   onSelectLine,
@@ -106,6 +105,7 @@ export default function TransitMap({
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const htmlMarkersRef = useRef<maplibregl.Marker[]>([]);
   const gpsMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const lastFittedRouteIdRef = useRef<string | null>(null);
 
   const onSelectStationRef = useRef(onSelectStation);
   onSelectStationRef.current = onSelectStation;
@@ -113,8 +113,8 @@ export default function TransitMap({
   onSelectLineRef.current = onSelectLine;
   const onPickMapPointRef = useRef(onPickMapPoint);
   onPickMapPointRef.current = onPickMapPoint;
-  const mapPickModeRef = useRef(mapPickMode);
-  mapPickModeRef.current = mapPickMode;
+  const mapPickModeRef = useRef(mapPickLabel);
+  mapPickModeRef.current = mapPickLabel;
 
   const [mapTheme, setMapTheme] = useState<MapTheme>("positron");
   const [mapReady, setMapReady] = useState(false);
@@ -371,7 +371,7 @@ export default function TransitMap({
               });
             }
           });
-        } else {
+        } else if (leg.type === "transfer") {
           const a = STATION_MAP[leg.fromStationId];
           const b = STATION_MAP[leg.toStationId];
           if (a && b && a.id !== b.id) {
@@ -403,52 +403,48 @@ export default function TransitMap({
         }
       });
 
-      if (originPoint) {
-        pins.unshift({
-          id: originPoint.stationId,
-          lng: originPoint.lng,
-          lat: originPoint.lat,
-          badge: "A",
-          label: originPoint.name.replace(
-            /^(Stasiun|Halte TJ|Halte Transjabodetabek|Halte Mikrotrans)\s+/i,
-            ""
-          ),
-          color: "#15803D",
-        });
-      }
-      if (destPoint) {
+      const totalWp = waypoints.length;
+      waypoints.forEach((pt, idx) => {
+        if (!pt) return;
+        const badge = WAYPOINT_BADGES[idx] ?? String(idx + 1);
+        const color =
+          idx === 0
+            ? "#15803D"
+            : idx === totalWp - 1
+            ? "#B91C1C"
+            : "#0284C7";
         pins.push({
-          id: destPoint.stationId,
-          lng: destPoint.lng,
-          lat: destPoint.lat,
-          badge: "B",
-          label: destPoint.name.replace(
+          id: pt.stationId,
+          lng: pt.lng,
+          lat: pt.lat,
+          badge,
+          label: pt.name.replace(
             /^(Stasiun|Halte TJ|Halte Transjabodetabek|Halte Mikrotrans)\s+/i,
             ""
           ),
-          color: "#B91C1C",
+          color,
         });
-      }
+      });
     } else {
-      // Even without a computed route yet, show custom A / B pins if placed
-      if (originPoint && originPoint.kind !== "station") {
+      // Even without a computed route yet, show custom A / B / C pins if placed
+      const totalWp = waypoints.length;
+      waypoints.forEach((pt, idx) => {
+        if (!pt || pt.kind === "station") return;
+        const badge = WAYPOINT_BADGES[idx] ?? String(idx + 1);
+        const color =
+          idx === 0
+            ? "#15803D"
+            : idx === totalWp - 1
+            ? "#B91C1C"
+            : "#0284C7";
         pins.push({
-          lng: originPoint.lng,
-          lat: originPoint.lat,
-          badge: "A",
-          label: originPoint.name,
-          color: "#15803D",
+          lng: pt.lng,
+          lat: pt.lat,
+          badge,
+          label: pt.name,
+          color,
         });
-      }
-      if (destPoint && destPoint.kind !== "station") {
-        pins.push({
-          lng: destPoint.lng,
-          lat: destPoint.lat,
-          badge: "B",
-          label: destPoint.name,
-          color: "#B91C1C",
-        });
-      }
+      });
     }
 
     return {
@@ -458,7 +454,7 @@ export default function TransitMap({
       stopDots: { type: "FeatureCollection" as const, features: stopDots },
       pins,
     };
-  }, [selectedRoute, originPoint, destPoint]);
+  }, [selectedRoute, waypoints]);
 
   const latestDataRef = useRef({
     networkLines,
@@ -1056,9 +1052,9 @@ export default function TransitMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.getCanvas().style.cursor = mapPickMode ? "crosshair" : "";
-    if (mapPickMode) popupRef.current?.remove();
-  }, [mapPickMode]);
+    map.getCanvas().style.cursor = mapPickLabel ? "crosshair" : "";
+    if (mapPickLabel) popupRef.current?.remove();
+  }, [mapPickLabel]);
 
   // Style switching
   const isFirstThemeRender = useRef(true);
@@ -1179,10 +1175,15 @@ export default function TransitMap({
     };
   }, [mapReady, userGps]);
 
-  // Fit bounds when route changes
+  // Fit bounds when route changes (keyed by route ID so 60s clock ticks don't jerk camera)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !selectedRoute) return;
+    if (!map || !mapReady || !selectedRoute) {
+      if (!selectedRoute) lastFittedRouteIdRef.current = null;
+      return;
+    }
+    if (lastFittedRouteIdRef.current === selectedRoute.id) return;
+    lastFittedRouteIdRef.current = selectedRoute.id;
 
     const bounds = new maplibregl.LngLatBounds();
     let count = 0;
@@ -1201,7 +1202,7 @@ export default function TransitMap({
 
     if (count >= 2) {
       map.fitBounds(bounds, {
-        padding: { top: 105, bottom: 110, left: 60, right: 60 },
+        padding: { top: 115, bottom: 110, left: 60, right: 60 },
         maxZoom: 13.8,
         duration: 650,
       });
@@ -1261,13 +1262,10 @@ export default function TransitMap({
       <div ref={containerRef} className="w-full h-full" />
 
       {/* Pick-on-Map Instruction Banner */}
-      {mapPickMode && (
+      {mapPickLabel && (
         <div className="absolute top-16 md:top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 bg-zinc-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-zinc-700 text-xs font-semibold max-w-[92vw]">
           <Crosshair className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>
-            Klik titik mana saja di peta untuk{" "}
-            {mapPickMode === "origin" ? "Asal (A)" : "Tujuan (B)"}
-          </span>
+          <span>Klik titik mana saja di peta untuk {mapPickLabel}</span>
           <button
             type="button"
             onClick={onCancelMapPick}
@@ -1279,8 +1277,8 @@ export default function TransitMap({
         </div>
       )}
 
-      {/* Top-right Map Style & Reset Controls */}
-      <div className="absolute top-3 right-3 z-20 flex flex-col items-end gap-2">
+      {/* Top-right Map Style & Reset Controls (below shared Peta / Skematik toggle) */}
+      <div className="absolute top-14 right-3 z-20 flex flex-col items-end gap-2">
         <div className="bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm flex items-center gap-0.5">
           {(
             [
@@ -1368,3 +1366,5 @@ export default function TransitMap({
     </div>
   );
 }
+
+export default React.memo(TransitMap);

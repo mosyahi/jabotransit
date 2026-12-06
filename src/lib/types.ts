@@ -152,7 +152,17 @@ export interface TransferLeg {
   instructions: string;
 }
 
-export type RouteLeg = AccessLeg | RideLeg | TransferLeg;
+export interface WaypointLeg {
+  type: "waypoint";
+  stageIndex: number;
+  badge: string;
+  pointName: string;
+  stationId?: string;
+  nextBadge: string;
+  nextPointName: string;
+}
+
+export type RouteLeg = AccessLeg | RideLeg | TransferLeg | WaypointLeg;
 
 export interface FareBreakdownItem {
   mode: TransitMode | "access";
@@ -196,6 +206,7 @@ export interface RouteOption {
   timeContextNote?: string;
   isNightAmariMode?: boolean;
   isMorningPromo?: boolean;
+  waypointCount?: number;
 }
 
 export interface SavedPlace {
@@ -207,6 +218,7 @@ export interface RecentTrip {
   id: string;
   origin: LocationPoint;
   dest: LocationPoint;
+  via?: LocationPoint[];
   timestamp: number;
 }
 

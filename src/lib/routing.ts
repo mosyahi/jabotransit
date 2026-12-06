@@ -976,7 +976,7 @@ function runDijkstra(
       totalWalkMinutes += leg.walkMinutes;
       totalWalkMeters += leg.distanceMeters;
       totalDistanceAcc += leg.distanceMeters / 1000;
-    } else {
+    } else if (leg.type === "access") {
       totalAccessMinutes += leg.minutes;
       totalDistanceAcc += leg.distanceKm;
       if (leg.transportType === "walk") {
@@ -991,7 +991,7 @@ function runDijkstra(
     totalRideMinutes +
     totalWaitMinutes +
     enrichedLegs
-      .filter((l) => l.type !== "ride")
+      .filter((l) => l.type !== "ride" && l.type !== "waypoint")
       .reduce(
         (s, l) => s + (l.type === "transfer" ? l.walkMinutes : l.minutes),
         0
@@ -1120,6 +1120,205 @@ export function findFlexibleTransitRoutes(
   return results;
 }
 
+export const WAYPOINT_BADGES = ["A", "B", "C", "D", "E"] as const;
+
+export function findMultiStopTransitRoutes(
+  points: LocationPoint[],
+  allowedModes: TransitMode[],
+  primaryPriority: RoutePriority = "fastest",
+  departureDate?: Date | null,
+  enforceOperatingHours = true,
+  gtfsNetwork?: GtfsNetworkData | null
+): RouteOption[] {
+  if (points.length < 2) return [];
+  if (points.length === 2) {
+    return findFlexibleTransitRoutes(
+      points[0],
+      points[1],
+      allowedModes,
+      primaryPriority,
+      departureDate,
+      enforceOperatingHours,
+      gtfsNetwork
+    );
+  }
+
+  const modeSet = new Set(allowedModes);
+  const priorities: RoutePriority[] = [
+    primaryPriority,
+    ...(
+      ["fastest", "cheapest", "least_transfers"] as RoutePriority[]
+    ).filter((p) => p !== primaryPriority),
+  ];
+
+  const labelMap: Record<RoutePriority, { label: string; tag: string }> = {
+    fastest: { label: "Rute Multi-Titik Tercepat", tag: "Tercepat" },
+    cheapest: { label: "Rute Multi-Titik Termurah", tag: "Termurah" },
+    least_transfers: { label: "Multi-Titik Minim Transit", tag: "Minim Transit" },
+  };
+
+  const results: RouteOption[] = [];
+  const seenSignatures = new Set<string>();
+  const baseMs = (departureDate ?? new Date()).getTime();
+
+  for (const p of priorities) {
+    const stageOptions: RouteOption[] = [];
+    let elapsedMin = 0;
+    let valid = true;
+
+    for (let i = 0; i < points.length - 1; i++) {
+      const fromPt = points[i];
+      const toPt = points[i + 1];
+      const stageDate = new Date(baseMs + elapsedMin * 60_000);
+      const stageCtx = getTimeScheduleContext(stageDate);
+      const stageRoute = runDijkstra(
+        fromPt,
+        toPt,
+        modeSet,
+        p,
+        stageCtx,
+        enforceOperatingHours,
+        gtfsNetwork
+      );
+      if (!stageRoute) {
+        valid = false;
+        break;
+      }
+      stageOptions.push(stageRoute);
+      elapsedMin += stageRoute.totalMinutes;
+    }
+
+    if (!valid || stageOptions.length !== points.length - 1) continue;
+
+    const combinedLegs: RouteLeg[] = [];
+    const combinedFareItems: FareBreakdownItem[] = [];
+    const cardsSet = new Set<string>();
+    const modesSet = new Set<TransitMode>();
+
+    let totalMinutes = 0;
+    let totalRideMinutes = 0;
+    let totalWaitMinutes = 0;
+    let totalWalkMinutes = 0;
+    let totalAccessMinutes = 0;
+    let totalDistanceAcc = 0;
+    let totalWalkMeters = 0;
+    let totalStops = 0;
+    let transferCount = 0;
+
+    let transitNormalTotal = 0;
+    let transitFinalTotal = 0;
+    let accessEstimatedTotal = 0;
+    let normalTotal = 0;
+    let finalTotal = 0;
+    let integrationSavings = 0;
+    let estimatedTaxiComparison = 0;
+    let isJaklingkoIntegrated = false;
+    let isNightAmariMode = false;
+    let isMorningPromo = false;
+
+    stageOptions.forEach((stage, idx) => {
+      const fromBadge = WAYPOINT_BADGES[idx] ?? String(idx + 1);
+      const toBadge = WAYPOINT_BADGES[idx + 1] ?? String(idx + 2);
+
+      combinedLegs.push(...stage.legs);
+      if (idx < stageOptions.length - 1) {
+        combinedLegs.push({
+          type: "waypoint",
+          stageIndex: idx + 1,
+          badge: toBadge,
+          pointName: points[idx + 1].name,
+          stationId: points[idx + 1].stationId,
+          nextBadge: WAYPOINT_BADGES[idx + 2] ?? String(idx + 3),
+          nextPointName: points[idx + 2].name,
+        });
+      }
+
+      totalMinutes += stage.totalMinutes;
+      totalRideMinutes += stage.totalRideMinutes;
+      totalWaitMinutes += stage.totalWaitMinutes;
+      totalWalkMinutes += stage.totalWalkMinutes;
+      totalAccessMinutes += stage.totalAccessMinutes;
+      totalDistanceAcc += stage.totalDistanceKm;
+      totalWalkMeters += stage.totalWalkMeters;
+      totalStops += stage.totalStops;
+      transferCount += stage.transferCount;
+
+      stage.modesUsed.forEach((m) => modesSet.add(m));
+      stage.fare.cardsRecommended.forEach((c) => cardsSet.add(c));
+      stage.fare.items.forEach((item) => {
+        combinedFareItems.push({
+          ...item,
+          label: `[${fromBadge}→${toBadge}] ${item.label}`,
+        });
+      });
+
+      transitNormalTotal += stage.fare.transitNormalTotal;
+      transitFinalTotal += stage.fare.transitFinalTotal;
+      accessEstimatedTotal += stage.fare.accessEstimatedTotal;
+      normalTotal += stage.fare.normalTotal;
+      finalTotal += stage.fare.finalTotal;
+      integrationSavings += stage.fare.integrationSavings;
+      estimatedTaxiComparison += stage.fare.estimatedTaxiComparison;
+      if (stage.fare.isJaklingkoIntegrated) isJaklingkoIntegrated = true;
+      if (stage.isNightAmariMode) isNightAmariMode = true;
+      if (stage.isMorningPromo) isMorningPromo = true;
+    });
+
+    const sig = combinedLegs
+      .filter((l): l is RideLeg => l.type === "ride")
+      .map((l) => `${l.lineId}:${l.fromStationId}->${l.toStationId}`)
+      .join("|");
+
+    if (seenSignatures.has(sig)) continue;
+    seenSignatures.add(sig);
+
+    const totalDistanceKm = Math.round(totalDistanceAcc * 10) / 10;
+    const stageChain = points
+      .map((_, idx) => WAYPOINT_BADGES[idx] ?? String(idx + 1))
+      .join(" → ");
+
+    results.push({
+      id: `multi-${p}-${stageOptions.map((s) => s.id).join("__")}`,
+      label: labelMap[p].label,
+      tag: labelMap[p].tag,
+      legs: combinedLegs,
+      totalMinutes,
+      totalRideMinutes,
+      totalWaitMinutes,
+      totalWalkMinutes,
+      totalAccessMinutes,
+      totalDistanceKm,
+      totalWalkMeters,
+      totalStops,
+      transferCount,
+      fare: {
+        transitNormalTotal,
+        transitFinalTotal,
+        accessEstimatedTotal,
+        normalTotal,
+        finalTotal,
+        roundTripTotal: finalTotal * 2,
+        monthlyWorkdaysTotal: finalTotal * 2 * 22,
+        estimatedTaxiComparison,
+        isJaklingkoIntegrated,
+        integrationSavings,
+        integrationNote: isJaklingkoIntegrated
+          ? "Sebagian etape memenuhi Tarif Integrasi JakLingko (maks Rp 10.000 per perjalanan 3 jam)."
+          : undefined,
+        items: combinedFareItems,
+        cardsRecommended: Array.from(cardsSet),
+      },
+      modesUsed: Array.from(modesSet),
+      timeContextNote: `Rute multi-titik ${points.length} lokasi (${stageChain}). Estimasi waktu etape berikutnya mengikuti jadwal kedatangan sebelumnya.`,
+      isNightAmariMode,
+      isMorningPromo,
+      waypointCount: points.length,
+    });
+  }
+
+  return results;
+}
+
 export function stationToLocationPoint(stationId: string): LocationPoint | null {
   const st = STATION_MAP[stationId];
   if (!st) return null;
@@ -1137,7 +1336,8 @@ export function buildShareableRouteUrl(
   origin: LocationPoint,
   dest: LocationPoint,
   priority: RoutePriority,
-  customTimeStr: string | null
+  customTimeStr: string | null,
+  viaPoints: LocationPoint[] = []
 ): string {
   const base =
     typeof window !== "undefined"
@@ -1161,6 +1361,17 @@ export function buildShareableRouteUrl(
     params.set("toName", dest.name.slice(0, 80));
   }
 
+  if (viaPoints.length > 0) {
+    const encodedVia = viaPoints.map((pt) =>
+      pt.kind === "station" && pt.stationId
+        ? `s:${pt.stationId}`
+        : `g:${pt.lat.toFixed(5)},${pt.lng.toFixed(5)},${encodeURIComponent(
+            pt.name.slice(0, 50)
+          )}`
+    );
+    params.set("via", encodedVia.join("|"));
+  }
+
   if (priority !== "fastest") params.set("p", priority);
   if (customTimeStr) params.set("time", customTimeStr);
 
@@ -1172,7 +1383,8 @@ export function formatWhatsAppRouteText(
   dest: LocationPoint,
   route: RouteOption,
   shareUrl: string,
-  departureTime: Date | null
+  departureTime: Date | null,
+  viaPoints: LocationPoint[] = []
 ): string {
   const startClock = departureTime ? formatClockAdd(departureTime, 0) : "";
   const endClock = departureTime
@@ -1181,8 +1393,13 @@ export function formatWhatsAppRouteText(
 
   const lines: string[] = [
     `*Panduan Rute JaboTransit*`,
-    `Dari: ${origin.name}`,
-    `Ke: ${dest.name}`,
+    `Dari (A): ${origin.name}`,
+    ...(viaPoints.length > 0
+      ? viaPoints.map(
+          (v, idx) => `Singgah (${WAYPOINT_BADGES[idx + 1] ?? idx + 2}): ${v.name}`
+        )
+      : []),
+    `Ke (${WAYPOINT_BADGES[viaPoints.length + 1] ?? viaPoints.length + 2}): ${dest.name}`,
     `Estimasi: ${formatDuration(route.totalMinutes)} (${route.totalDistanceKm.toFixed(
       1
     )} km) | Tarif: ${formatRupiah(route.fare.finalTotal)}${
@@ -1196,25 +1413,32 @@ export function formatWhatsAppRouteText(
 
   lines.push("", "*Langkah Perjalanan:*");
 
-  route.legs.forEach((leg, idx) => {
-    const num = idx + 1;
+  let stepNum = 0;
+  route.legs.forEach((leg) => {
+    if (leg.type === "waypoint") {
+      lines.push(
+        `\n--- Tiba di Titik ${leg.badge}: ${leg.pointName} (lanjut ke ${leg.nextBadge}: ${leg.nextPointName}) ---`
+      );
+      return;
+    }
+    stepNum += 1;
     if (leg.type === "access") {
       const dist =
         leg.distanceKm < 1
           ? `${leg.distanceMeters} m`
           : `${leg.distanceKm.toFixed(1)} km`;
       lines.push(
-        `${num}. [${leg.transportLabel}] ${leg.fromName} ke ${leg.toName} (${dist}, ±${leg.minutes} mnt${
+        `${stepNum}. [${leg.transportLabel}] ${leg.fromName} ke ${leg.toName} (${dist}, ±${leg.minutes} mnt${
           leg.estimatedFare > 0 ? `, est. ${formatRupiah(leg.estimatedFare)}` : ""
         })`
       );
     } else if (leg.type === "ride") {
       lines.push(
-        `${num}. [${leg.lineCode}] Naik ${leg.lineName} (${leg.directionLabel}) dari ${leg.fromStationName} -> turun di ${leg.toStationName} (${leg.stopCount} perhentian, ±${leg.rideMinutes} mnt)`
+        `${stepNum}. [${leg.lineCode}] Naik ${leg.lineName} (${leg.directionLabel}) dari ${leg.fromStationName} -> turun di ${leg.toStationName} (${leg.stopCount} perhentian, ±${leg.rideMinutes} mnt)`
       );
     } else {
       lines.push(
-        `${num}. [Transit] ${leg.facility} (${leg.distanceMeters} m, ±${leg.walkMinutes} mnt) - ${leg.instructions}`
+        `${stepNum}. [Transit] ${leg.facility} (${leg.distanceMeters} m, ±${leg.walkMinutes} mnt) - ${leg.instructions}`
       );
     }
   });

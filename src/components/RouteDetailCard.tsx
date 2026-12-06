@@ -41,18 +41,22 @@ interface RouteDetailCardProps {
   departureTime: Date | null;
   originPoint: LocationPoint | null;
   destPoint: LocationPoint | null;
+  viaPoints?: LocationPoint[];
   priority: RoutePriority;
   customTimeStr: string | null;
   onSelect: () => void;
   onFocusStation: (stationId: string) => void;
 }
 
-export default function RouteDetailCard({
+const EMPTY_VIA: LocationPoint[] = [];
+
+function RouteDetailCard({
   route,
   isSelected,
   departureTime,
   originPoint,
   destPoint,
+  viaPoints = EMPTY_VIA,
   priority,
   customTimeStr,
   onSelect,
@@ -65,8 +69,14 @@ export default function RouteDetailCard({
 
   const shareUrl = useMemo(() => {
     if (!originPoint || !destPoint) return "https://jabotransit.vercel.app/";
-    return buildShareableRouteUrl(originPoint, destPoint, priority, customTimeStr);
-  }, [originPoint, destPoint, priority, customTimeStr]);
+    return buildShareableRouteUrl(
+      originPoint,
+      destPoint,
+      priority,
+      customTimeStr,
+      viaPoints
+    );
+  }, [originPoint, destPoint, priority, customTimeStr, viaPoints]);
 
   const handleCopy = async (kind: "text" | "link", e: React.MouseEvent) => {
     e.stopPropagation();
@@ -79,7 +89,8 @@ export default function RouteDetailCard({
             destPoint,
             route,
             shareUrl,
-            departureTime
+            departureTime,
+            viaPoints
           );
     try {
       await navigator.clipboard.writeText(payload);
@@ -98,7 +109,8 @@ export default function RouteDetailCard({
       destPoint,
       route,
       shareUrl,
-      departureTime
+      departureTime,
+      viaPoints
     );
     window.open(
       `https://wa.me/?text=${encodeURIComponent(text)}`,
@@ -110,7 +122,12 @@ export default function RouteDetailCard({
   const legSchedule = useMemo(() => {
     let cursorMin = 0;
     return route.legs.map((leg) => {
-      if (leg.type === "ride") {
+      if (leg.type === "waypoint") {
+        const clock = departureTime
+          ? formatClockAdd(departureTime, cursorMin)
+          : "--:--";
+        return { startClock: clock, endClock: clock };
+      } else if (leg.type === "ride") {
         const boardMin = cursorMin + leg.waitMinutes;
         const alightMin = boardMin + leg.rideMinutes;
         cursorMin = alightMin;
@@ -182,6 +199,12 @@ export default function RouteDetailCard({
               >
                 {route.tag}
               </span>
+              {route.waypointCount && route.waypointCount > 2 && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200">
+                  <MapPin className="w-3 h-3" />
+                  {route.waypointCount} Titik
+                </span>
+              )}
               {route.fare.isJaklingkoIntegrated && (
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <ShieldCheck className="w-3 h-3" />
@@ -226,6 +249,18 @@ export default function RouteDetailCard({
           {route.legs
             .filter((l) => l.type !== "transfer")
             .map((leg, idx, arr) => {
+              if (leg.type === "waypoint") {
+                return (
+                  <React.Fragment key={`wp-pill-${idx}`}>
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold px-1.5 py-0.5 rounded bg-sky-700 text-white">
+                      {leg.badge}
+                    </span>
+                    {idx < arr.length - 1 && (
+                      <ArrowRight className="w-3 h-3 text-zinc-400" />
+                    )}
+                  </React.Fragment>
+                );
+              }
               if (leg.type === "access") {
                 const AccessIcon =
                   leg.transportType === "walk"
@@ -398,6 +433,48 @@ export default function RouteDetailCard({
           <div className="space-y-2.5">
             {route.legs.map((leg, idx) => {
               const sched = legSchedule[idx];
+
+              if (leg.type === "waypoint") {
+                return (
+                  <div
+                    key={`waypoint-${idx}`}
+                    className="rounded-lg bg-sky-50 border border-sky-200 p-2.5 text-xs flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-5 h-5 rounded-full bg-sky-700 text-white text-[10.5px] font-extrabold flex items-center justify-center shrink-0">
+                        {leg.badge}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-bold text-sky-950 truncate">
+                          Tiba di {leg.pointName}
+                        </div>
+                        <div className="text-[10.5px] text-sky-800 truncate">
+                          Lanjut etape berikutnya menuju {leg.nextBadge}:{" "}
+                          {leg.nextPointName}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] font-bold text-sky-900 tabular-nums">
+                        {sched.startClock}
+                      </span>
+                      {leg.stationId && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onFocusStation(leg.stationId!);
+                          }}
+                          className="p-1 rounded bg-white border border-sky-200 text-sky-800 hover:border-sky-700"
+                          title="Fokus titik singgah di peta"
+                        >
+                          <MapPin className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
 
               if (leg.type === "access") {
                 const AccessIcon =
@@ -753,3 +830,5 @@ export default function RouteDetailCard({
     </div>
   );
 }
+
+export default React.memo(RouteDetailCard);
