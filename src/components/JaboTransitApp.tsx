@@ -2235,8 +2235,8 @@ export default function JaboTransitApp() {
 
       {/* Main Map Area */}
       <main className="relative flex-1 h-full w-full">
-        {/* Top Floating Mode Filter Bar */}
-        <div className="absolute top-3 left-3 right-36 md:left-4 md:right-48 lg:right-[215px] z-20 pointer-events-none">
+        {/* Top Floating Mode Filter Bar (full-width row 1 on mobile, leaves right room on desktop) */}
+        <div className="absolute top-3 left-3 right-3 md:left-4 md:right-48 lg:right-[215px] z-20 pointer-events-none">
           <div className="no-scrollbar inline-flex flex-nowrap md:flex-wrap items-center gap-1 bg-white/95 backdrop-blur border border-zinc-200 p-1.5 rounded-xl shadow-sm pointer-events-auto max-w-full overflow-x-auto">
             {MODE_ORDER.map((m) => {
               const meta = MODE_META[m];
@@ -2265,8 +2265,8 @@ export default function JaboTransitApp() {
           </div>
         </div>
 
-        {/* Shared Top-Right Map Mode Switcher: Peta Geografis <-> Skematik Rel (SVG) */}
-        <div className="absolute top-3 right-3 z-30">
+        {/* Shared Map Mode Switcher: Row 2 left on mobile (zero overlap), top-right on desktop */}
+        <div className="absolute top-[54px] left-3 md:top-3 md:left-auto md:right-3 z-30">
           <div className="inline-flex items-center bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm gap-0.5">
             <button
               type="button"

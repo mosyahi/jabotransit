@@ -1263,7 +1263,7 @@ function TransitMap({
 
       {/* Pick-on-Map Instruction Banner */}
       {mapPickLabel && (
-        <div className="absolute top-16 md:top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 bg-zinc-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-zinc-700 text-xs font-semibold max-w-[92vw]">
+        <div className="absolute top-[104px] md:top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 bg-zinc-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-zinc-700 text-xs font-semibold max-w-[92vw]">
           <Crosshair className="w-4 h-4 text-amber-400 shrink-0" />
           <span>Klik titik mana saja di peta untuk {mapPickLabel}</span>
           <button
@@ -1277,8 +1277,8 @@ function TransitMap({
         </div>
       )}
 
-      {/* Top-right Map Style & Reset Controls (below shared Peta / Skematik toggle) */}
-      <div className="absolute top-14 right-3 z-20 flex flex-col items-end gap-2">
+      {/* Top-right Map Style & Reset Controls (Row 2 right on mobile, below Peta/Skematik on desktop) */}
+      <div className="absolute top-[54px] md:top-14 right-3 z-20 flex flex-col items-end gap-2">
         <div className="bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm flex items-center gap-0.5">
           {(
             [
