@@ -59,9 +59,20 @@ export interface TimeScheduleContext {
 }
 
 export function getTimeScheduleContext(date?: Date | null): TimeScheduleContext {
-  const d = date ?? new Date();
-  const hour = d.getHours();
-  const minute = d.getMinutes();
+  // Use deterministic neutral daytime (12:00 WIB) during SSR / initial hydration
+  // so Vercel UTC servers and Indonesian WIB clients produce identical initial HTML (0 React #418 errors).
+  if (!date) {
+    return {
+      hour: 12,
+      minute: 0,
+      totalMinutesOfDay: 12 * 60,
+      isMorningPromo: false,
+      isPeakHour: false,
+      isNightAmari: false,
+    };
+  }
+  const hour = date.getHours();
+  const minute = date.getMinutes();
   const totalMinutesOfDay = hour * 60 + minute;
 
   const isMorningPromo = hour >= 5 && hour < 7;
@@ -1188,7 +1199,7 @@ export function findMultiStopTransitRoutes(
 
   const results: RouteOption[] = [];
   const seenSignatures = new Set<string>();
-  const baseMs = (departureDate ?? new Date()).getTime();
+  const baseMs = departureDate ? departureDate.getTime() : null;
 
   for (const p of priorities) {
     const stageOptions: RouteOption[] = [];
@@ -1198,7 +1209,8 @@ export function findMultiStopTransitRoutes(
     for (let i = 0; i < points.length - 1; i++) {
       const fromPt = points[i];
       const toPt = points[i + 1];
-      const stageDate = new Date(baseMs + elapsedMin * 60_000);
+      const stageDate =
+        baseMs !== null ? new Date(baseMs + elapsedMin * 60_000) : null;
       const stageCtx = getTimeScheduleContext(stageDate);
       const stageRoute = runDijkstra(
         fromPt,
