@@ -74,10 +74,17 @@ export async function GET() {
       );
     }
 
-    return NextResponse.json({
-      mode: "supabase",
-      reports: data ?? [],
-    });
+    return NextResponse.json(
+      {
+        mode: "supabase",
+        reports: data ?? [],
+      },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=10, stale-while-revalidate=20",
+        },
+      }
+    );
   } catch {
     return NextResponse.json({
       mode: "error",
