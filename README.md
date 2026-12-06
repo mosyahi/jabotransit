@@ -1,6 +1,11 @@
 # JaboTransit — Peta & Panduan Transportasi Umum Jabodetabek
 
+**Live Demo:** https://jabotransit.vercel.app  
+**Repositori:** https://github.com/mosyahi/jabotransit
+
 Aplikasi web *mobile-friendly* berbasis **Next.js 15, Tailwind CSS, dan MapLibre GL JS** untuk melihat keseluruhan jaringan transportasi umum Jabodetabek, merencanakan perjalanan multimoda secara fleksibel (*door-to-door*), mengecek estimasi tarif & jarak, serta memantau informasi operasional dan cuaca real-time.
+
+---
 
 ## Fitur Utama
 - **Rute Fleksibel (*Door-to-Door*):** Mulai dan akhiri perjalanan dari **Lokasi Saya (GPS)**, **ketik alamat/mall/jalan bebas** di Jabodetabek (OpenStreetMap Nominatim), atau **Pilih di Peta**. Sistem otomatis menghitung akses awal/akhir (*jalan kaki* atau *ojek online/angkot*) ke stasiun/halte terdekat.
@@ -17,9 +22,26 @@ Aplikasi web *mobile-friendly* berbasis **Next.js 15, Tailwind CSS, dan MapLibre
 - **Info Live Real-Time:** Cuaca langsung 5 kota Jabodetabek (Open-Meteo API) dengan peringatan hujan untuk jalur transit, status jam sibuk/AMARI 24 jam, pembaruan jaringan 2026, serta laporan kondisi lapangan.
 - **Peta Interaktif & Mobile-First:** 3 gaya peta gratis tanpa API key (OpenFreeMap *Bersih*, *Detail*, *Malam*), garis jalur paralel, pin penanda `A / Transit / B`, serta *swipeable bottom sheet* untuk layar HP.
 
+---
+
+## Tech Stack & Sumber Data
+| Komponen | Teknologi / Sumber |
+| :--- | :--- |
+| Framework | Next.js 15 (App Router, TypeScript) |
+| Styling | Tailwind CSS 4 + Plus Jakarta Sans + Lucide Icons |
+| Peta | MapLibre GL JS + OpenFreeMap Vector Tiles (`positron`, `liberty`, `fiord`) |
+| Geocoding | OpenStreetMap Nominatim (`/api/geocode`) |
+| Cuaca Real-Time | Open-Meteo API (`/api/live-info`) |
+| Sinkronisasi GTFS | Feed GTFS Statis Resmi Transjakarta (CC BY 4.0) via `npm run sync:gtfs` |
+| Deployment | Vercel (`sin1` Singapore region) |
+
+---
+
 ## Menjalankan Secara Lokal
 
 ```bash
+git clone https://github.com/mosyahi/jabotransit.git
+cd jabotransit
 npm install
 npm run dev
 ```
@@ -32,3 +54,8 @@ Untuk mengunduh dan merangkum feed GTFS statis resmi PT Transportasi Jakarta (CC
 ```bash
 npm run sync:gtfs
 ```
+
+---
+
+## Hak Cipta & Pengembang
+© 2026 **[Moch Syarif Hidayat](https://github.com/mosyahi)** — [https://github.com/mosyahi/jabotransit](https://github.com/mosyahi/jabotransit)
