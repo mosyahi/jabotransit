@@ -1,7 +1,12 @@
 // JaboTransit Lightweight Offline Service Worker
 // Caches core app shell, static assets, and GTFS JSON so routing & Schematic Rail Map work underground (MRT).
-const CACHE_NAME = "jabotran-shell-v1";
-const PRECACHE_URLS = ["/", "/icon.svg", "/manifest.webmanifest"];
+const CACHE_NAME = "jabotran-shell-v3";
+const PRECACHE_URLS = [
+  "/",
+  "/icon.svg",
+  "/manifest.webmanifest",
+  "/data/core-road-shapes.json?v=2",
+];
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
