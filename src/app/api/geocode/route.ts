@@ -63,12 +63,20 @@ export async function GET(request: NextRequest) {
         addr.city || addr.county || addr.state,
       ].filter(Boolean);
 
-      return NextResponse.json({
-        name: String(primary).slice(0, 120),
-        subtitle: areaParts.join(", ").slice(0, 120) || "Jabodetabek",
-        lat: latNum,
-        lng: lngNum,
-      });
+      return NextResponse.json(
+        {
+          name: String(primary).slice(0, 120),
+          subtitle: areaParts.join(", ").slice(0, 120) || "Jabodetabek",
+          lat: latNum,
+          lng: lngNum,
+        },
+        {
+          headers: {
+            "Cache-Control":
+              "public, s-maxage=86400, stale-while-revalidate=604800",
+          },
+        }
+      );
     }
 
     // Forward geocode arbitrary address/place inside Jabodetabek
@@ -130,7 +138,17 @@ export async function GET(request: NextRequest) {
       })
       .filter(Boolean);
 
-    return NextResponse.json({ results });
+    return NextResponse.json(
+      { results },
+      {
+        headers: {
+          "Cache-Control":
+            results.length > 0
+              ? "public, s-maxage=86400, stale-while-revalidate=604800"
+              : "no-store",
+        },
+      }
+    );
   } catch {
     return NextResponse.json({ results: [] }, { status: 200 });
   }

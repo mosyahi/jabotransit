@@ -192,5 +192,12 @@ export async function GET() {
     updates: LATEST_2026_UPDATES,
   };
 
-  return NextResponse.json(payload);
+  return NextResponse.json(payload, {
+    headers: {
+      "Cache-Control":
+        weather.length > 0
+          ? "public, s-maxage=60, stale-while-revalidate=300"
+          : "no-store",
+    },
+  });
 }
