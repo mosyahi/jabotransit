@@ -1,0 +1,16 @@
+{
+  "fetchedAt": "2026-12-06T09:13:20.614Z",
+  "source": "https://gtfs.transjakarta.co.id/files/file_gtfs.zip",
+  "counts": {
+    "totalRoutes": 241,
+    "totalStops": 7045,
+    "byCategory": {
+      "wisata": 3,
+      "non_brt": 78,
+      "mikrotrans": 98,
+      "transjabodetabek": 18,
+      "brt": 31,
+      "royaltrans": 13
+    }
+  }
+}

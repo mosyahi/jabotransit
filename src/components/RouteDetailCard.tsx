@@ -230,14 +230,31 @@ export default function RouteDetailCard({
                 const AccessIcon =
                   leg.transportType === "walk"
                     ? Footprints
+                    : leg.transportType === "gtfs_feeder"
+                    ? Bus
                     : leg.transportType === "ojol_or_angkot"
                     ? Bike
                     : Car;
                 return (
                   <React.Fragment key={`acc-pill-${idx}`}>
-                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-zinc-100 text-zinc-800 border border-zinc-300">
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded ${
+                        leg.transportType === "gtfs_feeder"
+                          ? "text-white"
+                          : "bg-zinc-100 text-zinc-800 border border-zinc-300"
+                      }`}
+                      style={
+                        leg.transportType === "gtfs_feeder"
+                          ? { backgroundColor: leg.feederColor ?? "#0F766E" }
+                          : undefined
+                      }
+                    >
                       <AccessIcon className="w-3 h-3" />
-                      {leg.transportType === "walk" ? "Jalan" : "Akses"}
+                      {leg.transportType === "gtfs_feeder"
+                        ? leg.feederCode ?? "Feeder"
+                        : leg.transportType === "walk"
+                        ? "Jalan"
+                        : "Akses"}
                     </span>
                     {idx < arr.length - 1 && (
                       <ArrowRight className="w-3 h-3 text-zinc-400" />
@@ -386,30 +403,58 @@ export default function RouteDetailCard({
                 const AccessIcon =
                   leg.transportType === "walk"
                     ? Footprints
+                    : leg.transportType === "gtfs_feeder"
+                    ? Bus
                     : leg.transportType === "ojol_or_angkot"
                     ? Bike
                     : Car;
+                const isFeeder = leg.transportType === "gtfs_feeder";
                 return (
                   <div
                     key={`access-${idx}`}
-                    className="rounded-lg bg-zinc-900 text-white p-3 text-xs space-y-1.5"
+                    className={`rounded-lg p-3 text-xs space-y-1.5 ${
+                      isFeeder
+                        ? "bg-white border border-teal-300 text-zinc-900"
+                        : "bg-zinc-900 text-white"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-1.5 font-bold">
-                        <AccessIcon className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                        {isFeeder && leg.feederCode ? (
+                          <span
+                            className="text-[10px] font-extrabold px-1.5 py-0.5 rounded text-white shrink-0"
+                            style={{
+                              backgroundColor: leg.feederColor ?? "#0F766E",
+                            }}
+                          >
+                            {leg.feederCode}
+                          </span>
+                        ) : (
+                          <AccessIcon className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                        )}
                         <span>
                           {leg.stage === "first_mile"
                             ? `Akses Awal: ${leg.transportLabel}`
                             : `Akses Akhir: ${leg.transportLabel}`}
                         </span>
                       </div>
-                      <span className="text-[11px] font-bold text-emerald-300 tabular-nums shrink-0">
+                      <span
+                        className={`text-[11px] font-bold tabular-nums shrink-0 ${
+                          isFeeder ? "text-emerald-700" : "text-emerald-300"
+                        }`}
+                      >
                         {leg.estimatedFare === 0
-                          ? "Rp 0"
+                          ? "Rp 0 (Gratis)"
+                          : isFeeder
+                          ? formatRupiah(leg.estimatedFare)
                           : `Est. ${formatRupiah(leg.estimatedFare)}`}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-zinc-300 tabular-nums">
+                    <div
+                      className={`flex items-center gap-2 text-[11px] tabular-nums ${
+                        isFeeder ? "text-zinc-500" : "text-zinc-300"
+                      }`}
+                    >
                       <span>
                         {sched.startClock} – {sched.endClock}
                       </span>
@@ -422,7 +467,11 @@ export default function RouteDetailCard({
                           : `${leg.distanceKm.toFixed(1)} km`}
                       </span>
                     </div>
-                    <p className="text-[11px] text-zinc-200 leading-relaxed">
+                    <p
+                      className={`text-[11px] leading-relaxed ${
+                        isFeeder ? "text-zinc-700" : "text-zinc-200"
+                      }`}
+                    >
                       {leg.guidance}
                     </p>
                   </div>
