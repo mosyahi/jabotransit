@@ -1,8 +1,7 @@
 // JaboTransit Lightweight Offline Service Worker
 // Caches core app shell, static assets, and GTFS JSON so routing & Schematic Rail Map work underground (MRT).
-const CACHE_NAME = "jabotran-shell-v3";
+const CACHE_NAME = "jabotran-shell-v4";
 const PRECACHE_URLS = [
-  "/",
   "/icon.svg",
   "/manifest.webmanifest",
   "/data/core-road-shapes.json?v=2",
@@ -53,15 +52,18 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && res.status === 200) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
           }
           return res;
         })
-        .catch(() =>
-          caches.match(req).then((cached) => cached || caches.match("/"))
-        )
+        .catch(async () => {
+          const cached = await caches.match(req);
+          if (cached) return cached;
+          const fallback = await caches.match("/");
+          return fallback || Response.error();
+        })
     );
     return;
   }
@@ -78,10 +80,10 @@ self.addEventListener("fetch", (event) => {
         cache.match(req).then((cached) => {
           const networkFetch = fetch(req)
             .then((res) => {
-              if (res.ok) cache.put(req, res.clone());
+              if (res.ok && res.status === 200) cache.put(req, res.clone());
               return res;
             })
-            .catch(() => cached);
+            .catch(() => cached || Response.error());
           return cached || networkFetch;
         })
       )

@@ -330,17 +330,55 @@ export default function JaboTransitApp() {
     const clockTimer = setInterval(() => setNow(new Date()), 60_000);
     const liveTimer = setInterval(fetchLiveStatus, 300_000);
 
-    // Load persisted local data (saved places, recent trips)
+    // Load persisted local data (saved places, recent trips) with strict shape validation
+    const isValidPoint = (p: unknown): p is LocationPoint => {
+      if (!p || typeof p !== "object") return false;
+      const obj = p as Record<string, unknown>;
+      return (
+        typeof obj.name === "string" &&
+        obj.name.length > 0 &&
+        typeof obj.lat === "number" &&
+        Number.isFinite(obj.lat) &&
+        typeof obj.lng === "number" &&
+        Number.isFinite(obj.lng)
+      );
+    };
+
     try {
       const savedPl = localStorage.getItem("jabotran_saved_places_v1");
       if (savedPl) {
         const parsedPl = JSON.parse(savedPl);
-        if (parsedPl && typeof parsedPl === "object") setSavedPlaces(parsedPl);
+        if (parsedPl && typeof parsedPl === "object") {
+          const cleanPl: Partial<
+            Record<"home" | "work" | "campus", LocationPoint>
+          > = {};
+          (["home", "work", "campus"] as const).forEach((slot) => {
+            if (isValidPoint(parsedPl[slot])) cleanPl[slot] = parsedPl[slot];
+          });
+          setSavedPlaces(cleanPl);
+        }
       }
       const savedRec = localStorage.getItem("jabotran_recent_trips_v1");
       if (savedRec) {
         const parsedRec = JSON.parse(savedRec);
-        if (Array.isArray(parsedRec)) setRecentTrips(parsedRec.slice(0, 5));
+        if (Array.isArray(parsedRec)) {
+          const cleanRec = parsedRec
+            .filter(
+              (item): item is RecentTrip =>
+                Boolean(item) &&
+                typeof item.id === "string" &&
+                isValidPoint(item.origin) &&
+                isValidPoint(item.dest)
+            )
+            .map((item) => ({
+              ...item,
+              via: Array.isArray(item.via)
+                ? item.via.filter(isValidPoint)
+                : undefined,
+            }))
+            .slice(0, 5);
+          setRecentTrips(cleanRec);
+        }
       }
     } catch {
       // ignore storage errors
