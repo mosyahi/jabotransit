@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  AlertTriangle,
   ArrowRight,
   Bike,
   Bus,
@@ -18,11 +19,13 @@ import {
   MessageCircle,
   Moon,
   Navigation,
+  Radio,
   Receipt,
   Repeat,
   Route as RouteIcon,
   ShieldCheck,
   Sun,
+  ThumbsUp,
   TrainFront,
   Umbrella,
 } from "lucide-react";
@@ -36,6 +39,10 @@ import {
 } from "@/lib/routing";
 import { LocationPoint, RouteOption, RoutePriority } from "@/lib/types";
 import { getLastServiceAlert, getPlatformGuidance } from "@/lib/commuterTips";
+import {
+  formatReportAgeId,
+  MatchedRouteAlert,
+} from "@/lib/liveReportMatcher";
 
 interface RouteDetailCardProps {
   route: RouteOption;
@@ -46,12 +53,18 @@ interface RouteDetailCardProps {
   viaPoints?: LocationPoint[];
   priority: RoutePriority;
   customTimeStr: string | null;
+  liveAlerts?: MatchedRouteAlert[];
+  nowMs?: number | null;
+  cleanerAlternativeIdx?: number | null;
   onSelect: () => void;
   onFocusStation: (stationId: string) => void;
   onStartNavigation?: () => void;
+  onSelectAlternative?: (idx: number) => void;
+  onOpenLiveReports?: () => void;
 }
 
 const EMPTY_VIA: LocationPoint[] = [];
+const EMPTY_ALERTS: MatchedRouteAlert[] = [];
 
 function RouteDetailCard({
   route,
@@ -62,9 +75,14 @@ function RouteDetailCard({
   viaPoints = EMPTY_VIA,
   priority,
   customTimeStr,
+  liveAlerts = EMPTY_ALERTS,
+  nowMs = null,
+  cleanerAlternativeIdx = null,
   onSelect,
   onFocusStation,
   onStartNavigation,
+  onSelectAlternative,
+  onOpenLiveReports,
 }: RouteDetailCardProps) {
   const [expandedStops, setExpandedStops] = useState<Record<number, boolean>>(
     {}
@@ -231,6 +249,26 @@ function RouteDetailCard({
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-zinc-900 text-zinc-100">
                   <Moon className="w-3 h-3" />
                   AMARI 24 Jam
+                </span>
+              )}
+              {liveAlerts.length > 0 && (
+                <span
+                  className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded border ${
+                    liveAlerts[0].report.category === "Pengalihan"
+                      ? "bg-rose-50 text-rose-900 border-rose-200"
+                      : liveAlerts[0].isAdverse
+                      ? "bg-amber-50 text-amber-950 border-amber-300"
+                      : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                  }`}
+                >
+                  {liveAlerts[0].isAdverse ? (
+                    <AlertTriangle className="w-3 h-3" />
+                  ) : (
+                    <Radio className="w-3 h-3" />
+                  )}
+                  {liveAlerts[0].isAdverse
+                    ? `Live: ${liveAlerts[0].report.category}`
+                    : "Terpantau Lancar"}
                 </span>
               )}
             </div>
@@ -418,6 +456,89 @@ function RouteDetailCard({
               )}
             </button>
           </div>
+
+          {/* Smart Live Community Alerts matching stations/corridors on THIS route */}
+          {liveAlerts.length > 0 && (
+            <div
+              className={`rounded-xl border p-2.5 space-y-2 text-[11px] ${
+                liveAlerts[0].report.category === "Pengalihan"
+                  ? "bg-rose-50/90 border-rose-200 text-rose-950"
+                  : liveAlerts[0].isAdverse
+                  ? "bg-amber-50/90 border-amber-300 text-amber-950"
+                  : "bg-emerald-50/80 border-emerald-200 text-emerald-950"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-extrabold">
+                  {liveAlerts[0].isAdverse ? (
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Radio className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  Laporan Lapangan di Jalur Ini
+                </span>
+                {onOpenLiveReports && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenLiveReports();
+                    }}
+                    className="text-[10.5px] font-bold underline opacity-80 hover:opacity-100 shrink-0"
+                  >
+                    Cek / Lapor
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                {liveAlerts.slice(0, 2).map(({ report }) => (
+                  <div
+                    key={report.id}
+                    className="rounded-lg bg-white/85 border border-black/10 px-2.5 py-1.5 space-y-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-zinc-900 truncate">
+                        {report.area}
+                      </span>
+                      <span className="text-[10px] font-bold text-zinc-600 shrink-0 tabular-nums">
+                        {report.category} ·{" "}
+                        {formatReportAgeId(report.created_at, nowMs)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-700 leading-snug">
+                      {report.message}
+                    </p>
+                    <div className="flex items-center gap-2 text-[10px] text-zinc-500">
+                      <span>Oleh {report.reporter_name}</span>
+                      {report.confirm_count > 1 && (
+                        <span className="inline-flex items-center gap-0.5 font-semibold text-zinc-700">
+                          <ThumbsUp className="w-2.5 h-2.5" />
+                          {report.confirm_count} konfirmasi
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {liveAlerts[0].isAdverse &&
+                cleanerAlternativeIdx !== null &&
+                onSelectAlternative && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectAlternative(cleanerAlternativeIdx);
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-bold transition"
+                  >
+                    <span>Coba rute alternatif lebih lancar</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                )}
+            </div>
+          )}
 
           {route.timeContextNote && (
             <div className="rounded-lg bg-white border border-zinc-200 border-l-4 border-l-zinc-900 px-3 py-2 text-[11px] text-zinc-700 flex items-start gap-2">

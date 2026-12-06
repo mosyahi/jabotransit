@@ -72,6 +72,10 @@ import {
   GtfsRouteItem,
   loadGtfsNetwork,
 } from "@/lib/gtfsFeeders";
+import {
+  LiveReportItem,
+  matchLiveReportsToRoute,
+} from "@/lib/liveReportMatcher";
 
 const LiveTripNavigator = dynamic(() => import("./LiveTripNavigator"), {
   ssr: false,
@@ -276,6 +280,7 @@ export default function JaboTransitApp() {
   const [timeMode, setTimeMode] = useState<"now" | "custom">("now");
   const [customTimeStr, setCustomTimeStr] = useState<string>("06:00");
   const [liveStatus, setLiveStatus] = useState<LiveStatusPayload | null>(null);
+  const [liveReports, setLiveReports] = useState<LiveReportItem[]>([]);
   const [liveLoading, setLiveLoading] = useState(false);
 
   // Saved routine places (Rumah / Kantor / Kampus) & recent route history
@@ -312,10 +317,29 @@ export default function JaboTransitApp() {
   const fetchLiveStatus = useCallback(async () => {
     setLiveLoading(true);
     try {
-      const res = await fetch("/api/live-info");
-      if (res.ok) {
-        const data: LiveStatusPayload = await res.json();
+      const [statusRes, reportsRes] = await Promise.all([
+        fetch("/api/live-info"),
+        fetch("/api/reports"),
+      ]);
+      if (statusRes.ok) {
+        const data: LiveStatusPayload = await statusRes.json();
         setLiveStatus(data);
+      }
+      if (reportsRes.ok) {
+        const repData = await reportsRes.json();
+        if (repData.mode === "supabase" && Array.isArray(repData.reports)) {
+          setLiveReports(repData.reports);
+        } else {
+          try {
+            const localSaved = localStorage.getItem("jabotran_reports_v2");
+            if (localSaved) {
+              const parsed = JSON.parse(localSaved);
+              if (Array.isArray(parsed)) setLiveReports(parsed);
+            }
+          } catch {
+            // ignore storage errors
+          }
+        }
       }
     } catch {
       // keep existing state on network error
@@ -587,6 +611,23 @@ export default function JaboTransitApp() {
     gtfsNetwork,
     preferCovered,
   ]);
+
+  const nowMs = now ? now.getTime() : null;
+
+  // Match fresh live community reports against each route option (client-only after mount -> 0 hydration mismatch)
+  const routeLiveAlerts = useMemo(() => {
+    if (nowMs === null || liveReports.length === 0) {
+      return routes.map(() => []);
+    }
+    return routes.map((route) =>
+      matchLiveReportsToRoute(route, liveReports, nowMs)
+    );
+  }, [routes, liveReports, nowMs]);
+
+  const handleOpenLiveReports = useCallback(() => {
+    setActiveTab("live");
+    setMobileSheet("half");
+  }, []);
 
   const selectedGtfsOverlay = useMemo(() => {
     if (activeTab !== "lines" || !selectedGtfsRoute || !gtfsNetwork) {
@@ -1744,24 +1785,49 @@ export default function JaboTransitApp() {
                     </div>
                   </div>
                 ) : (
-                  routes.map((route, idx) => (
-                    <RouteDetailCard
-                      key={route.id}
-                      route={route}
-                      departureTime={effectiveDepartureDate}
-                      originPoint={originPoint}
-                      destPoint={destPoint}
-                      viaPoints={viaPoints}
-                      priority={priority}
-                      customTimeStr={timeMode === "custom" ? customTimeStr : null}
-                      isSelected={
-                        idx === Math.min(selectedRouteIndex, routes.length - 1)
-                      }
-                      onSelect={() => setSelectedRouteIndex(idx)}
-                      onFocusStation={handleFocusStation}
-                      onStartNavigation={handleStartNavigation}
-                    />
-                  ))
+                  routes.map((route, idx) => {
+                    const alerts = routeLiveAlerts[idx] ?? [];
+                    const hasAdverse = alerts.some((a) => a.isAdverse);
+                    const cleanerIdx = hasAdverse
+                      ? routes.findIndex(
+                          (_, otherIdx) =>
+                            otherIdx !== idx &&
+                            !(routeLiveAlerts[otherIdx] ?? []).some(
+                              (a) => a.isAdverse
+                            )
+                        )
+                      : -1;
+                    return (
+                      <RouteDetailCard
+                        key={route.id}
+                        route={route}
+                        departureTime={effectiveDepartureDate}
+                        originPoint={originPoint}
+                        destPoint={destPoint}
+                        viaPoints={viaPoints}
+                        priority={priority}
+                        customTimeStr={
+                          timeMode === "custom" ? customTimeStr : null
+                        }
+                        liveAlerts={alerts}
+                        nowMs={nowMs}
+                        cleanerAlternativeIdx={
+                          cleanerIdx >= 0 ? cleanerIdx : null
+                        }
+                        isSelected={
+                          idx ===
+                          Math.min(selectedRouteIndex, routes.length - 1)
+                        }
+                        onSelect={() => setSelectedRouteIndex(idx)}
+                        onSelectAlternative={(altIdx) =>
+                          setSelectedRouteIndex(altIdx)
+                        }
+                        onOpenLiveReports={handleOpenLiveReports}
+                        onFocusStation={handleFocusStation}
+                        onStartNavigation={handleStartNavigation}
+                      />
+                    );
+                  })
                 )}
               </div>
             </>
@@ -2461,6 +2527,8 @@ export default function JaboTransitApp() {
           <LiveTripNavigator
             route={activeRoute}
             departureTime={effectiveDepartureDate}
+            liveReports={liveReports}
+            nowMs={nowMs}
             onClose={handleCloseNavigation}
             onFocusStation={(id) => handleFocusStation(id, false)}
           />

@@ -21,11 +21,18 @@ import {
 import { STATION_MAP } from "@/lib/transitData";
 import { haversineKm } from "@/lib/routing";
 import { getLastServiceAlert, getPlatformGuidance } from "@/lib/commuterTips";
+import {
+  formatReportAgeId,
+  LiveReportItem,
+  matchLiveReportsToLeg,
+} from "@/lib/liveReportMatcher";
 import { RouteLeg, RouteOption } from "@/lib/types";
 
 interface LiveTripNavigatorProps {
   route: RouteOption;
   departureTime: Date | null;
+  liveReports?: LiveReportItem[];
+  nowMs?: number | null;
   onClose: () => void;
   onFocusStation: (stationId: string) => void;
 }
@@ -96,9 +103,13 @@ function getLegTarget(leg: RouteLeg): {
   return null;
 }
 
+const EMPTY_LIVE_REPORTS: LiveReportItem[] = [];
+
 export default function LiveTripNavigator({
   route,
   departureTime,
+  liveReports = EMPTY_LIVE_REPORTS,
+  nowMs = null,
   onClose,
   onFocusStation,
 }: LiveTripNavigatorProps) {
@@ -223,6 +234,11 @@ export default function LiveTripNavigator({
     currentLeg.type === "ride"
       ? getLastServiceAlert(currentLeg.lineId, departureTime)
       : null;
+
+  const legLiveAlert = useMemo(
+    () => matchLiveReportsToLeg(currentLeg, liveReports, nowMs)[0] ?? null,
+    [currentLeg, liveReports, nowMs]
+  );
 
   return (
     <div className="fixed md:absolute bottom-[62px] md:bottom-4 left-2 right-2 md:left-4 md:right-auto md:w-[410px] z-40 bg-white border border-zinc-300 rounded-2xl shadow-2xl overflow-hidden">
@@ -380,6 +396,28 @@ export default function LiveTripNavigator({
               Siap melanjutkan perjalanan menuju titik {currentLeg.nextBadge}:{" "}
               <strong className="text-zinc-900">{currentLeg.nextPointName}</strong>.
             </p>
+          </div>
+        )}
+
+        {/* Live Community Alert on Active Step */}
+        {legLiveAlert && (
+          <div
+            className={`rounded-xl border px-2.5 py-2 text-[11px] flex items-start gap-1.5 ${
+              legLiveAlert.report.category === "Pengalihan"
+                ? "bg-rose-50 border-rose-200 text-rose-950"
+                : legLiveAlert.isAdverse
+                ? "bg-amber-50 border-amber-300 text-amber-950"
+                : "bg-emerald-50 border-emerald-200 text-emerald-950"
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <div className="min-w-0 leading-snug">
+              <span className="font-extrabold">
+                Live ({formatReportAgeId(legLiveAlert.report.created_at, nowMs)}):{" "}
+                {legLiveAlert.report.area} — {legLiveAlert.report.category}.
+              </span>{" "}
+              <span>{legLiveAlert.report.message}</span>
+            </div>
           </div>
         )}
 
