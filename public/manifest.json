@@ -1,9 +1,22 @@
 {
   "name": "JaboTransit — Transum Jabodetabek",
   "short_name": "JaboTransit",
-  "description": "Peta jaringan terpadu & rekomendasi rute transportasi umum Jabodetabek (KRL, MRT, LRT, Transjakarta, KA Bandara, JakLingko).",
+  "description": "Peta jaringan terpadu & rekomendasi rute transportasi umum Jabodetabek (KRL, MRT, LRT, Transjakarta, Transjabodetabek, KA Bandara, JakLingko).",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a"
+  "background_color": "#18181B",
+  "theme_color": "#18181B",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-icon",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
 }

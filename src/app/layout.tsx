@@ -10,10 +10,26 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://jabotransit.vercel.app"),
   title: "JaboTransit — Peta & Panduan Transportasi Umum Jabodetabek",
   description:
-    "Panduan rute multimoda KRL Commuter Line, MRT Jakarta, LRT Jabodebek, LRT Jakarta, Transjakarta, KA Bandara, dan Mikrotrans JakLingko lengkap dengan jarak, waktu tempuh, dan estimasi tarif.",
+    "Peta & panduan rute door-to-door 8 moda Jabodetabek (KRL, MRT, LRT Jabodebek, LRT Jakarta sampai Manggarai, Transjakarta 1–14, Transjabodetabek, KA Bandara, Mikrotrans) lengkap dengan jarak, waktu, tarif integrasi JakLingko, dan cuaca live.",
   manifest: "/manifest.json",
+  openGraph: {
+    type: "website",
+    locale: "id_ID",
+    url: "https://jabotransit.vercel.app",
+    siteName: "JaboTransit",
+    title: "JaboTransit — Peta & Panduan Transum Jabodetabek",
+    description:
+      "Cek rute KRL, MRT, LRT, Transjakarta, Transjabodetabek, sampai KA Bandara dari lokasi Anda — lengkap dengan jarak, waktu tempuh, estimasi tarif JakLingko, dan cuaca live.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "JaboTransit — Peta & Panduan Transum Jabodetabek",
+    description:
+      "Peta terpadu 8 moda transum Jabodetabek lengkap dengan rute door-to-door, estimasi tarif & jarak, panduan transit, dan cuaca real-time.",
+  },
 };
 
 export const viewport: Viewport = {
