@@ -1367,8 +1367,8 @@ function SchematicRailMap({
         </svg>
       </div>
 
-      {/* Top-right Theme & Zoom Controls (sits below the shared Peta/Skematik switcher) */}
-      <div className="absolute top-16 right-3 z-20 flex flex-col items-end gap-1.5">
+      {/* Top-right Theme & Zoom Controls (Row 2 right on mobile, below Peta/Skematik on desktop) */}
+      <div className="absolute top-[54px] md:top-14 right-3 z-20 flex flex-col items-end gap-1.5">
         <div className="bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm flex flex-col gap-0.5">
           <button
             type="button"
