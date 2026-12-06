@@ -3105,14 +3105,40 @@ export const LINE_MAP: Record<string, TransitLine> = Object.fromEntries(
   TRANSIT_LINES.map((l) => [l.id, l])
 );
 
+export type CoreRoadShapesMap = Record<
+  string,
+  Record<string, [number, number][]>
+>;
+
+let activeRoadShapes: CoreRoadShapesMap | null = null;
+
+export function setCoreRoadShapes(shapes: CoreRoadShapesMap): void {
+  activeRoadShapes = shapes;
+}
+
+export function hasCoreRoadShapes(): boolean {
+  return activeRoadShapes !== null;
+}
+
+function getSegmentVia(
+  lineId: string,
+  stopIndex: number,
+  fallbackVia?: [number, number][]
+): [number, number][] | undefined {
+  const snapped = activeRoadShapes?.[lineId]?.[String(stopIndex)];
+  if (snapped && snapped.length > 0) return snapped;
+  return fallbackVia;
+}
+
 export function buildLineCoordinates(line: TransitLine): [number, number][] {
   const coords: [number, number][] = [];
   for (let i = 0; i < line.stops.length; i++) {
     const stop = line.stops[i];
     const st = STATION_MAP[stop.stationId];
     if (!st) continue;
-    if (i > 0 && stop.via && stop.via.length > 0) {
-      coords.push(...stop.via);
+    if (i > 0) {
+      const via = getSegmentVia(line.id, i, stop.via);
+      if (via && via.length > 0) coords.push(...via);
     }
     coords.push([st.lng, st.lat]);
   }
@@ -3148,8 +3174,9 @@ export function buildSegmentCoordinates(
       const stop = line.stops[i];
       const st = STATION_MAP[stop.stationId];
       if (!st) continue;
-      if (i > startIdx && stop.via) {
-        coords.push(...stop.via);
+      if (i > startIdx) {
+        const via = getSegmentVia(line.id, i, stop.via);
+        if (via && via.length > 0) coords.push(...via);
       }
       coords.push([st.lng, st.lat]);
     }
@@ -3160,8 +3187,9 @@ export function buildSegmentCoordinates(
       if (!st) continue;
       if (i < startIdx) {
         const prevStop = line.stops[i + 1];
-        if (prevStop.via && prevStop.via.length > 0) {
-          coords.push(...[...prevStop.via].reverse());
+        const via = getSegmentVia(line.id, i + 1, prevStop.via);
+        if (via && via.length > 0) {
+          coords.push(...[...via].reverse());
         }
       }
       coords.push([st.lng, st.lat]);

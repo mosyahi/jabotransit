@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import {
   buildLineCoordinates,
+  buildSegmentCoordinates,
+  hasCoreRoadShapes,
   MODE_META,
   STATION_MAP,
   STATIONS,
@@ -22,6 +24,11 @@ import {
 import { LocationPoint, RouteOption, TransitMode } from "@/lib/types";
 import { GtfsRouteItem } from "@/lib/gtfsFeeders";
 import { WAYPOINT_BADGES } from "@/lib/routing";
+import {
+  fetchLiveRoadPath,
+  getCachedLiveRoadPath,
+  loadCoreRoadShapes,
+} from "@/lib/roadShapes";
 
 export interface SelectedGtfsOverlay {
   route: GtfsRouteItem;
@@ -85,12 +92,6 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-// Precompute static line coordinates once at module load instead of rebuilding on every selection change
-const PRECOMPUTED_LINE_COORDS: Record<string, [number, number][]> = {};
-for (const line of TRANSIT_LINES) {
-  PRECOMPUTED_LINE_COORDS[line.id] = buildLineCoordinates(line);
-}
-
 function TransitMap({
   visibleModes,
   selectedLineId,
@@ -125,6 +126,63 @@ function TransitMap({
   const [mapTheme, setMapTheme] = useState<MapTheme>("positron");
   const [mapReady, setMapReady] = useState(false);
   const [showLegend, setShowLegend] = useState(true);
+  const [roadShapesVersion, setRoadShapesVersion] = useState(() =>
+    hasCoreRoadShapes() ? 1 : 0
+  );
+  const [accessPathsVersion, setAccessPathsVersion] = useState(0);
+
+  // Lazy-load 11.3 KB gzipped real-street road shapes for all 31 bus/Mikrotrans corridors
+  useEffect(() => {
+    if (hasCoreRoadShapes()) return;
+    let active = true;
+    loadCoreRoadShapes().then((data) => {
+      if (active && data) setRoadShapesVersion((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Fetch real street geometry asynchronously for custom non-GTFS first/last-mile access legs
+  useEffect(() => {
+    if (!selectedRoute) return;
+    let active = true;
+    const accessLegs = selectedRoute.legs.filter(
+      (l) =>
+        l.type === "access" &&
+        l.transportType !== "gtfs_feeder" &&
+        (!l.pathCoords || l.pathCoords.length < 3)
+    );
+    if (accessLegs.length === 0) return;
+
+    Promise.all(
+      accessLegs.map((leg) => {
+        if (leg.type !== "access") return Promise.resolve(null);
+        const profile = leg.transportType === "walk" ? "foot" : "driving";
+        if (getCachedLiveRoadPath(leg.fromCoords, leg.toCoords, profile) !== undefined) {
+          return Promise.resolve(null);
+        }
+        return fetchLiveRoadPath(leg.fromCoords, leg.toCoords, profile);
+      })
+    ).then((results) => {
+      if (active && results.some((r) => Array.isArray(r) && r.length >= 2)) {
+        setAccessPathsVersion((v) => v + 1);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedRoute]);
+
+  const precomputedLineCoords = useMemo(() => {
+    const map: Record<string, [number, number][]> = {};
+    for (const line of TRANSIT_LINES) {
+      map[line.id] = buildLineCoordinates(line);
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roadShapesVersion]);
 
   const isDark = MAP_STYLES[mapTheme].dark;
 
@@ -140,7 +198,7 @@ function TransitMap({
 
     for (const line of TRANSIT_LINES) {
       if (!modeSet.has(line.mode)) continue;
-      const coords = PRECOMPUTED_LINE_COORDS[line.id] ?? [];
+      const coords = precomputedLineCoords[line.id] ?? [];
       if (coords.length < 2) continue;
 
       const isFocused = selectedLineId === line.id;
@@ -177,7 +235,13 @@ function TransitMap({
       solid: { type: "FeatureCollection" as const, features: solidFeatures },
       feeder: { type: "FeatureCollection" as const, features: feederFeatures },
     };
-  }, [visibleModes, selectedLineId, selectedGtfsRoute, selectedRoute]);
+  }, [
+    visibleModes,
+    selectedLineId,
+    selectedGtfsRoute,
+    selectedRoute,
+    precomputedLineCoords,
+  ]);
 
   // Selected GTFS Official Route Overlay (lazy-loaded Mikrotrans JAK / Non-BRT / etc.)
   const gtfsOverlay = useMemo(() => {
@@ -330,6 +394,11 @@ function TransitMap({
 
       selectedRoute.legs.forEach((leg) => {
         if (leg.type === "access") {
+          const profile = leg.transportType === "walk" ? "foot" : "driving";
+          const liveRoad =
+            leg.transportType !== "gtfs_feeder"
+              ? getCachedLiveRoadPath(leg.fromCoords, leg.toCoords, profile)
+              : null;
           accessFeatures.push({
             type: "Feature",
             properties: {
@@ -345,20 +414,27 @@ function TransitMap({
               coordinates:
                 leg.pathCoords && leg.pathCoords.length >= 2
                   ? leg.pathCoords
+                  : liveRoad && liveRoad.length >= 2
+                  ? [leg.fromCoords, ...liveRoad, leg.toCoords]
                   : [leg.fromCoords, leg.toCoords],
             },
           });
         } else if (leg.type === "ride") {
+          const isRail = MODE_META[leg.mode].isRail;
+          const rideCoords =
+            !isRail && roadShapesVersion > 0
+              ? buildSegmentCoordinates(leg.lineId, leg.stationIds)
+              : leg.coordinates;
           rideFeatures.push({
             type: "Feature",
             properties: {
               color: leg.color,
               code: leg.lineCode,
-              isRail: MODE_META[leg.mode].isRail ? 1 : 0,
+              isRail: isRail ? 1 : 0,
             },
             geometry: {
               type: "LineString",
-              coordinates: leg.coordinates,
+              coordinates: rideCoords,
             },
           });
 
@@ -460,7 +536,8 @@ function TransitMap({
       stopDots: { type: "FeatureCollection" as const, features: stopDots },
       pins,
     };
-  }, [selectedRoute, waypoints]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRoute, waypoints, roadShapesVersion, accessPathsVersion]);
 
   const latestDataRef = useRef({
     networkLines,
@@ -1223,7 +1300,7 @@ function TransitMap({
     if (!line) return;
 
     const bounds = new maplibregl.LngLatBounds();
-    (PRECOMPUTED_LINE_COORDS[line.id] ?? []).forEach(([lng, lat]) =>
+    (precomputedLineCoords[line.id] ?? []).forEach(([lng, lat]) =>
       bounds.extend([lng, lat])
     );
     map.fitBounds(bounds, {
@@ -1231,7 +1308,7 @@ function TransitMap({
       maxZoom: 13.2,
       duration: 650,
     });
-  }, [selectedLineId, selectedRoute, mapReady]);
+  }, [selectedLineId, selectedRoute, mapReady, precomputedLineCoords]);
 
   // Fit bounds when a GTFS official route is focused
   useEffect(() => {
