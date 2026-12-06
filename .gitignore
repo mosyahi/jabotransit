@@ -15,6 +15,7 @@
 /.next/
 /out/
 /build
+/.vercel
 
 # Environment & secrets (never commit)
 .env
