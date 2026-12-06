@@ -14,7 +14,12 @@ export const metadata: Metadata = {
   title: "JaboTransit — Peta & Panduan Transportasi Umum Jabodetabek",
   description:
     "Peta & panduan rute door-to-door 8 moda Jabodetabek (KRL, MRT, LRT Jabodebek, LRT Jakarta sampai Manggarai, Transjakarta 1–14, Transjabodetabek, KA Bandara, Mikrotrans) lengkap dengan jarak, waktu, tarif integrasi JakLingko, dan cuaca live.",
-  manifest: "/manifest.json",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "JaboTransit",
+  },
   openGraph: {
     type: "website",
     locale: "id_ID",

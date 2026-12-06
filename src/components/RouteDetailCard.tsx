@@ -17,6 +17,7 @@ import {
   MapPin,
   MessageCircle,
   Moon,
+  Navigation,
   Receipt,
   Repeat,
   Route as RouteIcon,
@@ -34,6 +35,7 @@ import {
   formatWhatsAppRouteText,
 } from "@/lib/routing";
 import { LocationPoint, RouteOption, RoutePriority } from "@/lib/types";
+import { getLastServiceAlert, getPlatformGuidance } from "@/lib/commuterTips";
 
 interface RouteDetailCardProps {
   route: RouteOption;
@@ -46,6 +48,7 @@ interface RouteDetailCardProps {
   customTimeStr: string | null;
   onSelect: () => void;
   onFocusStation: (stationId: string) => void;
+  onStartNavigation?: () => void;
 }
 
 const EMPTY_VIA: LocationPoint[] = [];
@@ -61,6 +64,7 @@ function RouteDetailCard({
   customTimeStr,
   onSelect,
   onFocusStation,
+  onStartNavigation,
 }: RouteDetailCardProps) {
   const [expandedStops, setExpandedStops] = useState<Record<number, boolean>>(
     {}
@@ -217,6 +221,12 @@ function RouteDetailCard({
                   Promo Pagi Rp 2rb
                 </span>
               )}
+              {route.isComfortCoveredMode && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200">
+                  <Umbrella className="w-3 h-3" />
+                  Teduh &amp; Minim Jalan
+                </span>
+              )}
               {route.isNightAmariMode && (
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-zinc-900 text-zinc-100">
                   <Moon className="w-3 h-3" />
@@ -348,6 +358,21 @@ function RouteDetailCard({
       {/* Expanded Details */}
       {isSelected && (
         <div className="px-3.5 pb-4 pt-3 bg-[#F6F5F1] border-t border-zinc-200 space-y-3.5">
+          {/* Primary Live Trip Navigator CTA (Mode Mulai Jalan + Alarm Turun GPS) */}
+          {onStartNavigation && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onStartNavigation();
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-extrabold transition shadow-xs"
+            >
+              <Navigation className="w-3.5 h-3.5 text-emerald-400" />
+              Mulai Jalan + Alarm Stasiun Turun (GPS)
+            </button>
+          )}
+
           {/* Quick Share Actions (WhatsApp + Copy Guide + Copy Shareable URL) */}
           <div className="grid grid-cols-3 gap-1.5">
             <button
@@ -592,6 +617,12 @@ function RouteDetailCard({
               const meta = MODE_META[leg.mode];
               const intermediateStops = leg.stationIds.slice(1, -1);
               const stopsOpen = Boolean(expandedStops[idx]);
+              const platformTip = getPlatformGuidance(
+                leg.lineId,
+                leg.fromStationId,
+                leg.directionLabel
+              );
+              const lastService = getLastServiceAlert(leg.lineId, departureTime);
 
               return (
                 <div
@@ -653,6 +684,33 @@ function RouteDetailCard({
                         <span>|</span>
                         <span>{leg.stopCount} perhentian</span>
                       </div>
+
+                      {platformTip && (
+                        <div className="mt-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 px-2.5 py-1.5 text-[10.5px] text-zinc-800 space-y-0.5">
+                          <div className="font-bold text-zinc-900">
+                            Peron: {platformTip.platform}
+                          </div>
+                          {platformTip.carTip && (
+                            <div className="text-zinc-600 leading-snug">
+                              {platformTip.carTip}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {lastService && (
+                        <div
+                          className={`mt-1.5 rounded-lg border px-2.5 py-1.5 text-[10.5px] font-semibold flex items-start gap-1.5 ${
+                            lastService.severity === "closed" ||
+                            lastService.severity === "urgent"
+                              ? "bg-rose-50 border-rose-200 text-rose-900"
+                              : "bg-amber-50 border-amber-200 text-amber-900"
+                          }`}
+                        >
+                          <Clock className="w-3 h-3 shrink-0 mt-0.5" />
+                          <span>{lastService.text}</span>
+                        </div>
+                      )}
 
                       {intermediateStops.length > 0 && (
                         <div className="pt-0.5">
