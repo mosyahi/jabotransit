@@ -90,3 +90,87 @@ begin
     alter publication supabase_realtime add table public.transit_reports;
   end if;
 end $$;
+
+-- ============================================================================
+-- JaboTransit — Schema Papan Saran Komunitas & Form Keluhan/Lapor Data
+-- ============================================================================
+
+create table if not exists public.community_posts (
+  id uuid primary key default gen_random_uuid(),
+  post_type text not null check (post_type in ('saran', 'keluhan', 'data_salah', 'bug')),
+  visibility text not null default 'public' check (visibility in ('public', 'private')),
+  category text not null check (
+    category in (
+      'Fitur Baru',
+      'Rute & Stasiun',
+      'Tampilan / UX',
+      'Data Kurang / Salah',
+      'Bug / Error',
+      'Lainnya'
+    )
+  ),
+  title text not null check (char_length(trim(title)) between 4 and 100),
+  body text not null check (char_length(trim(body)) between 10 and 600),
+  author_name text not null default 'Komuter' check (char_length(trim(author_name)) between 1 and 40),
+  status text not null default 'Ditinjau' check (status in ('Ditinjau', 'Direncanakan', 'Selesai')),
+  admin_reply text,
+  upvote_count integer not null default 1 check (upvote_count >= 1),
+  is_hidden boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_community_posts_public_votes
+  on public.community_posts (visibility, is_hidden, upvote_count desc, created_at desc);
+
+create index if not exists idx_community_posts_created_at
+  on public.community_posts (created_at desc);
+
+alter table public.community_posts enable row level security;
+
+-- Publik hanya bisa membaca saran publik yang tidak disembunyikan
+-- Keluhan/bug/data_salah (visibility = 'private') hanya bisa dibaca admin di Supabase Dashboard
+drop policy if exists "Public read public community posts" on public.community_posts;
+create policy "Public read public community posts"
+  on public.community_posts
+  for select
+  to anon, authenticated
+  using (visibility = 'public' and is_hidden = false);
+
+-- Publik dapat mengirim saran atau keluhan baru dengan nilai awal aman
+drop policy if exists "Public insert community posts" on public.community_posts;
+create policy "Public insert community posts"
+  on public.community_posts
+  for insert
+  to anon, authenticated
+  with check (
+    status = 'Ditinjau'
+    and upvote_count = 1
+    and is_hidden = false
+    and admin_reply is null
+    and char_length(trim(title)) between 4 and 100
+    and char_length(trim(body)) between 10 and 600
+    and char_length(trim(author_name)) between 1 and 40
+  );
+
+-- Upvote aman melalui RPC (tanpa memberi akses UPDATE/DELETE langsung ke publik)
+create or replace function public.upvote_community_post(target_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  new_count integer;
+begin
+  update public.community_posts
+  set upvote_count = upvote_count + 1
+  where id = target_id
+    and visibility = 'public'
+    and is_hidden = false
+  returning upvote_count into new_count;
+
+  return coalesce(new_count, 0);
+end;
+$$;
+
+grant execute on function public.upvote_community_post(uuid) to anon, authenticated;

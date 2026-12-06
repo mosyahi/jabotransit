@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
   AlertCircle,
@@ -19,6 +20,7 @@ import {
   ExternalLink,
   Footprints,
   GraduationCap,
+  HelpCircle,
   History,
   Home,
   Info,
@@ -1024,6 +1026,14 @@ export default function JaboTransitApp() {
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <Link
+                href="/bantuan"
+                title="Panduan, FAQ & Saran Komunitas"
+                aria-label="Panduan & Bantuan"
+                className="inline-flex items-center justify-center p-1 rounded-md bg-[#F6F5F1] border border-zinc-200 text-zinc-700"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+              </Link>
               {mobileSheet !== "full" && (
                 <button
                   type="button"
@@ -1084,6 +1094,14 @@ export default function JaboTransitApp() {
                 <span className="tabular-nums">{liveStatus.wibTime}</span>
               </button>
             )}
+            <Link
+              href="/bantuan"
+              title="Panduan, FAQ, Papan Saran & Keluhan"
+              className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-zinc-800 transition"
+              aria-label="Pusat Bantuan & Saran"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </Link>
             <a
               href={GITHUB_REPO_URL}
               target="_blank"
@@ -2393,16 +2411,26 @@ export default function JaboTransitApp() {
             <span className="truncate">© 2026 Moch Syarif Hidayat</span>
             <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-70" />
           </a>
-          <a
-            href={GITHUB_REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-zinc-700 hover:text-zinc-950 font-bold text-[10.5px] shrink-0 transition"
-            title="Dokumentasi & Repositori GitHub"
-          >
-            <GitHubIcon className="w-3 h-3" />
-            <span>GitHub</span>
-          </a>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Link
+              href="/bantuan"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-zinc-700 hover:text-zinc-950 font-bold text-[10.5px] shrink-0 transition"
+              title="Panduan, FAQ, Saran Komunitas & Keluhan"
+            >
+              <HelpCircle className="w-3 h-3" />
+              <span>Bantuan &amp; Saran</span>
+            </Link>
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-zinc-700 hover:text-zinc-950 font-bold text-[10.5px] shrink-0 transition"
+              title="Dokumentasi & Repositori GitHub"
+            >
+              <GitHubIcon className="w-3 h-3" />
+              <span>GitHub</span>
+            </a>
+          </div>
         </footer>
       </aside>
 

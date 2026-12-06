@@ -4,6 +4,7 @@ import {
   REPORT_CATEGORIES,
   ReportCategory,
 } from "@/lib/supabase";
+import { moderateUserText } from "@/lib/contentModeration";
 
 // Lightweight per-IP sliding window rate limiter (anti-spam)
 const WINDOW_MS = 5 * 60 * 1000; // 5 minutes
@@ -132,6 +133,18 @@ export async function POST(request: NextRequest) {
   if (message.length < 6) {
     return NextResponse.json(
       { error: "Pesan laporan minimal 6 karakter agar jelas bagi pengguna lain." },
+      { status: 400 }
+    );
+  }
+
+  const modMsg = moderateUserText(message);
+  if (!modMsg.ok) {
+    return NextResponse.json({ error: modMsg.message }, { status: 400 });
+  }
+  const modName = moderateUserText(reporterName);
+  if (!modName.ok) {
+    return NextResponse.json(
+      { error: "Nama pelapor mengandung kata yang tidak diperbolehkan." },
       { status: 400 }
     );
   }
