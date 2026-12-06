@@ -100,8 +100,11 @@ export type RoutePriority = "fastest" | "cheapest" | "least_transfers";
 export interface AccessLeg {
   type: "access";
   stage: "first_mile" | "last_mile";
-  transportType: "walk" | "ojol_or_angkot" | "ojol";
+  transportType: "walk" | "ojol_or_angkot" | "ojol" | "gtfs_feeder";
   transportLabel: string;
+  feederCode?: string;
+  feederColor?: string;
+  pathCoords?: [number, number][];
   fromName: string;
   toName: string;
   fromCoords: [number, number]; // [lng, lat]

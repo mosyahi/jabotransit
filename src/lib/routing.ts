@@ -7,6 +7,7 @@ import {
   TRANSFER_LINKS,
   TRANSIT_LINES,
 } from "./transitData";
+import { findGtfsFeederMatch, GtfsNetworkData } from "./gtfsFeeders";
 import {
   AccessLeg,
   FareBreakdown,
@@ -139,11 +140,72 @@ export function findNearestStations(
 function buildAccessLeg(
   stage: "first_mile" | "last_mile",
   point: LocationPoint,
-  station: Station
+  station: Station,
+  ctx: TimeScheduleContext,
+  gtfsNetwork?: GtfsNetworkData | null
 ): AccessLeg {
   const straightKm = haversineKm(point.lat, point.lng, station.lat, station.lng);
   const roadKm = Math.max(0.1, Math.round(straightKm * 1.24 * 10) / 10);
   const meters = Math.round(roadKm * 1000);
+
+  // If > 0.85 km and daytime, check if an official Mikrotrans (JAK) or Non-BRT feeder passes nearby!
+  if (roadKm > 0.85 && !ctx.isNightAmari && gtfsNetwork) {
+    const match =
+      stage === "first_mile"
+        ? findGtfsFeederMatch(
+            gtfsNetwork,
+            point.lat,
+            point.lng,
+            station.lat,
+            station.lng,
+            ctx.isMorningPromo
+          )
+        : findGtfsFeederMatch(
+            gtfsNetwork,
+            station.lat,
+            station.lng,
+            point.lat,
+            point.lng,
+            ctx.isMorningPromo
+          );
+
+    if (match) {
+      const isMikro = match.route.cat === "mikrotrans";
+      const label = isMikro
+        ? `Mikrotrans ${match.route.code}`
+        : `Transjakarta ${match.route.code}`;
+      const fromCoords: [number, number] =
+        stage === "first_mile"
+          ? [point.lng, point.lat]
+          : [station.lng, station.lat];
+      const toCoords: [number, number] =
+        stage === "first_mile"
+          ? [station.lng, station.lat]
+          : [point.lng, point.lat];
+
+      return {
+        type: "access",
+        stage,
+        transportType: "gtfs_feeder",
+        transportLabel: label,
+        feederCode: match.route.code,
+        feederColor: match.route.color,
+        pathCoords: [fromCoords, ...match.segmentCoords, toCoords],
+        fromName: stage === "first_mile" ? point.name : station.name,
+        toName: stage === "first_mile" ? station.name : point.name,
+        fromCoords,
+        toCoords,
+        stationId: station.id,
+        distanceKm: match.rideDistanceKm,
+        distanceMeters: Math.round(match.rideDistanceKm * 1000),
+        minutes: match.estimatedMinutes,
+        estimatedFare: match.fare,
+        guidance: `Naik ${label} (${match.route.name}) dari halte ${match.boardStopName} (±${match.boardWalkMeters} m jalan) lalu turun di ${match.alightStopName} (${
+          isMikro ? "Gratis Rp 0 — wajib tap kartu JakLingko/e-Money" : match.route.fareLabel
+        }).`,
+      };
+    }
+  }
 
   let transportType: AccessLeg["transportType"];
   let transportLabel: string;
@@ -510,7 +572,8 @@ function buildGraph(
   allowedModes: Set<TransitMode>,
   priority: RoutePriority,
   ctx: TimeScheduleContext,
-  enforceOperatingHours: boolean
+  enforceOperatingHours: boolean,
+  gtfsNetwork?: GtfsNetworkData | null
 ): { adj: Map<string, GraphEdge[]>; startState: string; goalState: string } {
   const adj = new Map<string, GraphEdge[]>();
   const addEdge = (from: string, edge: GraphEdge) => {
@@ -653,7 +716,7 @@ function buildGraph(
       enforceOperatingHours ? operatingStationIds : undefined
     );
     for (const { station } of candidates) {
-      const acc = buildAccessLeg("first_mile", origin, station);
+      const acc = buildAccessLeg("first_mile", origin, station, ctx, gtfsNetwork);
       const accessCost =
         acc.minutes * 1.45 +
         (priority === "cheapest" ? acc.estimatedFare / 600 : 0);
@@ -686,7 +749,7 @@ function buildGraph(
       enforceOperatingHours ? operatingStationIds : undefined
     );
     for (const { station } of candidates) {
-      const acc = buildAccessLeg("last_mile", dest, station);
+      const acc = buildAccessLeg("last_mile", dest, station, ctx, gtfsNetwork);
       const accessCost =
         acc.minutes * 1.45 +
         (priority === "cheapest" ? acc.estimatedFare / 600 : 0);
@@ -711,7 +774,8 @@ function runDijkstra(
   allowedModes: Set<TransitMode>,
   priority: RoutePriority,
   ctx: TimeScheduleContext,
-  enforceOperatingHours: boolean
+  enforceOperatingHours: boolean,
+  gtfsNetwork?: GtfsNetworkData | null
 ): RouteOption | null {
   if (
     origin.kind === "station" &&
@@ -727,7 +791,8 @@ function runDijkstra(
     allowedModes,
     priority,
     ctx,
-    enforceOperatingHours
+    enforceOperatingHours,
+    gtfsNetwork
   );
 
   const dist = new Map<string, number>();
@@ -984,7 +1049,8 @@ export function findFlexibleTransitRoutes(
   allowedModes: TransitMode[],
   primaryPriority: RoutePriority = "fastest",
   departureDate?: Date | null,
-  enforceOperatingHours = true
+  enforceOperatingHours = true,
+  gtfsNetwork?: GtfsNetworkData | null
 ): RouteOption[] {
   const ctx = getTimeScheduleContext(departureDate);
   const modeSet = new Set(allowedModes);
@@ -1005,7 +1071,8 @@ export function findFlexibleTransitRoutes(
       modeSet,
       p,
       ctx,
-      enforceOperatingHours
+      enforceOperatingHours,
+      gtfsNetwork
     );
     if (!opt) continue;
     const sig = opt.legs
@@ -1031,7 +1098,8 @@ export function findFlexibleTransitRoutes(
       budgetSet,
       "cheapest",
       ctx,
-      enforceOperatingHours
+      enforceOperatingHours,
+      gtfsNetwork
     );
     if (opt) {
       const sig = opt.legs

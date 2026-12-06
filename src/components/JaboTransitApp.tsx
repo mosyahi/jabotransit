@@ -63,6 +63,13 @@ import {
 import StationSearchInput from "./StationSearchInput";
 import RouteDetailCard from "./RouteDetailCard";
 import LiveReportsBoard from "./LiveReportsBoard";
+import GtfsLinesExplorer from "./GtfsLinesExplorer";
+import {
+  getResolvedGtfsStops,
+  GtfsNetworkData,
+  GtfsRouteItem,
+  loadGtfsNetwork,
+} from "@/lib/gtfsFeeders";
 
 const TransitMap = dynamic(() => import("./TransitMap"), {
   ssr: false,
@@ -216,6 +223,13 @@ export default function JaboTransitApp() {
   const [lineModeFilter, setLineModeFilter] = useState<TransitMode | "all">(
     "all"
   );
+  const [linesCatalogTab, setLinesCatalogTab] = useState<"core" | "gtfs">(
+    "core"
+  );
+  const [gtfsNetwork, setGtfsNetwork] = useState<GtfsNetworkData | null>(null);
+  const [gtfsLoading, setGtfsLoading] = useState(false);
+  const [selectedGtfsRoute, setSelectedGtfsRoute] =
+    useState<GtfsRouteItem | null>(null);
   const [selectedStationId, setSelectedStationId] = useState<string | null>(
     null
   );
@@ -333,7 +347,18 @@ export default function JaboTransitApp() {
 
     hasHydratedRef.current = true;
 
+    // Lazy-load 241 official Transjakarta & Mikrotrans GTFS routes in background (155 KB gzipped)
+    const gtfsTimer = setTimeout(() => {
+      setGtfsLoading(true);
+      loadGtfsNetwork()
+        .then((data) => {
+          if (data) setGtfsNetwork(data);
+        })
+        .finally(() => setGtfsLoading(false));
+    }, 350);
+
     return () => {
+      clearTimeout(gtfsTimer);
       clearInterval(clockTimer);
       clearInterval(liveTimer);
     };
@@ -357,9 +382,27 @@ export default function JaboTransitApp() {
       visibleModes,
       priority,
       effectiveDepartureDate,
-      true
+      true,
+      gtfsNetwork
     );
-  }, [originPoint, destPoint, visibleModes, priority, effectiveDepartureDate]);
+  }, [
+    originPoint,
+    destPoint,
+    visibleModes,
+    priority,
+    effectiveDepartureDate,
+    gtfsNetwork,
+  ]);
+
+  const selectedGtfsOverlay = useMemo(() => {
+    if (activeTab !== "lines" || !selectedGtfsRoute || !gtfsNetwork) {
+      return null;
+    }
+    return {
+      route: selectedGtfsRoute,
+      stops: getResolvedGtfsStops(gtfsNetwork, selectedGtfsRoute),
+    };
+  }, [activeTab, selectedGtfsRoute, gtfsNetwork]);
 
   // Auto-save valid route searches to recent history (skip default initial trip)
   useEffect(() => {
@@ -1388,182 +1431,233 @@ export default function JaboTransitApp() {
           {/* ==================== TAB 2: ALL LINES EXPLORER ==================== */}
           {activeTab === "lines" && (
             <>
-              <div className="flex flex-wrap gap-1.5">
+              {/* Catalog Switcher: Core 8-Mode Backbone vs Full 241 Official GTFS TJ & Mikrotrans */}
+              <div className="grid grid-cols-2 gap-1 bg-white border border-zinc-200 rounded-xl p-1">
                 <button
                   type="button"
-                  onClick={() => setLineModeFilter("all")}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                    lineModeFilter === "all"
-                      ? "bg-zinc-900 text-white border-zinc-900"
-                      : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50"
+                  onClick={() => {
+                    setLinesCatalogTab("core");
+                    setSelectedGtfsRoute(null);
+                  }}
+                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                    linesCatalogTab === "core"
+                      ? "bg-zinc-900 text-white"
+                      : "text-zinc-600 hover:text-zinc-900"
                   }`}
                 >
-                  Semua ({TRANSIT_LINES.length})
+                  Jaringan Utama ({TRANSIT_LINES.length})
                 </button>
-                {MODE_ORDER.map((m) => {
-                  const meta = MODE_META[m];
-                  const active = lineModeFilter === m;
-                  return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLinesCatalogTab("gtfs");
+                    setSelectedLineId(null);
+                  }}
+                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                    linesCatalogTab === "gtfs"
+                      ? "bg-zinc-900 text-white"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  GTFS TJ & JAK ({gtfsNetwork?.stats.totalRoutes ?? 241})
+                </button>
+              </div>
+
+              {linesCatalogTab === "gtfs" ? (
+                <GtfsLinesExplorer
+                  gtfsNetwork={gtfsNetwork}
+                  loading={gtfsLoading}
+                  selectedGtfsId={selectedGtfsRoute?.id ?? null}
+                  onSelectGtfsRoute={(route) => {
+                    setSelectedGtfsRoute(route);
+                    setSelectedLineId(null);
+                  }}
+                  onFlyToPoint={(lat, lng, zoom) => {
+                    setFocusTarget({ lat, lng, zoom: zoom ?? 15, ts: Date.now() });
+                    setMobileSheet("peek");
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-1.5">
                     <button
-                      key={m}
                       type="button"
-                      onClick={() => setLineModeFilter(m)}
+                      onClick={() => setLineModeFilter("all")}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
-                        active
-                          ? "text-white border-transparent"
+                        lineModeFilter === "all"
+                          ? "bg-zinc-900 text-white border-zinc-900"
                           : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50"
                       }`}
-                      style={
-                        active ? { backgroundColor: meta.color } : undefined
-                      }
                     >
-                      {meta.shortLabel}
+                      Semua ({TRANSIT_LINES.length})
                     </button>
-                  );
-                })}
-              </div>
-
-              <div className="space-y-2">
-                {filteredLines.map((line) => {
-                  const isOpen = selectedLineId === line.id;
-                  const meta = MODE_META[line.mode];
-                  return (
-                    <div
-                      key={line.id}
-                      className={`rounded-xl border transition overflow-hidden ${
-                        isOpen
-                          ? "border-zinc-900 bg-white shadow-sm"
-                          : "border-zinc-200 bg-white hover:border-zinc-300"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedLineId(isOpen ? null : line.id);
-                          if (!visibleModes.includes(line.mode)) {
-                            setVisibleModes((prev) => [...prev, line.mode]);
+                    {MODE_ORDER.map((m) => {
+                      const meta = MODE_META[m];
+                      const active = lineModeFilter === m;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setLineModeFilter(m)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                            active
+                              ? "text-white border-transparent"
+                              : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50"
+                          }`}
+                          style={
+                            active ? { backgroundColor: meta.color } : undefined
                           }
-                        }}
-                        className="w-full text-left p-3 flex items-start justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className="text-[10.5px] font-extrabold px-2 py-0.5 rounded text-white shrink-0"
-                              style={{ backgroundColor: line.color }}
-                            >
-                              {line.code}
-                            </span>
-                            <span className="text-xs font-bold text-zinc-900 truncate">
-                              {line.name}
-                            </span>
-                            {line.isUpdated2026 && (
-                              <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                Update 2026
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-zinc-500 mt-1 line-clamp-2">
-                            {line.description}
-                          </p>
-                          <div className="flex items-center flex-wrap gap-2 mt-1.5 text-[10.5px] text-zinc-600 tabular-nums">
-                            <span className="inline-flex items-center gap-1">
-                              <Clock className="w-3 h-3 text-zinc-400" />
-                              {line.firstDeparture}–{line.lastDeparture}
-                            </span>
-                            <span>|</span>
-                            <span>
-                              Tiap {line.peakHeadwayMinutes}–{line.headwayMinutes}{" "}
-                              mnt
-                            </span>
-                            <span>|</span>
-                            <span>{line.stops.length} titik</span>
-                          </div>
-                        </div>
-                        <div className="text-zinc-400 pt-1 shrink-0">
-                          {isOpen ? (
-                            <ChevronUp className="w-4 h-4" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4" />
+                        >
+                          {meta.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="space-y-2">
+                    {filteredLines.map((line) => {
+                      const isOpen = selectedLineId === line.id;
+                      const meta = MODE_META[line.mode];
+                      return (
+                        <div
+                          key={line.id}
+                          className={`rounded-xl border transition overflow-hidden ${
+                            isOpen
+                              ? "border-zinc-900 bg-white shadow-sm"
+                              : "border-zinc-200 bg-white hover:border-zinc-300"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedLineId(isOpen ? null : line.id);
+                              setSelectedGtfsRoute(null);
+                              if (!visibleModes.includes(line.mode)) {
+                                setVisibleModes((prev) => [...prev, line.mode]);
+                              }
+                            }}
+                            className="w-full text-left p-3 flex items-start justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span
+                                  className="text-[10.5px] font-extrabold px-2 py-0.5 rounded text-white shrink-0"
+                                  style={{ backgroundColor: line.color }}
+                                >
+                                  {line.code}
+                                </span>
+                                <span className="text-xs font-bold text-zinc-900 truncate">
+                                  {line.name}
+                                </span>
+                                {line.isUpdated2026 && (
+                                  <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                    Update 2026
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-zinc-500 mt-1 line-clamp-2">
+                                {line.description}
+                              </p>
+                              <div className="flex items-center flex-wrap gap-2 mt-1.5 text-[10.5px] text-zinc-600 tabular-nums">
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3 text-zinc-400" />
+                                  {line.firstDeparture}–{line.lastDeparture}
+                                </span>
+                                <span>|</span>
+                                <span>
+                                  Tiap {line.peakHeadwayMinutes}–{line.headwayMinutes}{" "}
+                                  mnt
+                                </span>
+                                <span>|</span>
+                                <span>{line.stops.length} titik</span>
+                              </div>
+                            </div>
+                            <div className="text-zinc-400 pt-1 shrink-0">
+                              {isOpen ? (
+                                <ChevronUp className="w-4 h-4" />
+                              ) : (
+                                <ChevronDown className="w-4 h-4" />
+                              )}
+                            </div>
+                          </button>
+
+                          {isOpen && (
+                            <div className="px-3.5 pb-3.5 pt-2.5 bg-[#F6F5F1] border-t border-zinc-200 space-y-2.5">
+                              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                                <div className="bg-white rounded-lg p-2 border border-zinc-200">
+                                  <div className="text-zinc-500 text-[10px]">
+                                    Jam Operasional
+                                  </div>
+                                  <div className="font-bold text-zinc-900 tabular-nums">
+                                    {line.operatingHours}
+                                  </div>
+                                </div>
+                                <div className="bg-white rounded-lg p-2 border border-zinc-200">
+                                  <div className="text-zinc-500 text-[10px]">
+                                    Tarif Koridor
+                                  </div>
+                                  <div className="font-bold text-emerald-700">
+                                    {line.fareNote}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="text-[11px] text-zinc-600">
+                                Operator:{" "}
+                                <span className="font-semibold text-zinc-900">
+                                  {meta.operator}
+                                </span>
+                              </div>
+
+                              <div className="bg-white rounded-lg border border-zinc-200 p-2 space-y-1 max-h-60 overflow-y-auto">
+                                {line.stops.map((stop, idx) => {
+                                  const st = STATION_MAP[stop.stationId];
+                                  if (!st) return null;
+                                  return (
+                                    <button
+                                      key={`${line.id}-${stop.stationId}-${idx}`}
+                                      type="button"
+                                      onClick={() => handleFocusStation(st.id)}
+                                      className="w-full flex items-center justify-between gap-2 py-1.5 px-2 rounded-md hover:bg-[#F6F5F1] text-left group"
+                                    >
+                                      <div className="flex items-center gap-2 min-w-0">
+                                        <span
+                                          className="w-2.5 h-2.5 rounded-full shrink-0 border-2 border-white ring-1 ring-zinc-300"
+                                          style={{ backgroundColor: line.color }}
+                                        />
+                                        <span className="text-xs font-medium text-zinc-800 group-hover:text-zinc-950 truncate">
+                                          {st.name}
+                                        </span>
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        {st.isNew2026 && (
+                                          <span className="text-[9.5px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                            BARU
+                                          </span>
+                                        )}
+                                        {stop.minutesFromPrev > 0 && (
+                                          <span className="text-[10px] text-zinc-400 tabular-nums">
+                                            +{stop.minutesFromPrev}m
+                                          </span>
+                                        )}
+                                        {st.isHub && (
+                                          <span className="text-[9.5px] font-bold bg-zinc-900 text-white px-1.5 py-0.5 rounded">
+                                            HUB
+                                          </span>
+                                        )}
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
                           )}
                         </div>
-                      </button>
-
-                      {isOpen && (
-                        <div className="px-3.5 pb-3.5 pt-2.5 bg-[#F6F5F1] border-t border-zinc-200 space-y-2.5">
-                          <div className="grid grid-cols-2 gap-2 text-[11px]">
-                            <div className="bg-white rounded-lg p-2 border border-zinc-200">
-                              <div className="text-zinc-500 text-[10px]">
-                                Jam Operasional
-                              </div>
-                              <div className="font-bold text-zinc-900 tabular-nums">
-                                {line.operatingHours}
-                              </div>
-                            </div>
-                            <div className="bg-white rounded-lg p-2 border border-zinc-200">
-                              <div className="text-zinc-500 text-[10px]">
-                                Tarif Koridor
-                              </div>
-                              <div className="font-bold text-emerald-700">
-                                {line.fareNote}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="text-[11px] text-zinc-600">
-                            Operator:{" "}
-                            <span className="font-semibold text-zinc-900">
-                              {meta.operator}
-                            </span>
-                          </div>
-
-                          <div className="bg-white rounded-lg border border-zinc-200 p-2 space-y-1 max-h-60 overflow-y-auto">
-                            {line.stops.map((stop, idx) => {
-                              const st = STATION_MAP[stop.stationId];
-                              if (!st) return null;
-                              return (
-                                <button
-                                  key={`${line.id}-${stop.stationId}-${idx}`}
-                                  type="button"
-                                  onClick={() => handleFocusStation(st.id)}
-                                  className="w-full flex items-center justify-between gap-2 py-1.5 px-2 rounded-md hover:bg-[#F6F5F1] text-left group"
-                                >
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    <span
-                                      className="w-2.5 h-2.5 rounded-full shrink-0 border-2 border-white ring-1 ring-zinc-300"
-                                      style={{ backgroundColor: line.color }}
-                                    />
-                                    <span className="text-xs font-medium text-zinc-800 group-hover:text-zinc-950 truncate">
-                                      {st.name}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    {st.isNew2026 && (
-                                      <span className="text-[9.5px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded">
-                                        BARU
-                                      </span>
-                                    )}
-                                    {stop.minutesFromPrev > 0 && (
-                                      <span className="text-[10px] text-zinc-400 tabular-nums">
-                                        +{stop.minutesFromPrev}m
-                                      </span>
-                                    )}
-                                    {st.isHub && (
-                                      <span className="text-[9.5px] font-bold bg-zinc-900 text-white px-1.5 py-0.5 rounded">
-                                        HUB
-                                      </span>
-                                    )}
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </>
           )}
 
@@ -1940,6 +2034,7 @@ export default function JaboTransitApp() {
         <TransitMap
           visibleModes={visibleModes}
           selectedLineId={selectedLineId}
+          selectedGtfsRoute={selectedGtfsOverlay}
           selectedRoute={activeRoute}
           selectedStationId={selectedStationId}
           originPoint={originPoint}

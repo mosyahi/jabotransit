@@ -20,10 +20,17 @@ import {
   TRANSIT_LINES,
 } from "@/lib/transitData";
 import { LocationPoint, RouteOption, TransitMode } from "@/lib/types";
+import { GtfsRouteItem } from "@/lib/gtfsFeeders";
+
+export interface SelectedGtfsOverlay {
+  route: GtfsRouteItem;
+  stops: Array<{ name: string; lat: number; lng: number }>;
+}
 
 interface TransitMapProps {
   visibleModes: TransitMode[];
   selectedLineId: string | null;
+  selectedGtfsRoute?: SelectedGtfsOverlay | null;
   selectedRoute: RouteOption | null;
   selectedStationId: string | null;
   originPoint: LocationPoint | null;
@@ -81,6 +88,7 @@ function escapeHtml(value: string): string {
 export default function TransitMap({
   visibleModes,
   selectedLineId,
+  selectedGtfsRoute = null,
   selectedRoute,
   selectedStationId,
   originPoint,
@@ -117,7 +125,9 @@ export default function TransitMap({
   // Network lines GeoJSON split into Rail/BRT (solid) and Mikrotrans/Transjabo
   const networkLines = useMemo(() => {
     const modeSet = new Set(visibleModes);
-    const hasHighlight = Boolean(selectedRoute || selectedLineId);
+    const hasHighlight = Boolean(
+      selectedRoute || selectedLineId || selectedGtfsRoute
+    );
 
     const solidFeatures: GeoJSON.Feature[] = [];
     const feederFeatures: GeoJSON.Feature[] = [];
@@ -161,7 +171,52 @@ export default function TransitMap({
       solid: { type: "FeatureCollection" as const, features: solidFeatures },
       feeder: { type: "FeatureCollection" as const, features: feederFeatures },
     };
-  }, [visibleModes, selectedLineId, selectedRoute]);
+  }, [visibleModes, selectedLineId, selectedGtfsRoute, selectedRoute]);
+
+  // Selected GTFS Official Route Overlay (lazy-loaded Mikrotrans JAK / Non-BRT / etc.)
+  const gtfsOverlay = useMemo(() => {
+    const lineFeatures: GeoJSON.Feature[] = [];
+    const stopFeatures: GeoJSON.Feature[] = [];
+
+    if (selectedGtfsRoute && !selectedRoute) {
+      const { route, stops } = selectedGtfsRoute;
+      if (route.path.length >= 2) {
+        lineFeatures.push({
+          type: "Feature",
+          properties: {
+            code: route.code,
+            name: route.name,
+            color: route.color,
+            isMikro: route.cat === "mikrotrans" ? 1 : 0,
+          },
+          geometry: {
+            type: "LineString",
+            coordinates: route.path,
+          },
+        });
+      }
+      stops.forEach((st, idx) => {
+        stopFeatures.push({
+          type: "Feature",
+          properties: {
+            name: st.name,
+            code: route.code,
+            color: route.color,
+            isEndpoint: idx === 0 || idx === stops.length - 1 ? 1 : 0,
+          },
+          geometry: {
+            type: "Point",
+            coordinates: [st.lng, st.lat],
+          },
+        });
+      });
+    }
+
+    return {
+      line: { type: "FeatureCollection" as const, features: lineFeatures },
+      stops: { type: "FeatureCollection" as const, features: stopFeatures },
+    };
+  }, [selectedGtfsRoute, selectedRoute]);
 
   const transferLinksGeoJson = useMemo(() => {
     const modeSet = new Set(visibleModes);
@@ -274,10 +329,17 @@ export default function TransitMap({
             properties: {
               stage: leg.stage,
               transportType: leg.transportType,
+              color:
+                leg.transportType === "gtfs_feeder"
+                  ? leg.feederColor ?? "#0F766E"
+                  : "#18181b",
             },
             geometry: {
               type: "LineString",
-              coordinates: [leg.fromCoords, leg.toCoords],
+              coordinates:
+                leg.pathCoords && leg.pathCoords.length >= 2
+                  ? leg.pathCoords
+                  : [leg.fromCoords, leg.toCoords],
             },
           });
         } else if (leg.type === "ride") {
@@ -403,6 +465,7 @@ export default function TransitMap({
     transferLinksGeoJson,
     stationsGeoJson,
     routeOverlay,
+    gtfsOverlay,
     isDark,
   });
   latestDataRef.current = {
@@ -410,6 +473,7 @@ export default function TransitMap({
     transferLinksGeoJson,
     stationsGeoJson,
     routeOverlay,
+    gtfsOverlay,
     isDark,
   };
 
@@ -626,9 +690,72 @@ export default function TransitMap({
         source: "route-access",
         layout: { "line-cap": "round" },
         paint: {
-          "line-color": "#18181b",
-          "line-width": 4,
-          "line-dasharray": [1.6, 1.6],
+          "line-color": ["coalesce", ["get", "color"], "#18181b"],
+          "line-width": 4.2,
+          "line-dasharray": [1.8, 1.4],
+        },
+      });
+    }
+
+    // Selected GTFS Official Route (Mikrotrans JAK / Non-BRT / Royaltrans / Wisata)
+    if (!map.getSource("gtfs-selected-line")) {
+      map.addSource("gtfs-selected-line", {
+        type: "geojson",
+        data: data.gtfsOverlay.line,
+      });
+      map.addLayer({
+        id: "gtfs-selected-casing",
+        type: "line",
+        source: "gtfs-selected-line",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#ffffff",
+          "line-width": 8.5,
+          "line-opacity": 0.94,
+        },
+      });
+      map.addLayer({
+        id: "gtfs-selected-main",
+        type: "line",
+        source: "gtfs-selected-line",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": 5,
+          "line-opacity": 1,
+        },
+      });
+    }
+
+    if (!map.getSource("gtfs-selected-stops")) {
+      map.addSource("gtfs-selected-stops", {
+        type: "geojson",
+        data: data.gtfsOverlay.stops,
+      });
+      map.addLayer({
+        id: "gtfs-selected-stops-layer",
+        type: "circle",
+        source: "gtfs-selected-stops",
+        paint: {
+          "circle-radius": [
+            "case",
+            ["==", ["get", "isEndpoint"], 1],
+            7,
+            3.8,
+          ],
+          "circle-color": [
+            "case",
+            ["==", ["get", "isEndpoint"], 1],
+            ["get", "color"],
+            "#ffffff",
+          ],
+          "circle-stroke-color": [
+            "case",
+            ["==", ["get", "isEndpoint"], 1],
+            "#ffffff",
+            ["get", "color"],
+          ],
+          "circle-stroke-width": 2,
         },
       });
     }
@@ -888,6 +1015,26 @@ export default function TransitMap({
     map.on("mouseenter", "route-stop-dots-layer", handleStationHover);
     map.on("mouseleave", "route-stop-dots-layer", handleLeave);
 
+    map.on("mouseenter", "gtfs-selected-stops-layer", (e) => {
+      if (mapPickModeRef.current) return;
+      map.getCanvas().style.cursor = "pointer";
+      const f = e.features?.[0];
+      if (!f || f.geometry.type !== "Point") return;
+      const coords = f.geometry.coordinates as [number, number];
+      const name = escapeHtml(String(f.properties?.name ?? ""));
+      const code = escapeHtml(String(f.properties?.code ?? ""));
+      popup
+        .setLngLat(coords)
+        .setHTML(
+          `<div style="padding:7px 10px;">
+            <div style="font-size:11.5px;font-weight:700;color:#18181b;">${name}</div>
+            <div style="font-size:10px;color:#52525b;margin-top:2px;">Halte / Plang ${code} (GTFS Resmi)</div>
+          </div>`
+        )
+        .addTo(map);
+    });
+    map.on("mouseleave", "gtfs-selected-stops-layer", handleLeave);
+
     map.on("mousemove", "network-lines-main", handleLineHover);
     map.on("mouseleave", "network-lines-main", handleLeave);
     map.on("mousemove", "network-feeders-main", handleLineHover);
@@ -949,12 +1096,15 @@ export default function TransitMap({
     setData("route-rides", routeOverlay.rides);
     setData("route-walks", routeOverlay.walks);
     setData("route-stop-dots", routeOverlay.stopDots);
+    setData("gtfs-selected-line", gtfsOverlay.line);
+    setData("gtfs-selected-stops", gtfsOverlay.stops);
   }, [
     mapReady,
     networkLines,
     transferLinksGeoJson,
     stationsGeoJson,
     routeOverlay,
+    gtfsOverlay,
   ]);
 
   // Render A / T / B pin badges
@@ -1073,6 +1223,23 @@ export default function TransitMap({
       duration: 650,
     });
   }, [selectedLineId, selectedRoute, mapReady]);
+
+  // Fit bounds when a GTFS official route is focused
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !selectedGtfsRoute || selectedRoute) return;
+    if (selectedGtfsRoute.route.path.length < 2) return;
+
+    const bounds = new maplibregl.LngLatBounds();
+    selectedGtfsRoute.route.path.forEach(([lng, lat]) =>
+      bounds.extend([lng, lat])
+    );
+    map.fitBounds(bounds, {
+      padding: { top: 105, bottom: 105, left: 60, right: 60 },
+      maxZoom: 14.0,
+      duration: 650,
+    });
+  }, [selectedGtfsRoute, selectedRoute, mapReady]);
 
   // Fly to focus target
   useEffect(() => {
