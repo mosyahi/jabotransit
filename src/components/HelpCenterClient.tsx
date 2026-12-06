@@ -517,7 +517,8 @@ export default function HelpCenterClient() {
   ];
 
   return (
-    <div className="min-h-[100dvh] bg-[#FAF9F7] text-zinc-900 flex flex-col">
+    <div className="h-[100dvh] overflow-y-auto overscroll-y-contain bg-[#FAF9F7] text-zinc-900">
+      <div className="min-h-full flex flex-col">
       {/* Compact Sticky Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-zinc-200">
         <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
@@ -1223,6 +1224,7 @@ export default function HelpCenterClient() {
           </Link>
         </div>
       </footer>
+      </div>
     </div>
   );
 }
