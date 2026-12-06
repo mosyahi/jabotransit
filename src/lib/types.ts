@@ -206,6 +206,7 @@ export interface RouteOption {
   timeContextNote?: string;
   isNightAmariMode?: boolean;
   isMorningPromo?: boolean;
+  isComfortCoveredMode?: boolean;
   waypointCount?: number;
 }
 

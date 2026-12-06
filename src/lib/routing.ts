@@ -573,7 +573,8 @@ function buildGraph(
   priority: RoutePriority,
   ctx: TimeScheduleContext,
   enforceOperatingHours: boolean,
-  gtfsNetwork?: GtfsNetworkData | null
+  gtfsNetwork?: GtfsNetworkData | null,
+  preferCovered = false
 ): { adj: Map<string, GraphEdge[]>; startState: string; goalState: string } {
   const adj = new Map<string, GraphEdge[]>();
   const addEdge = (from: string, edge: GraphEdge) => {
@@ -664,8 +665,13 @@ function buildGraph(
   }
 
   for (const link of TRANSFER_LINKS) {
-    const walkCost =
-      link.walkMinutes * (priority === "least_transfers" ? 2.5 : 1.35);
+    const walkMultiplier = preferCovered
+      ? 2.6
+      : priority === "least_transfers"
+      ? 2.5
+      : 1.35;
+    const uncoveredPenalty = preferCovered && !link.covered ? 16 : 0;
+    const walkCost = link.walkMinutes * walkMultiplier + uncoveredPenalty;
 
     addEdge(`S:${link.fromStationId}`, {
       toState: `S:${link.toStationId}`,
@@ -717,8 +723,13 @@ function buildGraph(
     );
     for (const { station } of candidates) {
       const acc = buildAccessLeg("first_mile", origin, station, ctx, gtfsNetwork);
+      const walkExtra =
+        preferCovered && acc.transportType === "walk" && acc.distanceMeters > 350
+          ? acc.minutes * 1.4
+          : 0;
       const accessCost =
         acc.minutes * 1.45 +
+        walkExtra +
         (priority === "cheapest" ? acc.estimatedFare / 600 : 0);
       addEdge(startState, {
         toState: `S:${station.id}`,
@@ -750,8 +761,13 @@ function buildGraph(
     );
     for (const { station } of candidates) {
       const acc = buildAccessLeg("last_mile", dest, station, ctx, gtfsNetwork);
+      const walkExtra =
+        preferCovered && acc.transportType === "walk" && acc.distanceMeters > 350
+          ? acc.minutes * 1.4
+          : 0;
       const accessCost =
         acc.minutes * 1.45 +
+        walkExtra +
         (priority === "cheapest" ? acc.estimatedFare / 600 : 0);
       addEdge(`S:${station.id}`, {
         toState: goalState,
@@ -775,7 +791,8 @@ function runDijkstra(
   priority: RoutePriority,
   ctx: TimeScheduleContext,
   enforceOperatingHours: boolean,
-  gtfsNetwork?: GtfsNetworkData | null
+  gtfsNetwork?: GtfsNetworkData | null,
+  preferCovered = false
 ): RouteOption | null {
   if (
     origin.kind === "station" &&
@@ -792,7 +809,8 @@ function runDijkstra(
     priority,
     ctx,
     enforceOperatingHours,
-    gtfsNetwork
+    gtfsNetwork,
+    preferCovered
   );
 
   const dist = new Map<string, number>();
@@ -1014,13 +1032,18 @@ function runDijkstra(
   if (enforceOperatingHours && ctx.isNightAmari) {
     timeContextNote =
       "Mode Layanan Malam (AMARI 24 Jam): hanya menampilkan koridor 24 jam dan jalur rel yang masih beroperasi pada jam keberangkatan ini.";
+  } else if (preferCovered) {
+    timeContextNote =
+      "Mode Teduh & Minim Jalan aktif: mengutamakan transit beratap (skywalk/JPM/peron dalam stasiun) dan mengurangi jalan kaki terbuka.";
   } else if (ctx.isMorningPromo && usesTj) {
     timeContextNote =
       "Promo Pagi Transjakarta Rp 2.000 otomatis diterapkan (berangkat pukul 05:00–07:00 WIB).";
   }
 
   return {
-    id: `${priority}-${rideLegs.map((l) => l.lineId).join("_")}-${
+    id: `${priority}${preferCovered ? "-cov" : ""}-${rideLegs
+      .map((l) => l.lineId)
+      .join("_")}-${
       enrichedLegs[0].type === "access" ? enrichedLegs[0].stationId : "st"
     }`,
     label: labelMap[priority].label,
@@ -1040,6 +1063,7 @@ function runDijkstra(
     timeContextNote,
     isNightAmariMode: enforceOperatingHours && ctx.isNightAmari,
     isMorningPromo: ctx.isMorningPromo && usesTj,
+    isComfortCoveredMode: preferCovered,
   };
 }
 
@@ -1050,7 +1074,8 @@ export function findFlexibleTransitRoutes(
   primaryPriority: RoutePriority = "fastest",
   departureDate?: Date | null,
   enforceOperatingHours = true,
-  gtfsNetwork?: GtfsNetworkData | null
+  gtfsNetwork?: GtfsNetworkData | null,
+  preferCovered = false
 ): RouteOption[] {
   const ctx = getTimeScheduleContext(departureDate);
   const modeSet = new Set(allowedModes);
@@ -1072,7 +1097,8 @@ export function findFlexibleTransitRoutes(
       p,
       ctx,
       enforceOperatingHours,
-      gtfsNetwork
+      gtfsNetwork,
+      preferCovered
     );
     if (!opt) continue;
     const sig = opt.legs
@@ -1099,7 +1125,8 @@ export function findFlexibleTransitRoutes(
       "cheapest",
       ctx,
       enforceOperatingHours,
-      gtfsNetwork
+      gtfsNetwork,
+      preferCovered
     );
     if (opt) {
       const sig = opt.legs
@@ -1128,7 +1155,8 @@ export function findMultiStopTransitRoutes(
   primaryPriority: RoutePriority = "fastest",
   departureDate?: Date | null,
   enforceOperatingHours = true,
-  gtfsNetwork?: GtfsNetworkData | null
+  gtfsNetwork?: GtfsNetworkData | null,
+  preferCovered = false
 ): RouteOption[] {
   if (points.length < 2) return [];
   if (points.length === 2) {
@@ -1139,7 +1167,8 @@ export function findMultiStopTransitRoutes(
       primaryPriority,
       departureDate,
       enforceOperatingHours,
-      gtfsNetwork
+      gtfsNetwork,
+      preferCovered
     );
   }
 
@@ -1178,7 +1207,8 @@ export function findMultiStopTransitRoutes(
         p,
         stageCtx,
         enforceOperatingHours,
-        gtfsNetwork
+        gtfsNetwork,
+        preferCovered
       );
       if (!stageRoute) {
         valid = false;
@@ -1312,6 +1342,7 @@ export function findMultiStopTransitRoutes(
       timeContextNote: `Rute multi-titik ${points.length} lokasi (${stageChain}). Estimasi waktu etape berikutnya mengikuti jadwal kedatangan sebelumnya.`,
       isNightAmariMode,
       isMorningPromo,
+      isComfortCoveredMode: preferCovered,
       waypointCount: points.length,
     });
   }

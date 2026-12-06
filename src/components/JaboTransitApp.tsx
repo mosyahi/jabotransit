@@ -65,12 +65,17 @@ import {
 } from "@/lib/types";
 import StationSearchInput from "./StationSearchInput";
 import RouteDetailCard from "./RouteDetailCard";
+import PwaInstallControl from "./PwaInstallControl";
 import {
   getResolvedGtfsStops,
   GtfsNetworkData,
   GtfsRouteItem,
   loadGtfsNetwork,
 } from "@/lib/gtfsFeeders";
+
+const LiveTripNavigator = dynamic(() => import("./LiveTripNavigator"), {
+  ssr: false,
+});
 
 const TransitMap = dynamic(() => import("./TransitMap"), {
   ssr: false,
@@ -255,6 +260,8 @@ export default function JaboTransitApp() {
   }, []);
 
   const [priority, setPriority] = useState<RoutePriority>("fastest");
+  const [preferCovered, setPreferCovered] = useState(false);
+  const [isNavigating, setIsNavigating] = useState(false);
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
 
   const [userGps, setUserGps] = useState<{ lat: number; lng: number } | null>(
@@ -530,7 +537,8 @@ export default function JaboTransitApp() {
       priority,
       effectiveDepartureDate,
       true,
-      gtfsNetwork
+      gtfsNetwork,
+      preferCovered
     );
   }, [
     waypoints,
@@ -539,6 +547,7 @@ export default function JaboTransitApp() {
     priority,
     effectiveDepartureDate,
     gtfsNetwork,
+    preferCovered,
   ]);
 
   const selectedGtfsOverlay = useMemo(() => {
@@ -763,6 +772,22 @@ export default function JaboTransitApp() {
   const handleCancelMapPick = useCallback(() => setMapPickTarget(null), []);
   const handleSwitchToGeoMap = useCallback(() => setMapViewMode("geo"), []);
 
+  const handleStartNavigation = useCallback(() => {
+    setSelectedStationId(null);
+    setIsNavigating(true);
+    setMobileSheet("peek");
+  }, []);
+
+  const handleCloseNavigation = useCallback(() => {
+    setIsNavigating(false);
+  }, []);
+
+  const handleSwitchToSchematic = useCallback(() => {
+    setMapPickTarget(null);
+    setHasOpenedSchematic(true);
+    setMapViewMode("schematic");
+  }, []);
+
   const handlePresetTrip = (from: string, to: string) => {
     setVisibleModes([...MODE_ORDER]);
     setWaypoints([stationToLocationPoint(from), stationToLocationPoint(to)]);
@@ -887,7 +912,7 @@ export default function JaboTransitApp() {
           dragHeightPx !== null ? { height: `${dragHeightPx}px` } : undefined
         }
         className={`${
-          selectedStation ? "hidden md:flex" : "flex"
+          selectedStation || isNavigating ? "hidden md:flex" : "flex"
         } fixed md:static bottom-[56px] md:bottom-0 left-0 right-0 z-40 md:w-[360px] lg:w-[420px] md:h-full ${
           dragHeightPx === null ? mobileSheetHeightClass : ""
         } md:max-h-none bg-white border-t md:border-t-0 md:border-r border-zinc-200 rounded-t-2xl md:rounded-none flex-col shadow-2xl md:shadow-none ${
@@ -1034,6 +1059,9 @@ export default function JaboTransitApp() {
           {/* ==================== TAB 1: FLEXIBLE ROUTE PLANNER ==================== */}
           {activeTab === "route" && (
             <>
+              {/* PWA Install Prompt & Offline Underground Banner (hidden when online & not promptable) */}
+              <PwaInstallControl onSwitchToSchematic={handleSwitchToSchematic} />
+
               {/* Live Service Status Mini-Banner */}
               {liveStatus && (
                 <button
@@ -1286,6 +1314,44 @@ export default function JaboTransitApp() {
                     );
                   })}
                 </div>
+
+                {/* Comfort / Rain-Friendly Covered Route Filter (1-tap) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreferCovered((v) => !v);
+                    setSelectedRouteIndex(0);
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition ${
+                    preferCovered
+                      ? "bg-sky-50 border-sky-400 text-sky-950"
+                      : liveStatus?.rainWarning
+                      ? "bg-amber-50/80 border-amber-300 text-amber-950 hover:border-amber-500"
+                      : "bg-[#F6F5F1] border-zinc-200 text-zinc-700 hover:border-zinc-400"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                    <Umbrella className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      Utamakan Jalur Teduh &amp; Minim Jalan
+                    </span>
+                  </span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
+                      preferCovered
+                        ? "bg-sky-700 text-white"
+                        : liveStatus?.rainWarning
+                        ? "bg-amber-600 text-white"
+                        : "bg-white border border-zinc-300 text-zinc-500"
+                    }`}
+                  >
+                    {preferCovered
+                      ? "Aktif"
+                      : liveStatus?.rainWarning
+                      ? "Hujan"
+                      : "Nonaktif"}
+                  </span>
+                </button>
               </div>
 
               {/* Routine Commuter Shortcuts: Rumah / Kantor / Kampus */}
@@ -1655,6 +1721,7 @@ export default function JaboTransitApp() {
                       }
                       onSelect={() => setSelectedRouteIndex(idx)}
                       onFocusStation={handleFocusStation}
+                      onStartNavigation={handleStartNavigation}
                     />
                   ))
                 )}
@@ -2351,6 +2418,16 @@ export default function JaboTransitApp() {
           </div>
         )}
 
+        {/* Live Step-by-Step Trip Navigator + GPS Arrival Alarm (lazy-loaded on demand) */}
+        {isNavigating && activeRoute && (
+          <LiveTripNavigator
+            route={activeRoute}
+            departureTime={effectiveDepartureDate}
+            onClose={handleCloseNavigation}
+            onFocusStation={(id) => handleFocusStation(id, false)}
+          />
+        )}
+
         {/* Station Detail Card: clean bottom sheet on mobile (z-40 above map controls, below z-50 bottom nav) */}
         {selectedStation && (
           <div className="fixed md:absolute bottom-[56px] md:bottom-4 right-0 md:right-14 left-0 md:left-auto md:w-[375px] z-40 bg-white border-t md:border border-zinc-200 rounded-t-2xl md:rounded-xl shadow-2xl md:shadow-xl overflow-hidden">
@@ -2566,6 +2643,7 @@ export default function JaboTransitApp() {
               type="button"
               onClick={() => {
                 setSelectedStationId(null);
+                setIsNavigating(false);
                 setActiveTab(id);
                 if (mobileSheet === "peek") setMobileSheet("half");
                 if (id !== "lines") setSelectedLineId(null);
