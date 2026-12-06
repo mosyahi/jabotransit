@@ -32,8 +32,20 @@ Aplikasi web *mobile-friendly* berbasis **Next.js 15, Tailwind CSS, dan MapLibre
 | Peta | MapLibre GL JS + OpenFreeMap Vector Tiles (`positron`, `liberty`, `fiord`) |
 | Geocoding | OpenStreetMap Nominatim (`/api/geocode`) |
 | Cuaca Real-Time | Open-Meteo API (`/api/live-info`) |
+| Laporan Real-Time | Supabase PostgreSQL + RLS + Realtime (`/api/reports`) |
 | Sinkronisasi GTFS | Feed GTFS Statis Resmi Transjakarta (CC BY 4.0) via `npm run sync:gtfs` |
 | Deployment | Vercel (`sin1` Singapore region) |
+
+---
+
+## Setup Laporan Kondisi Lapangan Real-Time (Supabase Gratis)
+Tanpa konfigurasi Supabase, fitur laporan otomatis berjalan di **Mode Lokal (`localStorage`)**. Untuk mengaktifkan **Mode Live Global Lintas Pengguna**:
+1. Buat proyek gratis di [Supabase](https://supabase.com) (atau tambahkan integrasi **Supabase** dari **Vercel Dashboard → Storage**).
+2. Buka **Supabase SQL Editor**, lalu jalankan isi file `supabase/schema.sql`.
+3. Pastikan environment variables berikut terpasang di `.env.local` (lokal) atau **Vercel Project Settings → Environment Variables**:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+4. Redeploy di Vercel — badge pada tab **Info Live** otomatis berubah menjadi **Live Global**.
 
 ---
 

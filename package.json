@@ -10,6 +10,7 @@
     "sync:gtfs": "node scripts/sync-gtfs-transjakarta.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^0.511.0",
     "maplibre-gl": "^5.5.0",
     "next": "^15.3.3",

@@ -25,14 +25,12 @@ import {
   LocateFixed,
   Map as MapIcon,
   MapPin,
-  MessageSquarePlus,
   Moon,
   Navigation,
   Radio,
   RefreshCw,
   Repeat,
   Route as RouteIcon,
-  Send,
   ShieldCheck,
   Sun,
   TrainFront,
@@ -64,6 +62,7 @@ import {
 } from "@/lib/types";
 import StationSearchInput from "./StationSearchInput";
 import RouteDetailCard from "./RouteDetailCard";
+import LiveReportsBoard from "./LiveReportsBoard";
 
 const TransitMap = dynamic(() => import("./TransitMap"), {
   ssr: false,
@@ -76,14 +75,6 @@ const TransitMap = dynamic(() => import("./TransitMap"), {
 
 type SidebarTab = "route" | "lines" | "live" | "info";
 type MobileSheetState = "peek" | "half" | "full";
-
-interface CommunityReport {
-  id: string;
-  area: string;
-  category: "Kepadatan" | "Hujan / Genangan" | "Fasilitas" | "Pengalihan";
-  message: string;
-  timeLabel: string;
-}
 
 const POPULAR_TRIPS: Array<{
   fromName: string;
@@ -137,25 +128,6 @@ const POPULAR_TRIPS: Array<{
     from: "krl-ui",
     to: "lrtjbd-halim",
     hint: "KRL + LRT via Cawang",
-  },
-];
-
-const INITIAL_REPORTS: CommunityReport[] = [
-  {
-    id: "rep-1",
-    area: "Stasiun Manggarai",
-    category: "Kepadatan",
-    message:
-      "Akses jembatan penghubung LRT Jakarta Fase 1B ke peron KRL Manggarai terpantau lancar.",
-    timeLabel: "Baru saja",
-  },
-  {
-    id: "rep-2",
-    area: "TOD Dukuh Atas",
-    category: "Fasilitas",
-    message:
-      "Terowongan Kendal dan eskalator JPM arah LRT Dukuh Atas beroperasi normal.",
-    timeLabel: "15 mnt lalu",
   },
 ];
 
@@ -240,13 +212,6 @@ export default function JaboTransitApp() {
   const [recentTrips, setRecentTrips] = useState<RecentTrip[]>([]);
   const hasHydratedRef = useRef(false);
 
-  // Community reports (persisted in localStorage)
-  const [reports, setReports] = useState<CommunityReport[]>(INITIAL_REPORTS);
-  const [reportArea, setReportArea] = useState("TOD Dukuh Atas");
-  const [reportCategory, setReportCategory] =
-    useState<CommunityReport["category"]>("Kepadatan");
-  const [reportText, setReportText] = useState("");
-
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const [lineModeFilter, setLineModeFilter] = useState<TransitMode | "all">(
     "all"
@@ -282,13 +247,8 @@ export default function JaboTransitApp() {
     const clockTimer = setInterval(() => setNow(new Date()), 60_000);
     const liveTimer = setInterval(fetchLiveStatus, 300_000);
 
-    // Load persisted local data (reports, saved places, recent trips)
+    // Load persisted local data (saved places, recent trips)
     try {
-      const saved = localStorage.getItem("jabotran_reports_v1");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) setReports(parsed);
-      }
       const savedPl = localStorage.getItem("jabotran_saved_places_v1");
       if (savedPl) {
         const parsedPl = JSON.parse(savedPl);
@@ -600,26 +560,6 @@ export default function JaboTransitApp() {
     setSelectedRouteIndex(0);
     setSelectedLineId(null);
     setActiveTab("route");
-  };
-
-  const handleAddReport = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!reportText.trim()) return;
-    const newItem: CommunityReport = {
-      id: `rep-${Date.now()}`,
-      area: reportArea,
-      category: reportCategory,
-      message: reportText.trim(),
-      timeLabel: "Baru saja",
-    };
-    const next = [newItem, ...reports].slice(0, 12);
-    setReports(next);
-    setReportText("");
-    try {
-      localStorage.setItem("jabotran_reports_v1", JSON.stringify(next));
-    } catch {
-      // ignore
-    }
   };
 
   const selectedStation = selectedStationId
@@ -1785,88 +1725,8 @@ export default function JaboTransitApp() {
                 </div>
               )}
 
-              {/* Community Live Field Reports */}
-              <div className="space-y-2.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
-                  <MessageSquarePlus className="w-3.5 h-3.5" />
-                  Laporan Kondisi Lapangan
-                </div>
-
-                <form
-                  onSubmit={handleAddReport}
-                  className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2"
-                >
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={reportArea}
-                      onChange={(e) => setReportArea(e.target.value)}
-                      className="text-xs bg-[#F6F5F1] border border-zinc-200 rounded-lg px-2 py-1.5 text-zinc-800 font-medium"
-                    >
-                      <option>TOD Dukuh Atas</option>
-                      <option>Stasiun Manggarai</option>
-                      <option>Hub CSW / ASEAN</option>
-                      <option>Stasiun Tanah Abang</option>
-                      <option>Stasiun Bekasi</option>
-                      <option>Stasiun Bogor</option>
-                      <option>LRTJ Kelapa Gading</option>
-                    </select>
-                    <select
-                      value={reportCategory}
-                      onChange={(e) =>
-                        setReportCategory(
-                          e.target.value as CommunityReport["category"]
-                        )
-                      }
-                      className="text-xs bg-[#F6F5F1] border border-zinc-200 rounded-lg px-2 py-1.5 text-zinc-800 font-medium"
-                    >
-                      <option>Kepadatan</option>
-                      <option>Hujan / Genangan</option>
-                      <option>Fasilitas</option>
-                      <option>Pengalihan</option>
-                    </select>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={reportText}
-                      onChange={(e) => setReportText(e.target.value)}
-                      placeholder="Tulis info kondisi halte/stasiun saat ini..."
-                      className="flex-1 text-xs bg-[#F6F5F1] border border-zinc-200 rounded-lg px-2.5 py-2 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-zinc-900"
-                    />
-                    <button
-                      type="submit"
-                      className="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white shrink-0"
-                      aria-label="Kirim laporan"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </form>
-
-                <div className="space-y-1.5">
-                  {reports.map((rep) => (
-                    <div
-                      key={rep.id}
-                      className="rounded-xl bg-white border border-zinc-200 p-2.5 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-zinc-900">
-                          {rep.area}
-                        </span>
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F6F5F1] text-zinc-600 border border-zinc-200">
-                          {rep.category}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-zinc-600 mt-1">
-                        {rep.message}
-                      </p>
-                      <div className="text-[10px] text-zinc-400 mt-1">
-                        {rep.timeLabel}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              {/* Real-Time Cross-User Community Field Reports (Supabase Realtime + Local Fallback) */}
+              <LiveReportsBoard />
             </div>
           )}
 
