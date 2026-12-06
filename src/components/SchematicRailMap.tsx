@@ -83,7 +83,7 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
 
   // ===== KRL TANGERANG & KA BANDARA =====
   "kab-soetta": {
-    x: 112,
+    x: 110,
     y: 122,
     label: "Bandara Soetta",
     labelDx: 14,
@@ -92,7 +92,7 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     major: true,
   },
   "krl-tangerang": {
-    x: 42,
+    x: 34,
     y: 224,
     label: "Tangerang",
     labelDx: 0,
@@ -100,17 +100,33 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     anchor: "start",
     major: true,
   },
+  "krl-tanah-tinggi": {
+    x: 72,
+    y: 224,
+    label: "Tn. Tinggi",
+    labelDx: 0,
+    labelDy: 18,
+    anchor: "middle",
+  },
   "krl-batu-ceper": {
-    x: 112,
+    x: 110,
     y: 224,
     label: "Batu Ceper",
-    labelDx: 0,
-    labelDy: 20,
-    anchor: "middle",
+    labelDx: 8,
+    labelDy: -13,
+    anchor: "start",
     major: true,
   },
+  "krl-poris": {
+    x: 140,
+    y: 224,
+    label: "Poris",
+    labelDx: 0,
+    labelDy: 18,
+    anchor: "middle",
+  },
   "krl-kalideres": {
-    x: 162,
+    x: 168,
     y: 224,
     label: "Kalideres",
     labelDx: 0,
@@ -118,15 +134,31 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     anchor: "middle",
   },
   "krl-rawa-buaya": {
-    x: 208,
+    x: 196,
     y: 224,
     label: "Rawa Buaya",
     labelDx: 0,
-    labelDy: 20,
+    labelDy: 18,
+    anchor: "middle",
+  },
+  "krl-bojong-indah": {
+    x: 224,
+    y: 224,
+    label: "Bj. Indah",
+    labelDx: 0,
+    labelDy: -12,
+    anchor: "middle",
+  },
+  "krl-taman-kota": {
+    x: 250,
+    y: 224,
+    label: "Tmn. Kota",
+    labelDx: 0,
+    labelDy: 18,
     anchor: "middle",
   },
   "krl-pesing": {
-    x: 248,
+    x: 274,
     y: 224,
     label: "Pesing",
     labelDx: 0,
@@ -134,11 +166,11 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     anchor: "middle",
   },
   "krl-grogol": {
-    x: 282,
+    x: 298,
     y: 224,
     label: "Grogol",
     labelDx: 0,
-    labelDy: 20,
+    labelDy: 18,
     anchor: "middle",
   },
   "krl-duri": {
@@ -149,6 +181,14 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     labelDy: -10,
     anchor: "end",
     major: true,
+  },
+  "krl-angke": {
+    x: 390,
+    y: 158,
+    label: "Angke",
+    labelDx: -10,
+    labelDy: -4,
+    anchor: "end",
   },
 
   // ===== CENTRAL SPINE (TANAH ABANG — DUKUH ATAS — MANGGARAI — CIKARANG) =====
@@ -220,38 +260,94 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     x: 816,
     y: 320,
     label: "Jatinegara",
-    labelDx: 10,
+    labelDx: 0,
     labelDy: 20,
     anchor: "middle",
     major: true,
+  },
+  "krl-pondok-jati": {
+    x: 800,
+    y: 274,
+    label: "Pd. Jati",
+    labelDx: 10,
+    labelDy: 4,
+    anchor: "start",
+  },
+  "krl-kramat": {
+    x: 772,
+    y: 242,
+    label: "Kramat",
+    labelDx: 10,
+    labelDy: 4,
+    anchor: "start",
+  },
+  "krl-gang-sentiong": {
+    x: 742,
+    y: 210,
+    label: "Gg. Sentiong",
+    labelDx: 10,
+    labelDy: 4,
+    anchor: "start",
   },
   "krl-pasar-senen": {
     x: 706,
     y: 178,
     label: "Pasar Senen",
-    labelDx: -12,
+    labelDx: 12,
     labelDy: 4,
-    anchor: "end",
+    anchor: "start",
     major: true,
   },
+  "krl-kemayoran": {
+    x: 676,
+    y: 148,
+    label: "Kemayoran",
+    labelDx: 10,
+    labelDy: 4,
+    anchor: "start",
+  },
+  "krl-rajawali": {
+    x: 646,
+    y: 118,
+    label: "Rajawali",
+    labelDx: 10,
+    labelDy: 4,
+    anchor: "start",
+  },
   "krl-klender": {
-    x: 882,
+    x: 858,
     y: 320,
     label: "Klender",
     labelDx: 0,
     labelDy: -12,
     anchor: "middle",
   },
+  "krl-buaran": {
+    x: 894,
+    y: 320,
+    label: "Buaran",
+    labelDx: 0,
+    labelDy: 19,
+    anchor: "middle",
+  },
+  "krl-klender-baru": {
+    x: 930,
+    y: 320,
+    label: "Klender Baru",
+    labelDx: 0,
+    labelDy: -12,
+    anchor: "middle",
+  },
   "krl-cakung": {
-    x: 942,
+    x: 966,
     y: 320,
     label: "Cakung",
     labelDx: 0,
-    labelDy: 20,
+    labelDy: 19,
     anchor: "middle",
   },
   "krl-kranji": {
-    x: 998,
+    x: 1000,
     y: 320,
     label: "Kranji",
     labelDx: 0,
@@ -259,28 +355,52 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     anchor: "middle",
   },
   "krl-bekasi": {
-    x: 1054,
+    x: 1034,
     y: 320,
     label: "Bekasi",
     labelDx: 0,
-    labelDy: 21,
+    labelDy: 20,
     anchor: "middle",
     major: true,
   },
-  "krl-tambun": {
-    x: 1114,
+  "krl-bekasi-timur": {
+    x: 1068,
     y: 320,
-    label: "Tambun",
+    label: "Bks. Timur",
     labelDx: 0,
     labelDy: -12,
     anchor: "middle",
   },
+  "krl-tambun": {
+    x: 1102,
+    y: 320,
+    label: "Tambun",
+    labelDx: 0,
+    labelDy: 19,
+    anchor: "middle",
+  },
+  "krl-cibitung": {
+    x: 1136,
+    y: 320,
+    label: "Cibitung",
+    labelDx: 0,
+    labelDy: -12,
+    anchor: "middle",
+  },
+  "krl-metland-telagamurni": {
+    x: 1170,
+    y: 320,
+    label: "Metland",
+    labelDx: 0,
+    labelDy: 19,
+    anchor: "middle",
+  },
   "krl-cikarang": {
-    x: 1178,
+    x: 1204,
     y: 320,
     label: "Cikarang",
     labelDx: 0,
-    labelDy: 21,
+    labelDy: -13,
     anchor: "middle",
     major: true,
   },
@@ -337,8 +457,8 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     anchor: "end",
   },
   "krl-serpong": {
-    x: 112,
-    y: 604,
+    x: 158,
+    y: 544,
     label: "Serpong",
     labelDx: -12,
     labelDy: 4,
@@ -346,17 +466,83 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     major: true,
   },
   "krl-cisauk": {
-    x: 82,
-    y: 644,
+    x: 138,
+    y: 572,
     label: "Cisauk",
     labelDx: -12,
     labelDy: 4,
     anchor: "end",
   },
+  "krl-cicayur": {
+    x: 118,
+    y: 600,
+    label: "Cicayur",
+    labelDx: -12,
+    labelDy: 4,
+    anchor: "end",
+  },
   "krl-jatake": {
-    x: 52,
-    y: 684,
+    x: 98,
+    y: 628,
     label: "Jatake (BSD)",
+    labelDx: 12,
+    labelDy: 4,
+    anchor: "start",
+    major: true,
+  },
+  "krl-parung-panjang": {
+    x: 78,
+    y: 656,
+    label: "Parung Panjang",
+    labelDx: 12,
+    labelDy: 4,
+    anchor: "start",
+    major: true,
+  },
+  "krl-cilejit": {
+    x: 58,
+    y: 684,
+    label: "Cilejit",
+    labelDx: 12,
+    labelDy: 4,
+    anchor: "start",
+  },
+  "krl-daru": {
+    x: 42,
+    y: 706,
+  },
+  "krl-tenjo": {
+    x: 34,
+    y: 720,
+  },
+  "krl-tigaraksa": {
+    x: 68,
+    y: 734,
+    label: "Tigaraksa",
+    labelDx: 0,
+    labelDy: 18,
+    anchor: "middle",
+  },
+  "krl-cikoya": {
+    x: 114,
+    y: 734,
+  },
+  "krl-maja": {
+    x: 158,
+    y: 734,
+    label: "Maja",
+    labelDx: 0,
+    labelDy: 18,
+    anchor: "middle",
+  },
+  "krl-citeras": {
+    x: 200,
+    y: 734,
+  },
+  "krl-rangkasbitung": {
+    x: 248,
+    y: 734,
+    label: "Rangkasbitung",
     labelDx: 12,
     labelDy: 4,
     anchor: "start",
@@ -468,9 +654,17 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
   },
 
   // ===== KRL BOGOR & CABANG NAMBO =====
+  "krl-jayakarta": {
+    x: 546,
+    y: 160,
+    label: "Jayakarta",
+    labelDx: 10,
+    labelDy: 4,
+    anchor: "start",
+  },
   "krl-mangga-besar": {
-    x: 564,
-    y: 174,
+    x: 568,
+    y: 180,
     label: "Mangga Besar",
     labelDx: 10,
     labelDy: 4,
@@ -527,15 +721,23 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
   },
   "krl-kalibata": {
     x: 668,
-    y: 486,
-    label: "Kalibata",
+    y: 478,
+    label: "Duren Kalibata",
+    labelDx: -12,
+    labelDy: 4,
+    anchor: "end",
+  },
+  "krl-pasar-minggu-baru": {
+    x: 668,
+    y: 504,
+    label: "Ps. Minggu Baru",
     labelDx: -12,
     labelDy: 4,
     anchor: "end",
   },
   "krl-pasar-minggu": {
     x: 668,
-    y: 520,
+    y: 530,
     label: "Pasar Minggu",
     labelDx: -12,
     labelDy: 4,
@@ -543,7 +745,7 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
   },
   "krl-tanjung-barat": {
     x: 668,
-    y: 554,
+    y: 556,
     label: "Tanjung Barat",
     labelDx: -12,
     labelDy: 4,
@@ -551,15 +753,23 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
   },
   "krl-lenteng-agung": {
     x: 668,
-    y: 588,
+    y: 582,
     label: "Lenteng Agung",
+    labelDx: -12,
+    labelDy: 4,
+    anchor: "end",
+  },
+  "krl-universitas-pancasila": {
+    x: 668,
+    y: 604,
+    label: "Univ. Pancasila",
     labelDx: -12,
     labelDy: 4,
     anchor: "end",
   },
   "krl-ui": {
     x: 668,
-    y: 620,
+    y: 626,
     label: "Univ. Indonesia",
     labelDx: -12,
     labelDy: 4,
@@ -691,8 +901,16 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     anchor: "middle",
     major: true,
   },
+  "lrtjbd-ciliwung": {
+    x: 738,
+    y: 446,
+    label: "Ciliwung",
+    labelDx: 0,
+    labelDy: 19,
+    anchor: "middle",
+  },
   "lrtjbd-cawang": {
-    x: 774,
+    x: 778,
     y: 446,
     label: "LRT Cawang",
     labelDx: 0,
@@ -701,7 +919,7 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     major: true,
   },
   "lrtjbd-halim": {
-    x: 860,
+    x: 856,
     y: 446,
     label: "Halim (Whoosh)",
     labelDx: 0,
@@ -710,27 +928,35 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     major: true,
   },
   "lrtjbd-jatibening-baru": {
-    x: 944,
+    x: 928,
     y: 446,
     label: "Jatibening",
     labelDx: 0,
     labelDy: 20,
     anchor: "middle",
   },
-  "lrtjbd-cikunir-2": {
-    x: 1020,
+  "lrtjbd-cikunir-1": {
+    x: 984,
     y: 446,
-    label: "Cikunir 2",
+    label: "Cikunir 1",
     labelDx: 0,
     labelDy: -13,
     anchor: "middle",
   },
+  "lrtjbd-cikunir-2": {
+    x: 1038,
+    y: 446,
+    label: "Cikunir 2",
+    labelDx: 0,
+    labelDy: 20,
+    anchor: "middle",
+  },
   "lrtjbd-bekasi-barat": {
-    x: 1094,
+    x: 1102,
     y: 446,
     label: "Bekasi Barat",
     labelDx: 0,
-    labelDy: 20,
+    labelDy: -14,
     anchor: "middle",
     major: true,
   },
@@ -739,7 +965,7 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     y: 446,
     label: "Jatimulya",
     labelDx: 0,
-    labelDy: -14,
+    labelDy: 20,
     anchor: "middle",
     major: true,
   },
@@ -889,9 +1115,9 @@ function buildLinePolyline(lineId: string, stationIds: string[]): string {
     // Slight parallel offset so overlapping shared trunks remain distinct
     let dx = 0;
     let dy = 0;
-    if (lineId === "lrtjbd-bekasi" && i <= 6) {
+    if (lineId === "lrtjbd-bekasi" && i <= 7) {
       dy = 3.2;
-    } else if (lineId === "lrtjbd-cibubur" && i <= 6) {
+    } else if (lineId === "lrtjbd-cibubur" && i <= 7) {
       dy = -3.2;
     } else if (lineId === "ka-bandara-soetta") {
       dy = -6;
@@ -900,24 +1126,17 @@ function buildLinePolyline(lineId: string, stationIds: string[]): string {
     // Add clean octilinear bends on long diagonal transitions
     if (
       lineId === "krl-cikarang-manggarai" &&
-      stationIds[i - 1] === "krl-duri" &&
+      stationIds[i - 1] === "krl-angke" &&
       id === "krl-kampung-bandan"
     ) {
       pts.push([457, 92]);
     }
     if (
       lineId === "krl-cikarang-senen" &&
-      stationIds[i - 1] === "krl-pasar-senen" &&
+      stationIds[i - 1] === "krl-rajawali" &&
       id === "krl-kampung-bandan"
     ) {
       pts.push([615, 92]);
-    }
-    if (
-      lineId === "krl-cikarang-senen" &&
-      stationIds[i - 1] === "krl-jatinegara" &&
-      id === "krl-pasar-senen"
-    ) {
-      pts.push([816, 260]);
     }
     if (
       lineId === "ka-bandara-soetta" &&
@@ -1375,7 +1594,7 @@ function SchematicRailMap({
   const svgDiagram = useMemo(
     () => (
       <svg
-        viewBox="0 0 1240 785"
+        viewBox="0 0 1265 785"
         style={{ touchAction: "none" }}
         className="w-full h-full max-w-[1440px] max-h-[92vh]"
         role="img"
@@ -1396,7 +1615,7 @@ function SchematicRailMap({
             />
           </pattern>
         </defs>
-        <rect width="1240" height="785" fill="url(#schematic-grid)" />
+        <rect width="1265" height="785" fill="url(#schematic-grid)" />
 
         {/* Subtle Compass / Region Watermarks */}
         <text
@@ -1434,14 +1653,14 @@ function SchematicRailMap({
         </text>
         <text
           x="44"
-          y="735"
+          y="485"
           fontSize="11"
           fontWeight="700"
           letterSpacing="1.6"
           fill={mutedTextColor}
           opacity="0.5"
         >
-          SERPONG &amp; BSD
+          SERPONG &amp; RANGKASBITUNG
         </text>
 
         {/* Base Rail Lines */}
