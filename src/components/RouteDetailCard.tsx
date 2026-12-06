@@ -1,0 +1,573 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import {
+  ArrowRight,
+  Bike,
+  Bus,
+  Car,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  CreditCard,
+  Footprints,
+  MapPin,
+  Receipt,
+  Repeat,
+  Route as RouteIcon,
+  ShieldCheck,
+  TrainFront,
+  Umbrella,
+} from "lucide-react";
+import { MODE_META, STATION_MAP } from "@/lib/transitData";
+import { formatClockAdd, formatDuration, formatRupiah } from "@/lib/routing";
+import { RouteOption } from "@/lib/types";
+
+interface RouteDetailCardProps {
+  route: RouteOption;
+  isSelected: boolean;
+  departureTime: Date | null;
+  onSelect: () => void;
+  onFocusStation: (stationId: string) => void;
+}
+
+export default function RouteDetailCard({
+  route,
+  isSelected,
+  departureTime,
+  onSelect,
+  onFocusStation,
+}: RouteDetailCardProps) {
+  const [expandedStops, setExpandedStops] = useState<Record<number, boolean>>(
+    {}
+  );
+
+  const legSchedule = useMemo(() => {
+    let cursorMin = 0;
+    return route.legs.map((leg) => {
+      if (leg.type === "ride") {
+        const boardMin = cursorMin + leg.waitMinutes;
+        const alightMin = boardMin + leg.rideMinutes;
+        cursorMin = alightMin;
+        return {
+          startClock: departureTime
+            ? formatClockAdd(departureTime, boardMin)
+            : "--:--",
+          endClock: departureTime
+            ? formatClockAdd(departureTime, alightMin)
+            : "--:--",
+        };
+      } else if (leg.type === "transfer") {
+        const startMin = cursorMin;
+        const endMin = cursorMin + leg.walkMinutes;
+        cursorMin = endMin;
+        return {
+          startClock: departureTime
+            ? formatClockAdd(departureTime, startMin)
+            : "--:--",
+          endClock: departureTime
+            ? formatClockAdd(departureTime, endMin)
+            : "--:--",
+        };
+      } else {
+        const startMin = cursorMin;
+        const endMin = cursorMin + leg.minutes;
+        cursorMin = endMin;
+        return {
+          startClock: departureTime
+            ? formatClockAdd(departureTime, startMin)
+            : "--:--",
+          endClock: departureTime
+            ? formatClockAdd(departureTime, endMin)
+            : "--:--",
+        };
+      }
+    });
+  }, [route.legs, departureTime]);
+
+  const startClock = departureTime ? formatClockAdd(departureTime, 0) : "--:--";
+  const arrivalClock = departureTime
+    ? formatClockAdd(departureTime, route.totalMinutes)
+    : "--:--";
+  const taxiSavings = Math.max(
+    0,
+    route.fare.estimatedTaxiComparison - route.fare.finalTotal
+  );
+
+  return (
+    <div
+      onClick={onSelect}
+      className={`rounded-xl border transition cursor-pointer overflow-hidden ${
+        isSelected
+          ? "border-zinc-900 bg-white shadow-sm ring-1 ring-zinc-900"
+          : "border-zinc-200 bg-white hover:border-zinc-300"
+      }`}
+    >
+      {/* Compact Header Summary */}
+      <div className="p-3.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span
+                className={`text-[10.5px] font-bold uppercase tracking-wide px-2 py-0.5 rounded ${
+                  isSelected
+                    ? "bg-zinc-900 text-white"
+                    : "bg-zinc-100 text-zinc-700"
+                }`}
+              >
+                {route.tag}
+              </span>
+              {route.fare.isJaklingkoIntegrated && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                  <ShieldCheck className="w-3 h-3" />
+                  Tarif Integrasi
+                </span>
+              )}
+            </div>
+            <div className="mt-1.5 text-xs font-medium text-zinc-500 tabular-nums">
+              {startClock} – {arrivalClock} WIB
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <div className="text-base font-extrabold text-zinc-900 tabular-nums leading-tight">
+              {formatDuration(route.totalMinutes)}
+            </div>
+            <div className="text-xs font-bold text-emerald-700 tabular-nums mt-0.5 flex items-center justify-end gap-1.5">
+              {route.fare.integrationSavings > 0 && (
+                <span className="text-[11px] font-normal line-through text-zinc-400">
+                  {formatRupiah(route.fare.normalTotal)}
+                </span>
+              )}
+              <span>{formatRupiah(route.fare.finalTotal)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Full chain including access legs & transit legs */}
+        <div className="flex items-center flex-wrap gap-1.5 mt-2.5">
+          {route.legs
+            .filter((l) => l.type !== "transfer")
+            .map((leg, idx, arr) => {
+              if (leg.type === "access") {
+                const AccessIcon =
+                  leg.transportType === "walk"
+                    ? Footprints
+                    : leg.transportType === "ojol_or_angkot"
+                    ? Bike
+                    : Car;
+                return (
+                  <React.Fragment key={`acc-pill-${idx}`}>
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-zinc-100 text-zinc-800 border border-zinc-300">
+                      <AccessIcon className="w-3 h-3" />
+                      {leg.transportType === "walk" ? "Jalan" : "Akses"}
+                    </span>
+                    {idx < arr.length - 1 && (
+                      <ArrowRight className="w-3 h-3 text-zinc-400" />
+                    )}
+                  </React.Fragment>
+                );
+              }
+              return (
+                <React.Fragment key={`${leg.lineId}-${idx}`}>
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded text-white"
+                    style={{ backgroundColor: leg.color }}
+                  >
+                    {leg.mode === "transjakarta" ||
+                    leg.mode === "transjabodetabek" ||
+                    leg.mode === "jaklingko" ? (
+                      <Bus className="w-3 h-3" />
+                    ) : (
+                      <TrainFront className="w-3 h-3" />
+                    )}
+                    {leg.lineCode}
+                  </span>
+                  {idx < arr.length - 1 && (
+                    <ArrowRight className="w-3 h-3 text-zinc-400" />
+                  )}
+                </React.Fragment>
+              );
+            })}
+        </div>
+
+        {/* Key metrics strip */}
+        <div className="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t border-zinc-100 text-[11px] text-zinc-600 tabular-nums">
+          <div className="flex items-center gap-1">
+            <RouteIcon className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <span className="font-semibold text-zinc-800">
+              {route.totalDistanceKm.toFixed(1)} km
+            </span>
+          </div>
+          <div className="flex items-center gap-1 justify-center">
+            <Repeat className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <span>
+              {route.transferCount === 0
+                ? "Langsung"
+                : `${route.transferCount}x transit`}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 justify-end">
+            <Footprints className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+            <span>
+              {route.totalWalkMeters > 0 ? `${route.totalWalkMeters} m` : "0 m"}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Expanded Details */}
+      {isSelected && (
+        <div className="px-3.5 pb-4 pt-3 bg-[#F6F5F1] border-t border-zinc-200 space-y-3.5">
+          {/* Time breakdown bar */}
+          <div className="grid grid-cols-3 gap-1.5 bg-white border border-zinc-200 rounded-lg p-2 text-center tabular-nums">
+            <div>
+              <div className="text-[10px] text-zinc-500">Naik Transum</div>
+              <div className="text-xs font-bold text-zinc-900">
+                {route.totalRideMinutes} mnt
+              </div>
+            </div>
+            <div className="border-x border-zinc-100">
+              <div className="text-[10px] text-zinc-500">Est. Tunggu</div>
+              <div className="text-xs font-bold text-zinc-900">
+                {route.totalWaitMinutes} mnt
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] text-zinc-500">Akses & Transit</div>
+              <div className="text-xs font-bold text-zinc-900">
+                {route.totalAccessMinutes +
+                  (route.legs
+                    .filter((l) => l.type === "transfer")
+                    .reduce((s, l) => s + l.walkMinutes, 0))} mnt
+              </div>
+            </div>
+          </div>
+
+          {/* Step-by-step Timetable */}
+          <div className="space-y-2.5">
+            {route.legs.map((leg, idx) => {
+              const sched = legSchedule[idx];
+
+              if (leg.type === "access") {
+                const AccessIcon =
+                  leg.transportType === "walk"
+                    ? Footprints
+                    : leg.transportType === "ojol_or_angkot"
+                    ? Bike
+                    : Car;
+                return (
+                  <div
+                    key={`access-${idx}`}
+                    className="rounded-lg bg-zinc-900 text-white p-3 text-xs space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-bold">
+                        <AccessIcon className="w-3.5 h-3.5 text-zinc-300 shrink-0" />
+                        <span>
+                          {leg.stage === "first_mile"
+                            ? `Akses Awal: ${leg.transportLabel}`
+                            : `Akses Akhir: ${leg.transportLabel}`}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-bold text-emerald-300 tabular-nums shrink-0">
+                        {leg.estimatedFare === 0
+                          ? "Rp 0"
+                          : `Est. ${formatRupiah(leg.estimatedFare)}`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px] text-zinc-300 tabular-nums">
+                      <span>
+                        {sched.startClock} – {sched.endClock}
+                      </span>
+                      <span>|</span>
+                      <span>±{leg.minutes} mnt</span>
+                      <span>|</span>
+                      <span>
+                        {leg.distanceKm < 1
+                          ? `${leg.distanceMeters} m`
+                          : `${leg.distanceKm.toFixed(1)} km`}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-200 leading-relaxed">
+                      {leg.guidance}
+                    </p>
+                  </div>
+                );
+              }
+
+              if (leg.type === "transfer") {
+                return (
+                  <div
+                    key={`transfer-${idx}`}
+                    className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-bold text-amber-950 flex items-center gap-1.5">
+                        <Footprints className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                        <span>{leg.facility}</span>
+                      </div>
+                      <span className="text-[11px] font-semibold text-amber-900 tabular-nums shrink-0">
+                        ±{leg.walkMinutes} mnt ({leg.distanceMeters} m)
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center gap-2 text-[10.5px] text-amber-800">
+                      <span className="inline-flex items-center gap-1 font-medium">
+                        <Umbrella className="w-3 h-3" />
+                        {leg.covered
+                          ? "Jalur beratap / teduh"
+                          : "Sebagian area terbuka"}
+                      </span>
+                      <span>|</span>
+                      <span className="tabular-nums">
+                        {sched.startClock}–{sched.endClock}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-950/85 mt-1.5 leading-relaxed">
+                      {leg.instructions}
+                    </p>
+                  </div>
+                );
+              }
+
+              const meta = MODE_META[leg.mode];
+              const intermediateStops = leg.stationIds.slice(1, -1);
+              const stopsOpen = Boolean(expandedStops[idx]);
+
+              return (
+                <div
+                  key={`ride-${idx}`}
+                  className="bg-white rounded-lg border border-zinc-200 p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="text-[10.5px] font-bold px-2 py-0.5 rounded text-white shrink-0"
+                        style={{ backgroundColor: leg.color }}
+                      >
+                        {leg.lineCode}
+                      </span>
+                      <span className="text-xs font-bold text-zinc-900 truncate">
+                        {leg.lineName}
+                      </span>
+                    </div>
+                    <span className="text-xs font-bold text-zinc-900 tabular-nums shrink-0">
+                      {leg.fare === 0 &&
+                      (leg.mode === "transjakarta" ||
+                        leg.mode === "transjabodetabek")
+                        ? "Rp 0 (Lanjut)"
+                        : formatRupiah(leg.fare)}
+                    </span>
+                  </div>
+
+                  <div
+                    className="pl-3 border-l-2 space-y-2 ml-1"
+                    style={{ borderColor: leg.color }}
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onFocusStation(leg.fromStationId);
+                        }}
+                        className="text-xs font-bold text-zinc-900 hover:underline text-left"
+                      >
+                        {leg.fromStationName}
+                      </button>
+                      <span className="text-[11px] font-semibold text-zinc-500 tabular-nums shrink-0">
+                        {sched.startClock}
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-zinc-500 space-y-1">
+                      <div>
+                        {leg.directionLabel} | Interval ±{leg.headwayMinutes} mnt
+                      </div>
+                      <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-zinc-600 tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-zinc-400" />
+                          {leg.rideMinutes} mnt (+{leg.waitMinutes} mnt tunggu)
+                        </span>
+                        <span>|</span>
+                        <span>{leg.distanceKm.toFixed(1)} km</span>
+                        <span>|</span>
+                        <span>{leg.stopCount} perhentian</span>
+                      </div>
+
+                      {intermediateStops.length > 0 && (
+                        <div className="pt-0.5">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedStops((prev) => ({
+                                ...prev,
+                                [idx]: !prev[idx],
+                              }));
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-700 hover:text-zinc-950"
+                          >
+                            {stopsOpen ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                            {stopsOpen
+                              ? "Sembunyikan stasiun dilewati"
+                              : `Lihat ${intermediateStops.length} stasiun/halte dilewati`}
+                          </button>
+
+                          {stopsOpen && (
+                            <ul className="mt-1.5 pl-2 space-y-1 border-l border-zinc-200">
+                              {intermediateStops.map((stId) => {
+                                const st = STATION_MAP[stId];
+                                if (!st) return null;
+                                return (
+                                  <li key={stId}>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onFocusStation(stId);
+                                      }}
+                                      className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600 hover:text-zinc-950"
+                                    >
+                                      <MapPin className="w-2.5 h-2.5 text-zinc-400" />
+                                      {st.name}
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-baseline justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onFocusStation(leg.toStationId);
+                        }}
+                        className="text-xs font-bold text-zinc-900 hover:underline text-left"
+                      >
+                        {leg.toStationName}
+                      </button>
+                      <span className="text-[11px] font-semibold text-zinc-500 tabular-nums shrink-0">
+                        {sched.endClock}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-1.5 border-t border-zinc-100 flex items-center justify-between text-[10.5px] text-zinc-500">
+                    <span>{meta.operator}</span>
+                    <span
+                      className="font-bold px-1.5 py-0.5 rounded"
+                      style={{
+                        backgroundColor: meta.tintBg,
+                        color: meta.tintText,
+                      }}
+                    >
+                      {meta.shortLabel}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Complete Fare & Commuter Budget Breakdown */}
+          <div className="rounded-lg bg-white border border-zinc-200 p-3 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-bold text-zinc-900">
+                <Receipt className="w-3.5 h-3.5 text-zinc-600" />
+                Rincian Tarif & Estimasi Biaya
+              </div>
+              <span className="font-extrabold text-emerald-700 tabular-nums">
+                {formatRupiah(route.fare.finalTotal)}
+              </span>
+            </div>
+
+            <div className="space-y-1.5 text-[11px]">
+              {route.fare.items.map((item, i) => (
+                <div
+                  key={`${item.mode}-${i}`}
+                  className="flex items-start justify-between gap-2 text-zinc-600"
+                >
+                  <div>
+                    <div className="font-medium text-zinc-800">{item.label}</div>
+                    {item.note && (
+                      <div className="text-[10px] text-zinc-500">
+                        {item.note}
+                      </div>
+                    )}
+                  </div>
+                  <span className="font-semibold text-zinc-800 tabular-nums shrink-0">
+                    {formatRupiah(item.amount)}
+                  </span>
+                </div>
+              ))}
+
+              {route.fare.integrationSavings > 0 && (
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-dashed border-zinc-200 text-emerald-800 font-semibold">
+                  <span>Potongan Tarif Integrasi JakLingko</span>
+                  <span className="tabular-nums">
+                    -{formatRupiah(route.fare.integrationSavings)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-100 text-[11px] tabular-nums">
+              <div className="bg-[#F6F5F1] rounded-md px-2.5 py-1.5">
+                <div className="text-[10px] text-zinc-500">Pulang-Pergi (PP)</div>
+                <div className="font-bold text-zinc-900">
+                  {formatRupiah(route.fare.roundTripTotal)}
+                </div>
+              </div>
+              <div className="bg-[#F6F5F1] rounded-md px-2.5 py-1.5">
+                <div className="text-[10px] text-zinc-500">
+                  Komuter 22 Hari Kerja
+                </div>
+                <div className="font-bold text-zinc-900">
+                  {formatRupiah(route.fare.monthlyWorkdaysTotal)}
+                </div>
+              </div>
+            </div>
+
+            {taxiSavings > 5000 && (
+              <div className="text-[11px] text-zinc-600 bg-emerald-50/70 border border-emerald-200/80 rounded-md px-2.5 py-1.5 tabular-nums">
+                Estimasi hemat sekitar{" "}
+                <strong className="text-emerald-800">
+                  {formatRupiah(taxiSavings)}
+                </strong>{" "}
+                per jalan dibanding taksi online (est.{" "}
+                {formatRupiah(route.fare.estimatedTaxiComparison)}).
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-zinc-100">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-700 mb-1.5">
+                <CreditCard className="w-3.5 h-3.5 text-zinc-500" />
+                Kartu / Pembayaran yang Disiapkan:
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {route.fare.cardsRecommended.map((card) => (
+                  <span
+                    key={card}
+                    className="text-[10.5px] bg-[#F6F5F1] border border-zinc-200 text-zinc-800 px-2 py-0.5 rounded"
+                  >
+                    {card}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
