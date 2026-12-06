@@ -85,6 +85,12 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+// Precompute static line coordinates once at module load instead of rebuilding on every selection change
+const PRECOMPUTED_LINE_COORDS: Record<string, [number, number][]> = {};
+for (const line of TRANSIT_LINES) {
+  PRECOMPUTED_LINE_COORDS[line.id] = buildLineCoordinates(line);
+}
+
 function TransitMap({
   visibleModes,
   selectedLineId,
@@ -134,7 +140,7 @@ function TransitMap({
 
     for (const line of TRANSIT_LINES) {
       if (!modeSet.has(line.mode)) continue;
-      const coords = buildLineCoordinates(line);
+      const coords = PRECOMPUTED_LINE_COORDS[line.id] ?? [];
       if (coords.length < 2) continue;
 
       const isFocused = selectedLineId === line.id;
@@ -1217,7 +1223,9 @@ function TransitMap({
     if (!line) return;
 
     const bounds = new maplibregl.LngLatBounds();
-    buildLineCoordinates(line).forEach(([lng, lat]) => bounds.extend([lng, lat]));
+    (PRECOMPUTED_LINE_COORDS[line.id] ?? []).forEach(([lng, lat]) =>
+      bounds.extend([lng, lat])
+    );
     map.fitBounds(bounds, {
       padding: { top: 105, bottom: 105, left: 60, right: 60 },
       maxZoom: 13.2,
@@ -1263,7 +1271,7 @@ function TransitMap({
 
       {/* Pick-on-Map Instruction Banner */}
       {mapPickLabel && (
-        <div className="absolute top-[104px] md:top-16 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 bg-zinc-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-zinc-700 text-xs font-semibold max-w-[92vw]">
+        <div className="absolute top-[104px] md:top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 bg-zinc-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-zinc-700 text-xs font-semibold max-w-[92vw]">
           <Crosshair className="w-4 h-4 text-amber-400 shrink-0" />
           <span>Klik titik mana saja di peta untuk {mapPickLabel}</span>
           <button
@@ -1317,9 +1325,9 @@ function TransitMap({
         </button>
       </div>
 
-      {/* Bottom-left Quick Area Focus & Compact Legend (desktop) */}
-      <div className="hidden md:flex flex-col items-start gap-2 absolute bottom-8 left-3 z-10">
-        <div className="flex items-center gap-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm">
+      {/* Bottom-left Quick Area Focus & Compact Legend (desktop/tablet, leaves room for right zoom controls) */}
+      <div className="hidden md:flex flex-col items-start gap-2 absolute bottom-8 left-3 right-14 z-10 pointer-events-none">
+        <div className="flex flex-wrap items-center gap-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm pointer-events-auto max-w-full">
           {QUICK_AREAS.map((area) => (
             <button
               key={area.label}
@@ -1332,7 +1340,7 @@ function TransitMap({
           ))}
         </div>
 
-        <div className="flex items-center gap-3 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-3 py-1.5 shadow-sm text-[11px] text-zinc-600">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-3 py-1.5 shadow-sm text-[11px] text-zinc-600 pointer-events-auto max-w-full">
           <button
             type="button"
             onClick={() => setShowLegend((v) => !v)}
