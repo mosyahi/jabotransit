@@ -1,0 +1,1718 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import {
+  AlertCircle,
+  ArrowRight,
+  ArrowUpDown,
+  Banknote,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Cloud,
+  CloudLightning,
+  CloudRain,
+  CreditCard,
+  Footprints,
+  Info,
+  LocateFixed,
+  Map as MapIcon,
+  MapPin,
+  MessageSquarePlus,
+  Navigation,
+  Radio,
+  RefreshCw,
+  Repeat,
+  Route as RouteIcon,
+  Send,
+  ShieldCheck,
+  Sun,
+  TrainFront,
+  Umbrella,
+  Wind,
+  X,
+} from "lucide-react";
+import {
+  getLinesForStation,
+  getTransfersForStation,
+  MODE_META,
+  MODE_ORDER,
+  STATION_MAP,
+  STATIONS,
+  TRANSIT_LINES,
+} from "@/lib/transitData";
+import {
+  findFlexibleTransitRoutes,
+  findNearestStations,
+  stationToLocationPoint,
+} from "@/lib/routing";
+import {
+  LiveStatusPayload,
+  LocationPoint,
+  RoutePriority,
+  TransitMode,
+} from "@/lib/types";
+import StationSearchInput from "./StationSearchInput";
+import RouteDetailCard from "./RouteDetailCard";
+
+const TransitMap = dynamic(() => import("./TransitMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-full flex items-center justify-center bg-[#F6F5F1] text-zinc-500 text-sm">
+      Memuat peta jaringan Jabodetabek...
+    </div>
+  ),
+});
+
+type SidebarTab = "route" | "lines" | "live" | "info";
+type MobileSheetState = "peek" | "half" | "full";
+
+interface CommunityReport {
+  id: string;
+  area: string;
+  category: "Kepadatan" | "Hujan / Genangan" | "Fasilitas" | "Pengalihan";
+  message: string;
+  timeLabel: string;
+}
+
+const POPULAR_TRIPS: Array<{
+  fromName: string;
+  toName: string;
+  from: string;
+  to: string;
+  hint: string;
+  isNew?: boolean;
+}> = [
+  {
+    fromName: "Kelapa Gading",
+    toName: "Manggarai",
+    from: "lrtjkt-boulevard-utara",
+    to: "krl-manggarai",
+    hint: "LRT Jakarta Fase 1B (Baru)",
+    isNew: true,
+  },
+  {
+    fromName: "PIK 2",
+    toName: "Blok M",
+    from: "tjabo-pik2",
+    to: "mrt-blok-m",
+    hint: "Transjabodetabek T31",
+    isNew: true,
+  },
+  {
+    fromName: "Bogor",
+    toName: "Bandara Soetta",
+    from: "krl-bogor",
+    to: "kab-soetta",
+    hint: "KRL + KA Bandara",
+  },
+  {
+    fromName: "Jatake BSD",
+    toName: "SCBD",
+    from: "krl-jatake",
+    to: "mrt-istora",
+    hint: "Stasiun Baru + Skywalk",
+    isNew: true,
+  },
+  {
+    fromName: "Bekasi Barat",
+    toName: "Sudirman",
+    from: "lrtjbd-bekasi-barat",
+    to: "mrt-dukuh-atas",
+    hint: "LRT Jabodebek + JPM",
+  },
+  {
+    fromName: "UI Depok",
+    toName: "Whoosh Halim",
+    from: "krl-ui",
+    to: "lrtjbd-halim",
+    hint: "KRL + LRT via Cawang",
+  },
+];
+
+const INITIAL_REPORTS: CommunityReport[] = [
+  {
+    id: "rep-1",
+    area: "Stasiun Manggarai",
+    category: "Kepadatan",
+    message:
+      "Akses jembatan penghubung LRT Jakarta Fase 1B ke peron KRL Manggarai terpantau lancar.",
+    timeLabel: "Baru saja",
+  },
+  {
+    id: "rep-2",
+    area: "TOD Dukuh Atas",
+    category: "Fasilitas",
+    message:
+      "Terowongan Kendal dan eskalator JPM arah LRT Dukuh Atas beroperasi normal.",
+    timeLabel: "15 mnt lalu",
+  },
+];
+
+function WeatherIcon({
+  code,
+  className = "w-4 h-4",
+}: {
+  code: number;
+  className?: string;
+}) {
+  if (code >= 95) return <CloudLightning className={className} />;
+  if (code >= 51) return <CloudRain className={className} />;
+  if (code >= 2) return <Cloud className={className} />;
+  return <Sun className={className} />;
+}
+
+export default function JaboTransitApp() {
+  const [activeTab, setActiveTab] = useState<SidebarTab>("route");
+  const [mobileSheet, setMobileSheet] = useState<MobileSheetState>("half");
+  const [dragHeightPx, setDragHeightPx] = useState<number | null>(null);
+  const dragStartRef = useRef<{
+    startY: number;
+    startHeight: number;
+    startTime: number;
+  } | null>(null);
+  const sheetRef = useRef<HTMLElement | null>(null);
+
+  const [visibleModes, setVisibleModes] = useState<TransitMode[]>([
+    ...MODE_ORDER,
+  ]);
+  const [originPoint, setOriginPoint] = useState<LocationPoint | null>(() =>
+    stationToLocationPoint("lrtjkt-boulevard-utara")
+  );
+  const [destPoint, setDestPoint] = useState<LocationPoint | null>(() =>
+    stationToLocationPoint("krl-manggarai")
+  );
+  const [priority, setPriority] = useState<RoutePriority>("fastest");
+  const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
+
+  const [userGps, setUserGps] = useState<{ lat: number; lng: number } | null>(
+    null
+  );
+  const [gpsLoadingTarget, setGpsLoadingTarget] = useState<
+    "origin" | "dest" | null
+  >(null);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [mapPickMode, setMapPickMode] = useState<"origin" | "dest" | null>(
+    null
+  );
+
+  // Live clock (initialized after mount to avoid SSR/client hydration mismatch)
+  const [now, setNow] = useState<Date | null>(null);
+  const [liveStatus, setLiveStatus] = useState<LiveStatusPayload | null>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+
+  // Community reports (persisted in localStorage)
+  const [reports, setReports] = useState<CommunityReport[]>(INITIAL_REPORTS);
+  const [reportArea, setReportArea] = useState("TOD Dukuh Atas");
+  const [reportCategory, setReportCategory] =
+    useState<CommunityReport["category"]>("Kepadatan");
+  const [reportText, setReportText] = useState("");
+
+  const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const [lineModeFilter, setLineModeFilter] = useState<TransitMode | "all">(
+    "all"
+  );
+  const [selectedStationId, setSelectedStationId] = useState<string | null>(
+    null
+  );
+  const [focusTarget, setFocusTarget] = useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+    ts: number;
+  } | null>(null);
+
+  const fetchLiveStatus = useCallback(async () => {
+    setLiveLoading(true);
+    try {
+      const res = await fetch("/api/live-info");
+      if (res.ok) {
+        const data: LiveStatusPayload = await res.json();
+        setLiveStatus(data);
+      }
+    } catch {
+      // keep existing state on network error
+    } finally {
+      setLiveLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    setNow(new Date());
+    fetchLiveStatus();
+    const clockTimer = setInterval(() => setNow(new Date()), 60_000);
+    const liveTimer = setInterval(fetchLiveStatus, 300_000);
+    try {
+      const saved = localStorage.getItem("jabotran_reports_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) setReports(parsed);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return () => {
+      clearInterval(clockTimer);
+      clearInterval(liveTimer);
+    };
+  }, [fetchLiveStatus]);
+
+  const routes = useMemo(() => {
+    if (!originPoint || !destPoint) return [];
+    return findFlexibleTransitRoutes(
+      originPoint,
+      destPoint,
+      visibleModes,
+      priority
+    );
+  }, [originPoint, destPoint, visibleModes, priority]);
+
+  const activeRoute =
+    activeTab === "route" && routes.length > 0
+      ? routes[Math.min(selectedRouteIndex, routes.length - 1)]
+      : null;
+
+  const nearestFromGps = useMemo(() => {
+    if (!userGps) return [];
+    return findNearestStations(userGps.lat, userGps.lng, visibleModes, 4);
+  }, [userGps, visibleModes]);
+
+  const toggleMode = (mode: TransitMode) => {
+    setVisibleModes((prev) => {
+      if (prev.includes(mode)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((m) => m !== mode);
+      }
+      return [...prev, mode];
+    });
+  };
+
+  const handleSwap = () => {
+    const tmp = originPoint;
+    setOriginPoint(destPoint);
+    setDestPoint(tmp);
+    setSelectedRouteIndex(0);
+  };
+
+  const handleRequestGps = (target: "origin" | "dest") => {
+    setGpsError(null);
+    if (!navigator.geolocation) {
+      setGpsError(
+        "Browser tidak mendukung GPS. Gunakan tombol Pilih di Peta atau ketik alamat."
+      );
+      return;
+    }
+    setGpsLoadingTarget(target);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setUserGps({ lat, lng });
+
+        let name = "Lokasi Saya (GPS)";
+        let subtitle = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+        try {
+          const res = await fetch(`/api/geocode?lat=${lat}&lng=${lng}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.name) name = `Lokasi Saya (${data.name})`;
+            if (data.subtitle) subtitle = data.subtitle;
+          }
+        } catch {
+          // fallback name
+        }
+
+        const point: LocationPoint = {
+          kind: "gps",
+          name,
+          subtitle,
+          lat,
+          lng,
+        };
+        if (target === "origin") setOriginPoint(point);
+        else setDestPoint(point);
+
+        setSelectedRouteIndex(0);
+        setFocusTarget({ lat, lng, zoom: 13.8, ts: Date.now() });
+        setGpsLoadingTarget(null);
+      },
+      () => {
+        setGpsError(
+          "Izin lokasi ditolak atau GPS tidak tersedia. Anda tetap bisa ketik alamat bebas atau klik Pilih di Peta."
+        );
+        setGpsLoadingTarget(null);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handlePickMapPoint = async (lat: number, lng: number) => {
+    const target = mapPickMode;
+    setMapPickMode(null);
+    if (!target) return;
+
+    let name = `Titik Peta (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+    let subtitle = "Jabodetabek";
+    try {
+      const res = await fetch(`/api/geocode?lat=${lat}&lng=${lng}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.name) name = data.name;
+        if (data.subtitle) subtitle = data.subtitle;
+      }
+    } catch {
+      // keep coordinate label
+    }
+
+    const point: LocationPoint = {
+      kind: "custom",
+      name,
+      subtitle,
+      lat,
+      lng,
+    };
+    if (target === "origin") setOriginPoint(point);
+    else setDestPoint(point);
+    setSelectedRouteIndex(0);
+    setActiveTab("route");
+    setMobileSheet("half");
+  };
+
+  const handleFocusStation = (stationId: string, openCard = true) => {
+    const st = STATION_MAP[stationId];
+    if (!st) return;
+    if (openCard) setSelectedStationId(stationId);
+    setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 14.2, ts: Date.now() });
+    setMobileSheet("peek");
+  };
+
+  const handleSelectLineFromMap = (lineId: string) => {
+    setSelectedLineId(lineId);
+    setActiveTab("lines");
+    setLineModeFilter("all");
+    setMobileSheet("half");
+  };
+
+  const handlePresetTrip = (from: string, to: string) => {
+    setVisibleModes([...MODE_ORDER]);
+    setOriginPoint(stationToLocationPoint(from));
+    setDestPoint(stationToLocationPoint(to));
+    setSelectedRouteIndex(0);
+    setSelectedLineId(null);
+    setActiveTab("route");
+  };
+
+  const handleAddReport = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportText.trim()) return;
+    const newItem: CommunityReport = {
+      id: `rep-${Date.now()}`,
+      area: reportArea,
+      category: reportCategory,
+      message: reportText.trim(),
+      timeLabel: "Baru saja",
+    };
+    const next = [newItem, ...reports].slice(0, 12);
+    setReports(next);
+    setReportText("");
+    try {
+      localStorage.setItem("jabotran_reports_v1", JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
+  const selectedStation = selectedStationId
+    ? STATION_MAP[selectedStationId] ?? null
+    : null;
+  const selectedStationLines = useMemo(
+    () => (selectedStationId ? getLinesForStation(selectedStationId) : []),
+    [selectedStationId]
+  );
+  const selectedStationTransfers = useMemo(
+    () => (selectedStationId ? getTransfersForStation(selectedStationId) : []),
+    [selectedStationId]
+  );
+
+  const filteredLines = useMemo(() => {
+    if (lineModeFilter === "all") return TRANSIT_LINES;
+    return TRANSIT_LINES.filter((l) => l.mode === lineModeFilter);
+  }, [lineModeFilter]);
+
+  const majorHubs = useMemo(() => {
+    const seen = new Set<string>();
+    return STATIONS.filter((s) => {
+      if (!s.isHub || !s.hubName) return false;
+      if (seen.has(s.hubName)) return false;
+      seen.add(s.hubName);
+      return true;
+    });
+  }, []);
+
+  const mobileSheetHeightClass =
+    mobileSheet === "peek"
+      ? "h-[52px]"
+      : mobileSheet === "half"
+      ? "h-[52vh]"
+      : "h-[84vh]";
+
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (typeof window === "undefined" || window.innerWidth >= 768) return;
+    // Ignore drags starting on direct action buttons
+    if ((e.target as HTMLElement).closest("button")) return;
+    const rect = sheetRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragStartRef.current = {
+      startY: e.clientY,
+      startHeight: rect.height,
+      startTime: Date.now(),
+    };
+    setDragHeightPx(rect.height);
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStartRef.current) return;
+    const deltaY = dragStartRef.current.startY - e.clientY;
+    const maxH = Math.round(window.innerHeight * 0.86);
+    const nextH = Math.max(52, Math.min(maxH, dragStartRef.current.startHeight + deltaY));
+    setDragHeightPx(nextH);
+  };
+
+  const handleSheetPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStartRef.current) return;
+    const { startY, startTime } = dragStartRef.current;
+    const deltaY = e.clientY - startY; // positive = dragged downward
+    const elapsed = Math.max(1, Date.now() - startTime);
+    const velocity = deltaY / elapsed; // px per ms
+    const finalH = dragHeightPx ?? dragStartRef.current.startHeight;
+    const vh = window.innerHeight;
+
+    dragStartRef.current = null;
+    setDragHeightPx(null);
+
+    // Quick flick down -> collapse directly
+    if (velocity > 0.45 || deltaY > 140) {
+      if (mobileSheet === "full" && deltaY < 260 && velocity < 0.85) {
+        setMobileSheet("half");
+      } else {
+        setMobileSheet("peek");
+      }
+      return;
+    }
+
+    // Quick flick up -> expand
+    if (velocity < -0.45 || deltaY < -140) {
+      if (mobileSheet === "peek" && deltaY > -260 && velocity > -0.85) {
+        setMobileSheet("half");
+      } else {
+        setMobileSheet("full");
+      }
+      return;
+    }
+
+    // Otherwise snap to nearest detent
+    if (finalH < vh * 0.24) {
+      setMobileSheet("peek");
+    } else if (finalH < vh * 0.68) {
+      setMobileSheet("half");
+    } else {
+      setMobileSheet("full");
+    }
+  };
+
+  return (
+    <div className="relative flex flex-col md:flex-row h-screen w-screen overflow-hidden bg-[#F6F5F1]">
+      {/* Desktop Left Sidebar / Mobile Swipeable Bottom Sheet (hidden on mobile while a station detail sheet is active to prevent overlap) */}
+      <aside
+        ref={sheetRef}
+        style={
+          dragHeightPx !== null ? { height: `${dragHeightPx}px` } : undefined
+        }
+        className={`${
+          selectedStation ? "hidden md:flex" : "flex"
+        } fixed md:static bottom-[56px] md:bottom-0 left-0 right-0 z-30 md:w-[430px] md:h-full ${
+          dragHeightPx === null ? mobileSheetHeightClass : ""
+        } md:max-h-none bg-white border-t md:border-t-0 md:border-r border-zinc-200 rounded-t-2xl md:rounded-none flex-col shadow-2xl md:shadow-none ${
+          dragHeightPx === null ? "transition-[height] duration-300 ease-out" : ""
+        }`}
+      >
+        {/* Mobile Swipeable Handle Bar with direct Open / Close controls */}
+        <div
+          onPointerDown={handleSheetPointerDown}
+          onPointerMove={handleSheetPointerMove}
+          onPointerUp={handleSheetPointerUp}
+          onPointerCancel={handleSheetPointerUp}
+          className="md:hidden w-full pt-2 pb-2 px-4 flex flex-col items-center justify-center shrink-0 border-b border-zinc-100 select-none touch-none cursor-grab active:cursor-grabbing"
+        >
+          <span className="w-10 h-1 rounded-full bg-zinc-300 mb-1.5" />
+          <div className="w-full flex items-center justify-between gap-2 text-[11px] font-bold text-zinc-800">
+            <button
+              type="button"
+              onClick={() =>
+                setMobileSheet((prev) => (prev === "peek" ? "half" : "peek"))
+              }
+              className="inline-flex items-center gap-1.5 min-w-0 text-left"
+            >
+              <TrainFront className="w-3.5 h-3.5 text-zinc-900 shrink-0" />
+              <span className="truncate">
+                {mobileSheet === "peek"
+                  ? "Ketuk / geser atas untuk cari rute"
+                  : "JaboTransit Jabodetabek"}
+              </span>
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {mobileSheet !== "full" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setMobileSheet(mobileSheet === "peek" ? "half" : "full")
+                  }
+                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-[#F6F5F1] border border-zinc-200 text-zinc-700 text-[10.5px] font-bold"
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  {mobileSheet === "peek" ? "Buka" : "Penuh"}
+                </button>
+              )}
+              {mobileSheet !== "peek" && (
+                <button
+                  type="button"
+                  onClick={() => setMobileSheet("peek")}
+                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-zinc-900 text-white text-[10.5px] font-bold"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  Tutup
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Desktop Brand Header */}
+        <header className="hidden md:flex px-4 py-3.5 bg-white border-b border-zinc-200 items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-zinc-900 flex items-center justify-center text-white shrink-0">
+              <TrainFront className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-[15px] font-extrabold tracking-tight text-zinc-900 leading-none">
+                  JaboTransit
+                </h1>
+                <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#F6F5F1] text-zinc-700 border border-zinc-200">
+                  Update 2026
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-500 mt-0.5">
+                8 Moda | {STATIONS.length} Stasiun & Halte |{" "}
+                {TRANSIT_LINES.length} Koridor
+              </p>
+            </div>
+          </div>
+
+          {liveStatus && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("live")}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-800 transition"
+              title="Lihat Info Live & Cuaca"
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-600" />
+              <span className="tabular-nums">{liveStatus.wibTime}</span>
+            </button>
+          )}
+        </header>
+
+        {/* Desktop 4-Tab Navigation */}
+        <nav className="hidden md:grid grid-cols-4 bg-[#F6F5F1] border-b border-zinc-200 px-2.5 pt-2 gap-1 shrink-0">
+          {(
+            [
+              { id: "route", label: "Rute", icon: RouteIcon },
+              { id: "lines", label: "Jalur", icon: MapIcon },
+              { id: "live", label: "Info Live", icon: Radio },
+              { id: "info", label: "Tarif & Hub", icon: Info },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(id);
+                  if (id !== "lines") setSelectedLineId(null);
+                }}
+                className={`flex items-center justify-center gap-1.5 py-2.5 text-xs font-bold border-b-2 transition ${
+                  active
+                    ? "border-zinc-900 text-zinc-900 bg-white rounded-t-lg"
+                    : "border-transparent text-zinc-500 hover:text-zinc-800"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Scrollable Content Area (hidden in mobile peek state so no half-cut content shows) */}
+        <div
+          className={`${
+            mobileSheet === "peek" ? "hidden md:block" : "block"
+          } flex-1 overflow-y-auto p-3.5 md:p-4 space-y-4 bg-[#FAF9F7]`}
+        >
+          {/* ==================== TAB 1: FLEXIBLE ROUTE PLANNER ==================== */}
+          {activeTab === "route" && (
+            <>
+              {/* Live Service Status Mini-Banner */}
+              {liveStatus && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("live")}
+                  className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-zinc-200 hover:border-zinc-400 transition text-[11px]"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
+                    <span className="font-bold text-zinc-900 truncate">
+                      {liveStatus.servicePeriodLabel}
+                    </span>
+                    {liveStatus.weather[0] && (
+                      <span className="hidden sm:inline-flex items-center gap-1 text-zinc-500 shrink-0">
+                        <WeatherIcon
+                          code={liveStatus.weather[0].weatherCode}
+                          className="w-3.5 h-3.5"
+                        />
+                        Jkt {liveStatus.weather[0].tempC}°C
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[10.5px] font-semibold text-zinc-500 shrink-0">
+                    Detail Live
+                  </span>
+                </button>
+              )}
+
+              {/* Flexible Origin / Destination Card */}
+              <div className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2.5">
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 space-y-2">
+                    <StationSearchInput
+                      badgeText="A"
+                      badgeColor="#15803D"
+                      placeholder="Asal: lokasi saya, alamat, atau stasiun..."
+                      value={originPoint}
+                      onChange={(pt) => {
+                        setOriginPoint(pt);
+                        setSelectedRouteIndex(0);
+                      }}
+                      onRequestGps={() => handleRequestGps("origin")}
+                      onRequestMapPick={() => {
+                        setMapPickMode("origin");
+                        setMobileSheet("peek");
+                      }}
+                      gpsLoading={gpsLoadingTarget === "origin"}
+                    />
+                    <StationSearchInput
+                      badgeText="B"
+                      badgeColor="#B91C1C"
+                      placeholder="Tujuan: alamat, mall, kantor, atau stasiun..."
+                      value={destPoint}
+                      onChange={(pt) => {
+                        setDestPoint(pt);
+                        setSelectedRouteIndex(0);
+                      }}
+                      onRequestGps={() => handleRequestGps("dest")}
+                      onRequestMapPick={() => {
+                        setMapPickMode("dest");
+                        setMobileSheet("peek");
+                      }}
+                      gpsLoading={gpsLoadingTarget === "dest"}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSwap}
+                    title="Tukar Asal & Tujuan"
+                    className="p-2 rounded-lg border border-zinc-200 bg-[#F6F5F1] hover:bg-zinc-200/70 text-zinc-700 transition shrink-0"
+                  >
+                    <ArrowUpDown className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Quick GPS button & error feedback */}
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => handleRequestGps("origin")}
+                    className="inline-flex items-center gap-1.5 font-semibold text-zinc-700 hover:text-zinc-950"
+                  >
+                    <LocateFixed className="w-3.5 h-3.5 text-sky-700" />
+                    Mulai dari Lokasi Saya (GPS)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMapPickMode("dest");
+                      setMobileSheet("peek");
+                    }}
+                    className="inline-flex items-center gap-1 font-semibold text-zinc-600 hover:text-zinc-950"
+                  >
+                    <MapPin className="w-3.5 h-3.5 text-amber-700" />
+                    Pilih Tujuan di Peta
+                  </button>
+                </div>
+
+                {gpsError && (
+                  <div className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-2 text-[11px] text-amber-900 flex items-start gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-700" />
+                    <span>{gpsError}</span>
+                  </div>
+                )}
+
+                {/* Priority Selector */}
+                <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-zinc-100">
+                  {(
+                    [
+                      { id: "fastest", label: "Tercepat", icon: Clock },
+                      { id: "cheapest", label: "Termurah", icon: Banknote },
+                      {
+                        id: "least_transfers",
+                        label: "Minim Transit",
+                        icon: Repeat,
+                      },
+                    ] as const
+                  ).map(({ id, label, icon: Icon }) => {
+                    const active = priority === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setPriority(id);
+                          setSelectedRouteIndex(0);
+                        }}
+                        className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-bold border transition ${
+                          active
+                            ? "bg-zinc-900 text-white border-zinc-900"
+                            : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50 hover:text-zinc-900"
+                        }`}
+                      >
+                        <Icon className="w-3 h-3" />
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Nearest Stations from GPS (when GPS detected) */}
+              {nearestFromGps.length > 0 && (
+                <div className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                    <LocateFixed className="w-3.5 h-3.5 text-sky-700" />
+                    Stasiun & Halte Terdekat dari Anda
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {nearestFromGps.map(({ station, distanceKm }) => (
+                      <button
+                        key={station.id}
+                        type="button"
+                        onClick={() => handleFocusStation(station.id)}
+                        className="text-left p-2 rounded-lg bg-[#F6F5F1] hover:bg-zinc-200/70 transition text-[11px]"
+                      >
+                        <div className="font-bold text-zinc-900 truncate">
+                          {station.name}
+                        </div>
+                        <div className="text-[10px] text-zinc-500 tabular-nums">
+                          ±{distanceKm.toFixed(1)} km | {station.area}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Popular 2026 Routes */}
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                  Rute Populer & Terbaru 2026
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {POPULAR_TRIPS.map((trip) => {
+                    const isActive =
+                      originPoint?.stationId === trip.from &&
+                      destPoint?.stationId === trip.to;
+                    return (
+                      <button
+                        key={`${trip.from}-${trip.to}`}
+                        type="button"
+                        onClick={() => handlePresetTrip(trip.from, trip.to)}
+                        className={`text-left px-2.5 py-2 rounded-lg border text-[11px] transition ${
+                          isActive
+                            ? "bg-zinc-900 border-zinc-900 text-white"
+                            : "bg-white border-zinc-200 text-zinc-800 hover:border-zinc-400"
+                        }`}
+                      >
+                        <div className="font-bold leading-snug flex items-center gap-1 truncate">
+                          <span className="truncate">{trip.fromName}</span>
+                          <ArrowRight className="w-3 h-3 shrink-0 opacity-70" />
+                          <span className="truncate">{trip.toName}</span>
+                        </div>
+                        <div
+                          className={`text-[10px] mt-0.5 truncate ${
+                            isActive ? "text-zinc-300" : "text-zinc-500"
+                          }`}
+                        >
+                          {trip.hint}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Route Results */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                    Rekomendasi Perjalanan
+                  </h2>
+                  {routes.length > 0 && (
+                    <span className="text-[11px] font-semibold text-zinc-700 bg-zinc-200/70 px-2 py-0.5 rounded">
+                      {routes.length} pilihan
+                    </span>
+                  )}
+                </div>
+
+                {!originPoint || !destPoint ? (
+                  <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-5 text-center text-xs text-zinc-500">
+                    Pilih <strong>Asal (A)</strong> dan{" "}
+                    <strong>Tujuan (B)</strong> dari stasiun, alamat bebas,
+                    lokasi GPS, atau klik langsung di peta.
+                  </div>
+                ) : routes.length === 0 ? (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900 space-y-2">
+                    <div className="font-bold">
+                      Rute tidak ditemukan dengan filter moda saat ini.
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setVisibleModes([...MODE_ORDER])}
+                      className="px-3 py-1.5 rounded-lg bg-zinc-900 text-white font-semibold hover:bg-zinc-800"
+                    >
+                      Aktifkan Semua 8 Moda
+                    </button>
+                  </div>
+                ) : (
+                  routes.map((route, idx) => (
+                    <RouteDetailCard
+                      key={route.id}
+                      route={route}
+                      departureTime={now}
+                      isSelected={
+                        idx === Math.min(selectedRouteIndex, routes.length - 1)
+                      }
+                      onSelect={() => setSelectedRouteIndex(idx)}
+                      onFocusStation={(id) => handleFocusStation(id)}
+                    />
+                  ))
+                )}
+              </div>
+            </>
+          )}
+
+          {/* ==================== TAB 2: ALL LINES EXPLORER ==================== */}
+          {activeTab === "lines" && (
+            <>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setLineModeFilter("all")}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                    lineModeFilter === "all"
+                      ? "bg-zinc-900 text-white border-zinc-900"
+                      : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50"
+                  }`}
+                >
+                  Semua ({TRANSIT_LINES.length})
+                </button>
+                {MODE_ORDER.map((m) => {
+                  const meta = MODE_META[m];
+                  const active = lineModeFilter === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setLineModeFilter(m)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        active
+                          ? "text-white border-transparent"
+                          : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50"
+                      }`}
+                      style={
+                        active ? { backgroundColor: meta.color } : undefined
+                      }
+                    >
+                      {meta.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-2">
+                {filteredLines.map((line) => {
+                  const isOpen = selectedLineId === line.id;
+                  const meta = MODE_META[line.mode];
+                  return (
+                    <div
+                      key={line.id}
+                      className={`rounded-xl border transition overflow-hidden ${
+                        isOpen
+                          ? "border-zinc-900 bg-white shadow-sm"
+                          : "border-zinc-200 bg-white hover:border-zinc-300"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedLineId(isOpen ? null : line.id);
+                          if (!visibleModes.includes(line.mode)) {
+                            setVisibleModes((prev) => [...prev, line.mode]);
+                          }
+                        }}
+                        className="w-full text-left p-3 flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className="text-[10.5px] font-extrabold px-2 py-0.5 rounded text-white shrink-0"
+                              style={{ backgroundColor: line.color }}
+                            >
+                              {line.code}
+                            </span>
+                            <span className="text-xs font-bold text-zinc-900 truncate">
+                              {line.name}
+                            </span>
+                            {line.isUpdated2026 && (
+                              <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                Update 2026
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-zinc-500 mt-1 line-clamp-2">
+                            {line.description}
+                          </p>
+                          <div className="flex items-center flex-wrap gap-2 mt-1.5 text-[10.5px] text-zinc-600 tabular-nums">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-zinc-400" />
+                              {line.firstDeparture}–{line.lastDeparture}
+                            </span>
+                            <span>|</span>
+                            <span>
+                              Tiap {line.peakHeadwayMinutes}–{line.headwayMinutes}{" "}
+                              mnt
+                            </span>
+                            <span>|</span>
+                            <span>{line.stops.length} titik</span>
+                          </div>
+                        </div>
+                        <div className="text-zinc-400 pt-1 shrink-0">
+                          {isOpen ? (
+                            <ChevronUp className="w-4 h-4" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
+                        </div>
+                      </button>
+
+                      {isOpen && (
+                        <div className="px-3.5 pb-3.5 pt-2.5 bg-[#F6F5F1] border-t border-zinc-200 space-y-2.5">
+                          <div className="grid grid-cols-2 gap-2 text-[11px]">
+                            <div className="bg-white rounded-lg p-2 border border-zinc-200">
+                              <div className="text-zinc-500 text-[10px]">
+                                Jam Operasional
+                              </div>
+                              <div className="font-bold text-zinc-900 tabular-nums">
+                                {line.operatingHours}
+                              </div>
+                            </div>
+                            <div className="bg-white rounded-lg p-2 border border-zinc-200">
+                              <div className="text-zinc-500 text-[10px]">
+                                Tarif Koridor
+                              </div>
+                              <div className="font-bold text-emerald-700">
+                                {line.fareNote}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-[11px] text-zinc-600">
+                            Operator:{" "}
+                            <span className="font-semibold text-zinc-900">
+                              {meta.operator}
+                            </span>
+                          </div>
+
+                          <div className="bg-white rounded-lg border border-zinc-200 p-2 space-y-1 max-h-60 overflow-y-auto">
+                            {line.stops.map((stop, idx) => {
+                              const st = STATION_MAP[stop.stationId];
+                              if (!st) return null;
+                              return (
+                                <button
+                                  key={`${line.id}-${stop.stationId}-${idx}`}
+                                  type="button"
+                                  onClick={() => handleFocusStation(st.id)}
+                                  className="w-full flex items-center justify-between gap-2 py-1.5 px-2 rounded-md hover:bg-[#F6F5F1] text-left group"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span
+                                      className="w-2.5 h-2.5 rounded-full shrink-0 border-2 border-white ring-1 ring-zinc-300"
+                                      style={{ backgroundColor: line.color }}
+                                    />
+                                    <span className="text-xs font-medium text-zinc-800 group-hover:text-zinc-950 truncate">
+                                      {st.name}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {st.isNew2026 && (
+                                      <span className="text-[9.5px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                        BARU
+                                      </span>
+                                    )}
+                                    {stop.minutesFromPrev > 0 && (
+                                      <span className="text-[10px] text-zinc-400 tabular-nums">
+                                        +{stop.minutesFromPrev}m
+                                      </span>
+                                    )}
+                                    {st.isHub && (
+                                      <span className="text-[9.5px] font-bold bg-zinc-900 text-white px-1.5 py-0.5 rounded">
+                                        HUB
+                                      </span>
+                                    )}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* ==================== TAB 3: REAL-TIME LIVE INFO & 2026 UPDATES ==================== */}
+          {activeTab === "live" && (
+            <div className="space-y-4">
+              {/* Live Service Status Card */}
+              <div className="bg-white rounded-xl border border-zinc-200 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
+                    <span className="text-xs font-extrabold text-zinc-900">
+                      Status Layanan Real-Time
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={fetchLiveStatus}
+                    disabled={liveLoading}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${
+                        liveLoading ? "animate-spin" : ""
+                      }`}
+                    />
+                    Perbarui
+                  </button>
+                </div>
+
+                {liveStatus ? (
+                  <>
+                    <div className="flex items-baseline justify-between gap-2 pt-1 border-t border-zinc-100">
+                      <div className="text-sm font-extrabold text-zinc-900">
+                        {liveStatus.servicePeriodLabel}
+                      </div>
+                      <span className="text-xs font-bold text-zinc-600 tabular-nums">
+                        {liveStatus.wibTime}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] text-zinc-600 leading-relaxed">
+                      {liveStatus.servicePeriodDetail}
+                    </p>
+                  </>
+                ) : (
+                  <div className="text-xs text-zinc-500">
+                    Memuat status layanan Jabodetabek...
+                  </div>
+                )}
+              </div>
+
+              {/* Rain Advisory if active */}
+              {liveStatus?.rainWarning && (
+                <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs text-amber-950 flex items-start gap-2">
+                  <CloudRain className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold">Peringatan Cuaca Komuter</div>
+                    <p className="text-[11px] mt-0.5 leading-relaxed">
+                      {liveStatus.rainWarning}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* Live Weather across 5 Jabodetabek Cities */}
+              {liveStatus && liveStatus.weather.length > 0 && (
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                    Cuaca Jabodetabek Saat Ini (Live)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {liveStatus.weather.map((w) => (
+                      <div
+                        key={w.city}
+                        className={`rounded-xl border p-2.5 bg-white ${
+                          w.isRain ? "border-amber-300" : "border-zinc-200"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-zinc-900">
+                            {w.city}
+                          </span>
+                          <WeatherIcon
+                            code={w.weatherCode}
+                            className={`w-4 h-4 ${
+                              w.isRain ? "text-sky-700" : "text-amber-600"
+                            }`}
+                          />
+                        </div>
+                        <div className="mt-1 flex items-baseline justify-between tabular-nums">
+                          <span className="text-base font-extrabold text-zinc-900">
+                            {w.tempC}°C
+                          </span>
+                          <span className="text-[10.5px] font-medium text-zinc-600">
+                            {w.conditionLabel}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-zinc-400 tabular-nums">
+                          <Wind className="w-3 h-3" />
+                          Angin {w.windKmh} km/j
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Latest 2026 Transit Updates */}
+              {liveStatus && (
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                    Pembaruan Jaringan & Layanan 2026
+                  </div>
+                  <div className="space-y-2">
+                    {liveStatus.updates.map((upd) => (
+                      <div
+                        key={upd.id}
+                        className="rounded-xl bg-white border border-zinc-200 p-3 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                              upd.category === "baru"
+                                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                : upd.category === "proyek"
+                                ? "bg-amber-50 text-amber-800 border border-amber-200"
+                                : "bg-zinc-100 text-zinc-700"
+                            }`}
+                          >
+                            {upd.category}
+                          </span>
+                          <span className="text-[10.5px] font-semibold text-zinc-500">
+                            {upd.dateLabel}
+                          </span>
+                        </div>
+                        <h3 className="text-xs font-bold text-zinc-900 leading-snug">
+                          {upd.title}
+                        </h3>
+                        <p className="text-[11px] text-zinc-600 leading-relaxed">
+                          {upd.summary}
+                        </p>
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          {upd.affectedModes.map((m) => (
+                            <span
+                              key={m}
+                              className="text-[9.5px] font-bold px-1.5 py-0.5 rounded"
+                              style={{
+                                backgroundColor: MODE_META[m].tintBg,
+                                color: MODE_META[m].tintText,
+                              }}
+                            >
+                              {MODE_META[m].shortLabel}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Community Live Field Reports */}
+              <div className="space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
+                  <MessageSquarePlus className="w-3.5 h-3.5" />
+                  Laporan Kondisi Lapangan
+                </div>
+
+                <form
+                  onSubmit={handleAddReport}
+                  className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2"
+                >
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={reportArea}
+                      onChange={(e) => setReportArea(e.target.value)}
+                      className="text-xs bg-[#F6F5F1] border border-zinc-200 rounded-lg px-2 py-1.5 text-zinc-800 font-medium"
+                    >
+                      <option>TOD Dukuh Atas</option>
+                      <option>Stasiun Manggarai</option>
+                      <option>Hub CSW / ASEAN</option>
+                      <option>Stasiun Tanah Abang</option>
+                      <option>Stasiun Bekasi</option>
+                      <option>Stasiun Bogor</option>
+                      <option>LRTJ Kelapa Gading</option>
+                    </select>
+                    <select
+                      value={reportCategory}
+                      onChange={(e) =>
+                        setReportCategory(
+                          e.target.value as CommunityReport["category"]
+                        )
+                      }
+                      className="text-xs bg-[#F6F5F1] border border-zinc-200 rounded-lg px-2 py-1.5 text-zinc-800 font-medium"
+                    >
+                      <option>Kepadatan</option>
+                      <option>Hujan / Genangan</option>
+                      <option>Fasilitas</option>
+                      <option>Pengalihan</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={reportText}
+                      onChange={(e) => setReportText(e.target.value)}
+                      placeholder="Tulis info kondisi halte/stasiun saat ini..."
+                      className="flex-1 text-xs bg-[#F6F5F1] border border-zinc-200 rounded-lg px-2.5 py-2 text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-zinc-900"
+                    />
+                    <button
+                      type="submit"
+                      className="p-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white shrink-0"
+                      aria-label="Kirim laporan"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </form>
+
+                <div className="space-y-1.5">
+                  {reports.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className="rounded-xl bg-white border border-zinc-200 p-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-zinc-900">
+                          {rep.area}
+                        </span>
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F6F5F1] text-zinc-600 border border-zinc-200">
+                          {rep.category}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-zinc-600 mt-1">
+                        {rep.message}
+                      </p>
+                      <div className="text-[10px] text-zinc-400 mt-1">
+                        {rep.timeLabel}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==================== TAB 4: TARIFF & HUBS ==================== */}
+          {activeTab === "info" && (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-white border border-zinc-200 border-l-4 border-l-emerald-700 p-3.5">
+                <div className="flex items-center gap-1.5 font-extrabold text-xs text-zinc-900">
+                  <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                  Skema Tarif Integrasi JakLingko (Maks Rp 10.000)
+                </div>
+                <p className="text-[11.5px] text-zinc-600 mt-1.5 leading-relaxed">
+                  Berpindah minimal 2 moda di ekosistem{" "}
+                  <strong className="text-zinc-900">
+                    MRT Jakarta, LRT Jakarta (sampai Manggarai), Transjakarta,
+                    Transjabodetabek, atau Mikrotrans
+                  </strong>{" "}
+                  dalam 3 jam memakai Aplikasi atau Kartu JakLingko dibatasi
+                  maksimal <strong className="text-emerald-800">Rp 10.000</strong>.
+                </p>
+              </div>
+
+              <div>
+                <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                  Hub Transit Antarmoda Utama
+                </h2>
+                <div className="space-y-2">
+                  {majorHubs.map((hub) => (
+                    <button
+                      key={hub.id}
+                      type="button"
+                      onClick={() => handleFocusStation(hub.id)}
+                      className="w-full text-left p-3 rounded-xl border border-zinc-200 bg-white hover:border-zinc-900 transition"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-zinc-900">
+                          {hub.hubName}
+                        </span>
+                        <span className="text-[10px] font-semibold text-zinc-600 bg-[#F6F5F1] border border-zinc-200 px-2 py-0.5 rounded">
+                          {hub.area}
+                        </span>
+                      </div>
+                      {hub.gateTips && (
+                        <p className="text-[11px] text-zinc-600 mt-1 leading-relaxed">
+                          {hub.gateTips}
+                        </p>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                  Daftar Tarif, Jadwal & Kartu 8 Moda
+                </h2>
+                <div className="space-y-2.5">
+                  {MODE_ORDER.map((m) => {
+                    const meta = MODE_META[m];
+                    return (
+                      <div
+                        key={m}
+                        className="rounded-xl border border-zinc-200 bg-white p-3 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-2 text-xs font-bold text-zinc-900">
+                            <span
+                              className="w-3 h-3 rounded-sm"
+                              style={{ backgroundColor: meta.color }}
+                            />
+                            {meta.label}
+                          </span>
+                          {meta.jaklingkoIntegrated && (
+                            <span className="text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded">
+                              Integrasi JakLingko
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-bold text-emerald-700">
+                          {meta.fareSummary}
+                        </div>
+                        <p className="text-[11px] text-zinc-600 leading-relaxed">
+                          {meta.fareDetail}
+                        </p>
+                        <div className="text-[10.5px] text-zinc-500 pt-1 border-t border-zinc-100 tabular-nums">
+                          <div>Jam layanan: {meta.operatingHours}</div>
+                          <div>
+                            Interval: {meta.headwayText} | Sibuk:{" "}
+                            {meta.peakHeadway}
+                          </div>
+                        </div>
+                        <div className="flex items-center flex-wrap gap-1 pt-1">
+                          <CreditCard className="w-3 h-3 text-zinc-400 mr-0.5" />
+                          {meta.acceptedCards.map((c) => (
+                            <span
+                              key={c}
+                              className="text-[10px] bg-[#F6F5F1] border border-zinc-200 text-zinc-700 px-1.5 py-0.5 rounded"
+                            >
+                              {c}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Map Area */}
+      <main className="relative flex-1 h-full w-full">
+        {/* Top Floating Mode Filter Bar */}
+        <div className="absolute top-3 left-3 right-32 md:left-4 md:right-36 lg:right-[248px] z-20 pointer-events-none">
+          <div className="no-scrollbar inline-flex flex-nowrap md:flex-wrap items-center gap-1 bg-white/95 backdrop-blur border border-zinc-200 p-1.5 rounded-xl shadow-sm pointer-events-auto max-w-full overflow-x-auto">
+            {MODE_ORDER.map((m) => {
+              const meta = MODE_META[m];
+              const enabled = visibleModes.includes(m);
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => toggleMode(m)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition border shrink-0 ${
+                    enabled
+                      ? "text-white border-transparent"
+                      : "bg-zinc-50 text-zinc-400 border-zinc-200 hover:text-zinc-600"
+                  }`}
+                  style={enabled ? { backgroundColor: meta.color } : undefined}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      enabled ? "bg-white" : "bg-zinc-300"
+                    }`}
+                  />
+                  {meta.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <TransitMap
+          visibleModes={visibleModes}
+          selectedLineId={selectedLineId}
+          selectedRoute={activeRoute}
+          selectedStationId={selectedStationId}
+          originPoint={originPoint}
+          destPoint={destPoint}
+          userGps={userGps}
+          mapPickMode={mapPickMode}
+          focusTarget={focusTarget}
+          onSelectStation={(id) => {
+            setSelectedStationId(id);
+            setMobileSheet("peek");
+          }}
+          onSelectLine={handleSelectLineFromMap}
+          onPickMapPoint={handlePickMapPoint}
+          onCancelMapPick={() => setMapPickMode(null)}
+        />
+
+        {/* Station Detail Card: clean bottom sheet on mobile (replaces main sheet so zero overlap), floating bottom-right card on desktop */}
+        {selectedStation && (
+          <div className="fixed md:absolute bottom-[56px] md:bottom-4 right-0 md:right-14 left-0 md:left-auto md:w-[375px] z-30 bg-white border-t md:border border-zinc-200 rounded-t-2xl md:rounded-xl shadow-2xl md:shadow-xl overflow-hidden">
+            <div className="p-3 bg-zinc-900 text-white flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h3 className="text-sm font-extrabold leading-snug">
+                    {selectedStation.name}
+                  </h3>
+                  {selectedStation.isHub && (
+                    <span className="text-[9.5px] font-bold bg-white text-zinc-900 px-1.5 py-0.5 rounded">
+                      HUB
+                    </span>
+                  )}
+                  {selectedStation.isNew2026 && (
+                    <span className="text-[9.5px] font-bold bg-emerald-500 text-white px-1.5 py-0.5 rounded">
+                      BARU 2026
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-zinc-300 mt-0.5">
+                  {selectedStation.area}
+                  {selectedStation.hubName
+                    ? ` | ${selectedStation.hubName}`
+                    : ""}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedStationId(null)}
+                className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 shrink-0"
+                aria-label="Tutup detail stasiun"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 space-y-2.5 max-h-[34vh] md:max-h-[42vh] overflow-y-auto">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  Koridor yang Melayani
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedStationLines.map((line) => (
+                    <button
+                      key={line.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab("lines");
+                        setSelectedLineId(line.id);
+                        setMobileSheet("half");
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded text-white hover:opacity-90 transition"
+                      style={{ backgroundColor: line.color }}
+                    >
+                      {line.code} — {line.name.split("(")[0].trim()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {selectedStation.facilities &&
+                selectedStation.facilities.length > 0 && (
+                  <div>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                      Fasilitas Tersedia
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {selectedStation.facilities.map((fac) => (
+                        <span
+                          key={fac}
+                          className="text-[10.5px] font-medium bg-[#F6F5F1] border border-zinc-200 text-zinc-700 px-2 py-0.5 rounded"
+                        >
+                          {fac}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              {selectedStation.peakNote && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-950 flex items-start gap-2">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold">Info Jam Sibuk: </span>
+                    {selectedStation.peakNote}
+                  </div>
+                </div>
+              )}
+
+              {selectedStation.gateTips && (
+                <div className="rounded-lg bg-[#F6F5F1] border border-zinc-200 p-2.5 text-[11px] text-zinc-800">
+                  <div className="font-bold text-zinc-900 mb-0.5">
+                    Panduan Pintu & Akses Lokal
+                  </div>
+                  <p className="leading-relaxed text-zinc-600">
+                    {selectedStation.gateTips}
+                  </p>
+                </div>
+              )}
+
+              {selectedStationTransfers.length > 0 && (
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                    Terhubung Jalan Kaki ke
+                  </div>
+                  <div className="space-y-1.5">
+                    {selectedStationTransfers.map(({ targetStation, link }) => (
+                      <button
+                        key={`${link.fromStationId}-${link.toStationId}`}
+                        type="button"
+                        onClick={() => handleFocusStation(targetStation.id)}
+                        className="w-full text-left flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-zinc-200 hover:border-zinc-900 transition text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-zinc-900 truncate">
+                            {targetStation.name}
+                          </div>
+                          <div className="text-[10.5px] text-zinc-500 flex items-center gap-1.5 truncate">
+                            <span>via {link.facility}</span>
+                            {link.covered && (
+                              <span className="inline-flex items-center gap-0.5 text-emerald-700 font-semibold">
+                                <Umbrella className="w-2.5 h-2.5" />
+                                Teduh
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-zinc-700 tabular-nums shrink-0">
+                          <Footprints className="w-3 h-3" />
+                          {link.walkMinutes}m ({link.distanceMeters}m)
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 p-3 bg-white border-t border-zinc-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setOriginPoint(stationToLocationPoint(selectedStation.id));
+                  setActiveTab("route");
+                  setSelectedRouteIndex(0);
+                  setSelectedStationId(null);
+                  setMobileSheet("half");
+                }}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition"
+              >
+                <Navigation className="w-3.5 h-3.5" />
+                Jadikan Asal (A)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDestPoint(stationToLocationPoint(selectedStation.id));
+                  setActiveTab("route");
+                  setSelectedRouteIndex(0);
+                  setSelectedStationId(null);
+                  setMobileSheet("half");
+                }}
+                className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold transition"
+              >
+                <RouteIcon className="w-3.5 h-3.5" />
+                Jadikan Tujuan (B)
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[56px] z-40 bg-white border-t border-zinc-200 grid grid-cols-4 px-1">
+        {(
+          [
+            { id: "route", label: "Rute", icon: RouteIcon },
+            { id: "lines", label: "Jalur", icon: MapIcon },
+            { id: "live", label: "Live", icon: Radio },
+            { id: "info", label: "Tarif", icon: CreditCard },
+          ] as const
+        ).map(({ id, label, icon: Icon }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setSelectedStationId(null);
+                setActiveTab(id);
+                if (mobileSheet === "peek") setMobileSheet("half");
+                if (id !== "lines") setSelectedLineId(null);
+              }}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-bold transition ${
+                active ? "text-zinc-900" : "text-zinc-400"
+              }`}
+            >
+              <Icon className={`w-4 h-4 ${active ? "stroke-[2.4]" : ""}`} />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

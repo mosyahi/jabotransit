@@ -1,0 +1,107 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+:root {
+  --surface-canvas: #f6f5f1;
+  --surface-card: #ffffff;
+  --ink-primary: #18181b;
+  --ink-secondary: #52525b;
+  --hairline: #e4e4e7;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-jakarta), "Plus Jakarta Sans", -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Slim neutral scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #a1a1aa;
+}
+
+/* Crisp MapLibre popup styling */
+.maplibregl-popup-content {
+  border-radius: 10px !important;
+  padding: 0 !important;
+  border: 1px solid #e4e4e7 !important;
+  box-shadow: 0 8px 24px -4px rgba(24, 24, 27, 0.16) !important;
+  overflow: hidden;
+  font-family: var(--font-jakarta), "Plus Jakarta Sans", sans-serif !important;
+}
+.maplibregl-popup-tip {
+  border-top-color: #ffffff !important;
+}
+.maplibregl-ctrl-group {
+  border-radius: 10px !important;
+  border: 1px solid #e4e4e7 !important;
+  box-shadow: 0 2px 8px rgba(24, 24, 27, 0.08) !important;
+  overflow: hidden;
+}
+.maplibregl-ctrl-group button {
+  width: 34px !important;
+  height: 34px !important;
+}
+
+/* Custom route pin badges on map */
+.route-pin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1.5px solid #18181b;
+  border-radius: 9999px;
+  padding: 3px 9px 3px 4px;
+  box-shadow: 0 4px 14px rgba(24, 24, 27, 0.18);
+  font-family: var(--font-jakarta), "Plus Jakarta Sans", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #18181b;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.route-pin-badge:hover {
+  transform: scale(1.04);
+}
+.route-pin-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffffff;
+  flex-shrink: 0;
+}
