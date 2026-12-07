@@ -52,6 +52,22 @@ const faqJsonLd = {
         text: "Tidak. Koordinat GPS hanya diproses langsung di perangkat browser pengguna untuk mencari stasiun terdekat dan membunyikan alarm tujuan tanpa disimpan di server.",
       },
     },
+    {
+      "@type": "Question",
+      name: "Bagaimana cara cek rute pulang malam / lewat jam 22.00 WIB (AMARI 24 Jam)?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Gunakan tombol Atur Jam untuk memilih perkiraan jam pulang malam. JaboTransit otomatis mengecek jadwal kereta terakhir pada tiap segmen rute dan menyediakan tombol 1-klik Cari Alternatif Bus AMARI 24 Jam jika rel sudah mendekati atau melewati jam operasional terakhir.",
+      },
+    },
+    {
+      "@type": "Question",
+      name: "Bagaimana cara cepat mencari rute ke GBK, PIK 2, ICE BSD, JIExpo, atau Bandara Soetta?",
+      acceptedAnswer: {
+        "@type": "Answer",
+        text: "Gunakan pintasan Tujuan Populer (1-Klik) pada tab Rute atau buka halaman /tujuan di JaboTransit untuk melihat stasiun/halte terdekat beserta tombol rute instan dari lokasi GPS Anda.",
+      },
+    },
   ],
 };
 

@@ -38,7 +38,11 @@ import {
   formatWhatsAppRouteText,
 } from "@/lib/routing";
 import { LocationPoint, RouteOption, RoutePriority } from "@/lib/types";
-import { getLastServiceAlert, getPlatformGuidance } from "@/lib/commuterTips";
+import {
+  evaluateRouteLateNightGuard,
+  getLastServiceAlert,
+  getPlatformGuidance,
+} from "@/lib/commuterTips";
 import {
   formatReportAgeId,
   MatchedRouteAlert,
@@ -61,6 +65,8 @@ interface RouteDetailCardProps {
   onStartNavigation?: () => void;
   onSelectAlternative?: (idx: number) => void;
   onOpenLiveReports?: () => void;
+  onSwitchToAmariOnly?: () => void;
+  isAmariOnlyMode?: boolean;
 }
 
 const EMPTY_VIA: LocationPoint[] = [];
@@ -83,11 +89,18 @@ function RouteDetailCard({
   onStartNavigation,
   onSelectAlternative,
   onOpenLiveReports,
+  onSwitchToAmariOnly,
+  isAmariOnlyMode = false,
 }: RouteDetailCardProps) {
   const [expandedStops, setExpandedStops] = useState<Record<number, boolean>>(
     {}
   );
   const [copiedKind, setCopiedKind] = useState<"text" | "link" | null>(null);
+
+  const lateNightGuard = useMemo(
+    () => evaluateRouteLateNightGuard(route.legs, departureTime),
+    [route.legs, departureTime]
+  );
 
   const shareUrl = useMemo(() => {
     if (!originPoint || !destPoint) return "https://jabotransit.vercel.app/";
@@ -251,6 +264,22 @@ function RouteDetailCard({
                   AMARI 24 Jam
                 </span>
               )}
+              {lateNightGuard &&
+                (lateNightGuard.severity === "closed" ||
+                  lateNightGuard.severity === "urgent") && (
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded border ${
+                      lateNightGuard.severity === "closed"
+                        ? "bg-rose-50 text-rose-900 border-rose-200"
+                        : "bg-amber-50 text-amber-950 border-amber-300"
+                    }`}
+                  >
+                    <Clock className="w-3 h-3" />
+                    {lateNightGuard.severity === "closed"
+                      ? "Lewat Jadwal Terakhir"
+                      : "Mepet Kereta Terakhir"}
+                  </span>
+                )}
               {liveAlerts.length > 0 && (
                 <span
                   className={`inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded border ${
@@ -534,6 +563,51 @@ function RouteDetailCard({
                     className="w-full inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-bold transition"
                   >
                     <span>Coba rute alternatif lebih lancar</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                )}
+            </div>
+          )}
+
+          {/* Route-Level Last-Train & Late-Night AMARI 24h Guard */}
+          {lateNightGuard && (
+            <div
+              className={`rounded-xl border p-2.5 space-y-2 text-[11px] ${
+                lateNightGuard.severity === "closed"
+                  ? "bg-rose-50 border-rose-200 text-rose-950"
+                  : lateNightGuard.severity === "urgent"
+                  ? "bg-amber-50 border-amber-300 text-amber-950"
+                  : lateNightGuard.severity === "amari_safe"
+                  ? "bg-emerald-50/80 border-emerald-200 text-emerald-950"
+                  : "bg-zinc-100 border-zinc-200 text-zinc-800"
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                {lateNightGuard.severity === "amari_safe" ? (
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="font-extrabold">{lateNightGuard.title}</div>
+                  <p className="leading-relaxed opacity-90">
+                    {lateNightGuard.detail}
+                  </p>
+                </div>
+              </div>
+              {lateNightGuard.canSuggestAmari &&
+                onSwitchToAmariOnly &&
+                !isAmariOnlyMode && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSwitchToAmariOnly();
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-bold transition"
+                  >
+                    <Moon className="w-3 h-3" />
+                    <span>Cari Alternatif Bus AMARI 24 Jam</span>
                     <ArrowRight className="w-3 h-3" />
                   </button>
                 )}

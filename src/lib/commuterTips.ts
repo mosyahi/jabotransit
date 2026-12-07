@@ -1,4 +1,5 @@
 import { LINE_MAP } from "./transitData";
+import { RouteLeg } from "./types";
 
 export interface PlatformGuidance {
   platform: string;
@@ -250,4 +251,147 @@ export function getLastServiceAlert(
     lastDeparture: line.lastDeparture,
     minutesLeft: diff,
   };
+}
+
+export interface RouteLateNightGuard {
+  severity: "closed" | "urgent" | "warning" | "amari_safe";
+  title: string;
+  detail: string;
+  affectedLineName?: string;
+  lastDeparture?: string;
+  canSuggestAmari: boolean;
+}
+
+/**
+ * Evaluates cumulative boarding times of EVERY ride leg on a route against
+ * each corridor's first/last departure schedule to protect late-night commuters
+ * and concert-goers from missing their last train/bus.
+ */
+export function evaluateRouteLateNightGuard(
+  legs: RouteLeg[],
+  departureDate: Date | null
+): RouteLateNightGuard | null {
+  if (!departureDate) return null;
+
+  const startMinOfDay =
+    departureDate.getHours() * 60 + departureDate.getMinutes();
+  const isNightWindow = startMinOfDay >= 20 * 60 + 30 || startMinOfDay < 4 * 60 + 30;
+  if (!isNightWindow) return null;
+
+  let cursorMin = 0;
+  let worstClosed: { lineName: string; lastDeparture: string; boardClock: string } | null = null;
+  let worstUrgent: { lineName: string; lastDeparture: string; minutesLeft: number } | null = null;
+  let worstWarning: { lineName: string; lastDeparture: string; minutesLeft: number } | null = null;
+  let rideCount = 0;
+  let amariCount = 0;
+
+  for (const leg of legs) {
+    if (leg.type === "access") {
+      cursorMin += leg.minutes;
+      continue;
+    }
+    if (leg.type === "transfer") {
+      cursorMin += leg.walkMinutes;
+      continue;
+    }
+    if (leg.type === "waypoint") {
+      continue;
+    }
+
+    rideCount += 1;
+    const boardMinRaw = startMinOfDay + cursorMin + leg.waitMinutes;
+    cursorMin += leg.waitMinutes + leg.rideMinutes;
+
+    const line = LINE_MAP[leg.lineId];
+    if (!line) continue;
+
+    if (line.operatingHours.toLowerCase().includes("24 jam")) {
+      amariCount += 1;
+      continue;
+    }
+
+    const firstMin = parseClockToMin(line.firstDeparture);
+    const lastMin = parseClockToMin(line.lastDeparture);
+    if (lastMin === 0) continue;
+
+    // Normalize after-midnight boarding (00:00-04:29 -> 1440..1709) when comparing to evening lastDeparture
+    const normalizedBoard =
+      boardMinRaw < 4 * 60 + 30 ? boardMinRaw + 1440 : boardMinRaw;
+    const normalizedLast = lastMin < 4 * 60 + 30 ? lastMin + 1440 : lastMin;
+
+    const diff = normalizedLast - normalizedBoard;
+    const boardH = Math.floor((boardMinRaw % 1440) / 60);
+    const boardM = boardMinRaw % 60;
+    const boardClock = `${String(boardH).padStart(2, "0")}:${String(boardM).padStart(2, "0")}`;
+
+    if (diff <= 0 || (boardMinRaw < firstMin && startMinOfDay < firstMin)) {
+      if (!worstClosed) {
+        worstClosed = {
+          lineName: line.name,
+          lastDeparture: line.lastDeparture,
+          boardClock,
+        };
+      }
+    } else if (diff <= 45) {
+      if (!worstUrgent || diff < worstUrgent.minutesLeft) {
+        worstUrgent = {
+          lineName: line.name,
+          lastDeparture: line.lastDeparture,
+          minutesLeft: diff,
+        };
+      }
+    } else if (diff <= 90) {
+      if (!worstWarning || diff < worstWarning.minutesLeft) {
+        worstWarning = {
+          lineName: line.name,
+          lastDeparture: line.lastDeparture,
+          minutesLeft: diff,
+        };
+      }
+    }
+  }
+
+  if (worstClosed) {
+    return {
+      severity: "closed",
+      title: "Melewati jadwal kereta/bus terakhir",
+      detail: `Estimasi naik ${worstClosed.lineName} pukul ${worstClosed.boardClock} WIB, sedangkan keberangkatan terakhir sekitar ${worstClosed.lastDeparture} WIB. Disarankan beralih ke bus malam AMARI 24 Jam.`,
+      affectedLineName: worstClosed.lineName,
+      lastDeparture: worstClosed.lastDeparture,
+      canSuggestAmari: true,
+    };
+  }
+
+  if (worstUrgent) {
+    return {
+      severity: "urgent",
+      title: `Mepet jadwal terakhir (±${worstUrgent.minutesLeft} mnt lagi)`,
+      detail: `${worstUrgent.lineName} berakhir sekitar ${worstUrgent.lastDeparture} WIB. Segera menuju peron atau siapkan opsi cadangan bus AMARI 24 Jam.`,
+      affectedLineName: worstUrgent.lineName,
+      lastDeparture: worstUrgent.lastDeparture,
+      canSuggestAmari: true,
+    };
+  }
+
+  if (worstWarning) {
+    return {
+      severity: "warning",
+      title: `Perjalanan malam · terakhir ${worstWarning.lastDeparture} WIB`,
+      detail: `Pastikan tidak tertinggal ${worstWarning.lineName} (sisa ±${worstWarning.minutesLeft} mnt sebelum jadwal terakhir).`,
+      affectedLineName: worstWarning.lineName,
+      lastDeparture: worstWarning.lastDeparture,
+      canSuggestAmari: true,
+    };
+  }
+
+  if (rideCount > 0 && amariCount === rideCount && (startMinOfDay >= 22 * 60 || startMinOfDay < 5 * 60)) {
+    return {
+      severity: "amari_safe",
+      title: "Aman pulang malam (AMARI 24 Jam)",
+      detail: "Seluruh koridor pada rute ini beroperasi 24 jam penuh (interval malam ±15–30 mnt).",
+      canSuggestAmari: false,
+    };
+  }
+
+  return null;
 }

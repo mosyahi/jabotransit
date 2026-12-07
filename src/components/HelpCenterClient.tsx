@@ -11,7 +11,9 @@ import {
   ChevronDown,
   HelpCircle,
   Lock,
+  MapPin,
   MessageSquarePlus,
+  Moon,
   Network,
   RefreshCw,
   Route,
@@ -96,6 +98,28 @@ const GUIDE_ITEMS = [
   },
   {
     step: "05",
+    icon: MapPin,
+    title: "Pintasan Tujuan Populer & Lokasi Rutin (1-Klik)",
+    summary:
+      "Mau ke venue konser (GBK, ICE BSD, JIExpo, JIS), wisata (PIK 2, Kota Tua, Ancol, Ragunan), mall, atau Bandara Soetta? Ketuk kartu Tujuan Populer untuk mengisi Tujuan (B) otomatis tanpa mengetik.",
+    tips: [
+      "Simpan stasiun/alamat Rumah, Kantor, dan Kampus di blok Lokasi Rutin (tersimpan lokal di HP, tanpa login) agar muncul tombol 1-klik Rumah → Kantor dan Pulang.",
+      "Buka halaman Direktori Jalur (/jalur) atau Panduan Tujuan Populer (/tujuan) untuk melihat daftar stasiun lengkap dan tips pintu keluar.",
+    ],
+  },
+  {
+    step: "06",
+    icon: Moon,
+    title: "Guard Kereta Terakhir & Bus Malam AMARI 24 Jam",
+    summary:
+      "Pulang lembur atau selesai nonton konser lewat jam 21.00 WIB? JaboTransit otomatis memeriksa jam keberangkatan setiap segmen rute terhadap jadwal kereta/bus terakhir.",
+    tips: [
+      "Gunakan tombol Atur Jam (misal 22:30 atau 23:30 WIB) untuk simulasi perjalanan pulang malam sejak awal.",
+      "Jika rute mepet atau melewati jadwal terakhir KRL/LRT/MRT, klik tombol Cari Alternatif Bus AMARI 24 Jam untuk langsung beralih ke koridor bus malam Transjakarta 24 jam.",
+    ],
+  },
+  {
+    step: "07",
     icon: Smartphone,
     title: "Pasang di Layar Utama HP (Offline PWA)",
     summary:
@@ -147,6 +171,22 @@ const FAQ_ITEMS = [
   {
     q: "Kenapa kiriman saya ditolak oleh sistem filter bahasa?",
     a: "Agar papan saran dan laporan komunitas tetap nyaman dibaca siapa saja, sistem secara otomatis mendeteksi dan memblokir kata-kata kasar, umpatan, kata promosi/spam, serta tautan URL atau nomor telepon.",
+  },
+  {
+    q: "Bagaimana cara cek rute pulang malam / lewat jam 22.00 WIB (AMARI 24 Jam)?",
+    a: "Tekan tombol Atur Jam lalu pilih perkiraan jam pulang (misal 22:45 atau 23:30 WIB). Sistem akan otomatis mengecek jadwal kereta terakhir pada tiap segmen rute. Jika sudah mepet atau tutup, akan muncul peringatan merah/kuning lengkap dengan tombol 1-klik Cari Alternatif Bus AMARI 24 Jam.",
+  },
+  {
+    q: "Bagaimana cara cepat mencari rute ke GBK, PIK 2, ICE BSD, JIExpo, atau Bandara Soetta?",
+    a: "Di bawah hasil rute terdapat blok Tujuan Populer (1-Klik) dengan filter Konser & Event, Wisata, Mall, dan Bandara. Ketuk salah satu tujuan untuk otomatis mengisi kolom Tujuan (B), lalu tekan GPS (A) untuk langsung mendapatkan rute dari posisi Anda. Anda juga bisa membuka halaman /tujuan untuk panduan lengkapnya.",
+  },
+  {
+    q: "Bagaimana cara menyimpan lokasi Rumah, Kantor, atau Kampus 1-klik?",
+    a: "Isi terlebih dahulu alamat/stasiun di kolom Asal (A) atau Tujuan (B), lalu gulir ke blok Lokasi Rutin (1-Klik), ketuk slot Rumah, Kantor, atau Kampus, dan pilih Pakai Asal (A) atau Pakai Tujuan (B). Data tersimpan aman secara lokal di perangkat Anda tanpa perlu akun.",
+  },
+  {
+    q: "Di mana saya bisa melihat daftar lengkap semua stasiun KRL, MRT, LRT, dan halte Transjakarta?",
+    a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 43 koridor utama dan 192 stasiun/halte inti (100% KRL Lin Cikarang, Bogor, Tangerang, Rangkasbitung, Nambo, Priok, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara, serta Transjakarta) lengkap dengan jam operasional dan tarif.",
   },
 ];
 
@@ -1216,18 +1256,24 @@ export default function HelpCenterClient() {
       <footer className="border-t border-zinc-200 bg-white mt-8">
         <div className="max-w-3xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
           <span>© 2026 Moch Syarif Hidayat · JaboTransit Jabodetabek</span>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 flex-wrap justify-center">
             <Link
               href="/jalur"
               className="font-bold text-zinc-700 hover:underline"
             >
-              Daftar Jalur &amp; Stasiun
+              Daftar Jalur
+            </Link>
+            <Link
+              href="/tujuan"
+              className="font-bold text-zinc-700 hover:underline"
+            >
+              Tujuan Populer
             </Link>
             <Link
               href="/"
               className="font-bold text-zinc-800 hover:underline"
             >
-              Kembali ke Perencana Rute
+              Kembali ke Peta
             </Link>
           </div>
         </div>
