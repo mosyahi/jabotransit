@@ -1216,12 +1216,20 @@ export default function HelpCenterClient() {
       <footer className="border-t border-zinc-200 bg-white mt-8">
         <div className="max-w-3xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
           <span>© 2026 Moch Syarif Hidayat · JaboTransit Jabodetabek</span>
-          <Link
-            href="/"
-            className="font-bold text-zinc-800 hover:underline"
-          >
-            Kembali ke Perencana Rute
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link
+              href="/jalur"
+              className="font-bold text-zinc-700 hover:underline"
+            >
+              Daftar Jalur &amp; Stasiun
+            </Link>
+            <Link
+              href="/"
+              className="font-bold text-zinc-800 hover:underline"
+            >
+              Kembali ke Perencana Rute
+            </Link>
+          </div>
         </div>
       </footer>
       </div>
