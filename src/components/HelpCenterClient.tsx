@@ -58,7 +58,7 @@ const GUIDE_ITEMS = [
     summary:
       "Ketik nama tempat, gedung, alamat, atau stasiun di kotak Asal (A) dan Tujuan (B). Anda juga bisa menekan + Tambah Titik (C) untuk merencanakan perjalanan singgah hingga 5 titik sekaligus.",
     tips: [
-      "Tekan tombol GPS (A) agar titik berangkat otomatis mengikuti lokasi Anda.",
+      "Tekan tombol Lokasi Saya (A) agar titik berangkat otomatis mengikuti posisi GPS Anda.",
       "Gunakan filter Tercepat, Termurah, atau Minim Transit sesuai kebutuhan.",
       "Bagikan rute ke teman lewat tombol Bagikan Link atau WhatsApp.",
     ],
@@ -178,7 +178,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Bagaimana cara cepat mencari rute ke GBK, PIK 2, ICE BSD, JIExpo, atau Bandara Soetta?",
-    a: "Di bawah hasil rute terdapat blok Tujuan Populer (1-Klik) dengan filter Konser & Event, Wisata, Mall, dan Bandara. Ketuk salah satu tujuan untuk otomatis mengisi kolom Tujuan (B), lalu tekan GPS (A) untuk langsung mendapatkan rute dari posisi Anda. Anda juga bisa membuka halaman /tujuan untuk panduan lengkapnya.",
+    a: "Di bawah hasil rute terdapat blok Tujuan Populer (1-Klik) dengan filter Konser & Event, Wisata, Mall, dan Bandara. Ketuk salah satu tujuan untuk otomatis mengisi kolom Tujuan (B), lalu tekan Lokasi Saya (A) untuk langsung mendapatkan rute dari posisi Anda. Anda juga bisa membuka halaman /tujuan untuk panduan lengkapnya.",
   },
   {
     q: "Bagaimana cara menyimpan lokasi Rumah, Kantor, atau Kampus 1-klik?",

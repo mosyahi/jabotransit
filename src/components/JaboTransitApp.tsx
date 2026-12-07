@@ -1262,31 +1262,17 @@ export default function JaboTransitApp() {
                   </button>
                 </div>
 
-                {/* Quick Multi-Stop + GPS + Map Pick controls */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    {waypoints.length < 5 && (
-                      <button
-                        type="button"
-                        onClick={addWaypoint}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[#F6F5F1] border border-zinc-300 hover:border-zinc-900 font-bold text-zinc-800 transition"
-                      >
-                        <Plus className="w-3 h-3" />
-                        Tambah Titik (
-                        {WAYPOINT_BADGES[waypoints.length] ??
-                          waypoints.length + 1}
-                        )
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleRequestGps(0)}
-                      className="inline-flex items-center gap-1 font-semibold text-zinc-700 hover:text-zinc-950"
-                    >
-                      <LocateFixed className="w-3.5 h-3.5 text-sky-700" />
-                      GPS (A)
-                    </button>
-                  </div>
+                {/* Quick Location, Map Pick & Multi-Stop controls */}
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => handleRequestGps(0)}
+                    title="Gunakan lokasi GPS Anda saat ini sebagai titik berangkat (A)"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 hover:border-sky-600 font-bold text-sky-900 transition"
+                  >
+                    <LocateFixed className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                    <span>Lokasi Saya (A)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -1294,11 +1280,28 @@ export default function JaboTransitApp() {
                       setMapPickTarget(waypoints.length - 1);
                       setMobileSheet("peek");
                     }}
-                    className="inline-flex items-center gap-1 font-semibold text-zinc-600 hover:text-zinc-950"
+                    title="Klik langsung di peta untuk memilih titik tujuan"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 font-semibold text-zinc-700 hover:text-zinc-950 transition"
                   >
-                    <MapPin className="w-3.5 h-3.5 text-amber-700" />
-                    Pilih Tujuan di Peta
+                    <MapPin className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                    <span>Pilih di Peta</span>
                   </button>
+                  {waypoints.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={addWaypoint}
+                      title="Tambahkan titik singgah di tengah perjalanan"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 font-semibold text-zinc-700 hover:text-zinc-950 transition ml-auto"
+                    >
+                      <Plus className="w-3 h-3 shrink-0" />
+                      <span>
+                        Titik (
+                        {WAYPOINT_BADGES[waypoints.length] ??
+                          waypoints.length + 1}
+                        )
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 {gpsError && (
