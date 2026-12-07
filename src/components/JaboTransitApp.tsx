@@ -1882,9 +1882,17 @@ export default function JaboTransitApp() {
                       : "text-zinc-600 hover:text-zinc-900"
                   }`}
                 >
-                  GTFS TJ & JAK ({gtfsNetwork?.stats.totalRoutes ?? 241})
+                  GTFS TJ &amp; JAK ({gtfsNetwork?.stats.totalRoutes ?? 241})
                 </button>
               </div>
+
+              <Link
+                href="/jalur"
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-700 hover:text-zinc-950 transition"
+              >
+                <span>Buka Direktori Lengkap Jalur &amp; Stasiun 2026</span>
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+              </Link>
 
               {linesCatalogTab === "gtfs" ? (
                 <GtfsLinesExplorer
