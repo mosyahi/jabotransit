@@ -78,6 +78,12 @@ import {
   LiveReportItem,
   matchLiveReportsToRoute,
 } from "@/lib/liveReportMatcher";
+import {
+  DESTINATION_CATEGORY_LABELS,
+  DestinationCategory,
+  POPULAR_DESTINATIONS,
+  destinationToLocationPoint,
+} from "@/lib/popularDestinations";
 
 const LiveTripNavigator = dynamic(() => import("./LiveTripNavigator"), {
   ssr: false,
@@ -221,6 +227,10 @@ export default function JaboTransitApp() {
   const [visibleModes, setVisibleModes] = useState<TransitMode[]>([
     ...MODE_ORDER,
   ]);
+  const [destFilterCat, setDestFilterCat] = useState<
+    "semua" | DestinationCategory
+  >("semua");
+  const sidebarScrollRef = useRef<HTMLDivElement | null>(null);
   const [mapViewMode, setMapViewMode] = useState<"geo" | "schematic">("geo");
   const [hasOpenedSchematic, setHasOpenedSchematic] = useState(false);
   const [waypoints, setWaypoints] = useState<Array<LocationPoint | null>>(() => [
@@ -1061,43 +1071,42 @@ export default function JaboTransitApp() {
         </div>
 
         {/* Desktop Brand Header */}
-        <header className="hidden md:flex px-4 py-3.5 bg-white border-b border-zinc-200 items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-zinc-900 flex items-center justify-center text-white shrink-0">
-              <TrainFront className="w-5 h-5" />
+        <header className="hidden md:flex px-3.5 py-3 bg-white border-b border-zinc-200 items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="w-8 h-8 rounded-lg bg-zinc-900 flex items-center justify-center text-white shrink-0">
+              <TrainFront className="w-4 h-4" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-[15px] font-extrabold tracking-tight text-zinc-900 leading-none">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h1 className="text-[14.5px] font-extrabold tracking-tight text-zinc-900 leading-none truncate">
                   JaboTransit
                 </h1>
-                <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#F6F5F1] text-zinc-700 border border-zinc-200">
-                  Update 2026
+                <span className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#F6F5F1] text-zinc-700 border border-zinc-200 shrink-0">
+                  2026
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-500 mt-0.5">
-                8 Moda | {STATIONS.length} Stasiun & Halte |{" "}
-                {TRANSIT_LINES.length} Koridor
+              <p className="text-[10.5px] text-zinc-500 mt-0.5 whitespace-nowrap truncate">
+                8 Moda · {STATIONS.length} Stasiun · {TRANSIT_LINES.length} Koridor
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 shrink-0">
             {liveStatus && (
               <button
                 type="button"
                 onClick={() => setActiveTab("live")}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-800 transition"
+                className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-800 whitespace-nowrap shrink-0 transition"
                 title="Lihat Info Live & Cuaca"
               >
-                <span className="w-2 h-2 rounded-full bg-emerald-600" />
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" />
                 <span className="tabular-nums">{liveStatus.wibTime}</span>
               </button>
             )}
             <Link
               href="/bantuan"
               title="Panduan, FAQ, Papan Saran & Keluhan"
-              className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-zinc-800 transition"
+              className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-zinc-800 shrink-0 transition"
               aria-label="Pusat Bantuan & Saran"
             >
               <HelpCircle className="w-4 h-4" />
@@ -1107,7 +1116,7 @@ export default function JaboTransitApp() {
               target="_blank"
               rel="noopener noreferrer"
               title="Repositori & Dokumentasi GitHub JaboTransit"
-              className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-zinc-800 transition"
+              className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-zinc-800 shrink-0 transition"
               aria-label="GitHub JaboTransit"
             >
               <GitHubIcon className="w-4 h-4" />
@@ -1149,9 +1158,10 @@ export default function JaboTransitApp() {
 
         {/* Scrollable Content Area (hidden in mobile peek state so no half-cut content shows) */}
         <div
+          ref={sidebarScrollRef}
           className={`${
             mobileSheet === "peek" ? "hidden md:block" : "block"
-          } flex-1 overflow-y-auto p-3.5 md:p-4 space-y-4 bg-[#FAF9F7]`}
+          } flex-1 overflow-y-auto p-3.5 md:p-4 space-y-3.5 bg-[#FAF9F7]`}
         >
           {/* ==================== TAB 1: FLEXIBLE ROUTE PLANNER ==================== */}
           {activeTab === "route" && (
@@ -1451,8 +1461,241 @@ export default function JaboTransitApp() {
                 </button>
               </div>
 
+              {/* Active AMARI-Only Mode Banner */}
+              {visibleModes.length === 1 &&
+                visibleModes[0] === "transjakarta" && (
+                  <div className="rounded-xl bg-zinc-900 text-white px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 font-bold min-w-0 truncate">
+                      <Moon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="truncate">
+                        Mode Bus Malam AMARI 24 Jam Aktif
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVisibleModes([...MODE_ORDER]);
+                        setSelectedRouteIndex(0);
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-white text-zinc-900 font-bold text-[10.5px] shrink-0 hover:bg-zinc-100"
+                    >
+                      Semua Moda
+                    </button>
+                  </div>
+                )}
+
+              {/* Route Results — Placed IMMEDIATELY below form so active route is visible above the fold */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                    Rekomendasi Perjalanan
+                  </h2>
+                  {routes.length > 0 && (
+                    <span className="text-[11px] font-semibold text-zinc-700 bg-zinc-200/70 px-2 py-0.5 rounded">
+                      {routes.length} pilihan
+                    </span>
+                  )}
+                </div>
+
+                {hasEmptyWaypoint || !originPoint || !destPoint ? (
+                  <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-4 text-center text-xs text-zinc-500">
+                    {waypoints.length > 2 ? (
+                      <>
+                        Lengkapi semua titik rute{" "}
+                        <strong>
+                          (
+                          {waypoints
+                            .map((_, i) => WAYPOINT_BADGES[i] ?? i + 1)
+                            .join(" → ")}
+                          )
+                        </strong>{" "}
+                        atau hapus titik kosong dengan tombol <strong>×</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Pilih <strong>Asal (A)</strong> dan{" "}
+                        <strong>Tujuan (B)</strong> dari stasiun, alamat bebas,
+                        tujuan populer, lokasi GPS, atau klik langsung di peta.
+                      </>
+                    )}
+                  </div>
+                ) : routes.length === 0 ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950 space-y-2">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <Moon className="w-4 h-4 text-amber-800" />
+                      Tidak ada koridor beroperasi untuk filter / jam ini.
+                    </div>
+                    <p className="text-[11px] text-amber-900 leading-relaxed">
+                      Pada jam malam (22:00–05:00 WIB), hanya koridor AMARI 24
+                      jam dan sebagian jalur rel yang aktif. Coba cari alternatif
+                      bus AMARI 24 jam atau cek jadwal pagi.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVisibleModes(["transjakarta"]);
+                          setSelectedRouteIndex(0);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-zinc-900 text-white font-semibold hover:bg-zinc-800"
+                      >
+                        Cari Bus AMARI 24 Jam
+                      </button>
+                      {timeMode === "custom" && (
+                        <button
+                          type="button"
+                          onClick={() => setCustomTimeStr("08:00")}
+                          className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 font-semibold hover:bg-amber-100"
+                        >
+                          Cek Jadwal 08:00 WIB
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setVisibleModes([...MODE_ORDER])}
+                        className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 font-semibold hover:bg-amber-100"
+                      >
+                        Aktifkan Semua 8 Moda
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  routes.map((route, idx) => {
+                    const alerts = routeLiveAlerts[idx] ?? [];
+                    const hasAdverse = alerts.some((a) => a.isAdverse);
+                    const cleanerIdx = hasAdverse
+                      ? routes.findIndex(
+                          (_, otherIdx) =>
+                            otherIdx !== idx &&
+                            !(routeLiveAlerts[otherIdx] ?? []).some(
+                              (a) => a.isAdverse
+                            )
+                        )
+                      : -1;
+                    return (
+                      <RouteDetailCard
+                        key={route.id}
+                        route={route}
+                        departureTime={effectiveDepartureDate}
+                        originPoint={originPoint}
+                        destPoint={destPoint}
+                        viaPoints={viaPoints}
+                        priority={priority}
+                        customTimeStr={
+                          timeMode === "custom" ? customTimeStr : null
+                        }
+                        liveAlerts={alerts}
+                        nowMs={nowMs}
+                        cleanerAlternativeIdx={
+                          cleanerIdx >= 0 ? cleanerIdx : null
+                        }
+                        isAmariOnlyMode={
+                          visibleModes.length === 1 &&
+                          visibleModes[0] === "transjakarta"
+                        }
+                        onSwitchToAmariOnly={() => {
+                          setVisibleModes(["transjakarta"]);
+                          setSelectedRouteIndex(0);
+                        }}
+                        isSelected={
+                          idx ===
+                          Math.min(selectedRouteIndex, routes.length - 1)
+                        }
+                        onSelect={() => setSelectedRouteIndex(idx)}
+                        onSelectAlternative={(altIdx) =>
+                          setSelectedRouteIndex(altIdx)
+                        }
+                        onOpenLiveReports={handleOpenLiveReports}
+                        onFocusStation={handleFocusStation}
+                        onStartNavigation={handleStartNavigation}
+                      />
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Popular Destinations 1-Tap Shortcut (Konser, Wisata, Mall & Bandara) */}
+              <div className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500 inline-flex items-center gap-1">
+                    <MapPin className="w-3 h-3 text-zinc-700" />
+                    Tujuan Populer (1-Klik)
+                  </span>
+                  <Link
+                    href="/tujuan"
+                    className="text-[10.5px] font-bold text-zinc-700 hover:text-zinc-950 hover:underline"
+                  >
+                    Panduan Lengkap →
+                  </Link>
+                </div>
+
+                <div className="no-scrollbar flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {(
+                    ["semua", "konser", "wisata", "mall", "bandara"] as const
+                  ).map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setDestFilterCat(cat)}
+                      className={`px-2 py-1 rounded-md text-[10.5px] font-bold whitespace-nowrap transition shrink-0 border ${
+                        destFilterCat === cat
+                          ? "bg-zinc-900 text-white border-zinc-900"
+                          : "bg-[#F6F5F1] text-zinc-600 border-zinc-200 hover:border-zinc-400"
+                      }`}
+                    >
+                      {DESTINATION_CATEGORY_LABELS[cat]}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {POPULAR_DESTINATIONS.filter(
+                    (d) =>
+                      destFilterCat === "semua" || d.category === destFilterCat
+                  )
+                    .slice(0, destFilterCat === "semua" ? 6 : 8)
+                    .map((dest) => {
+                      const isActiveDest =
+                        destPoint?.stationId === dest.stationId &&
+                        destPoint?.name === dest.name;
+                      return (
+                        <button
+                          key={dest.id}
+                          type="button"
+                          onClick={() => {
+                            const pt = destinationToLocationPoint(dest);
+                            setDestPoint(pt);
+                            setSelectedRouteIndex(0);
+                            sidebarScrollRef.current?.scrollTo({
+                              top: 0,
+                              behavior: "smooth",
+                            });
+                          }}
+                          className={`text-left px-2.5 py-2 rounded-lg border text-[11px] transition ${
+                            isActiveDest
+                              ? "bg-zinc-900 border-zinc-900 text-white"
+                              : "bg-[#FAF9F7] border-zinc-200 text-zinc-800 hover:border-zinc-900 hover:bg-white"
+                          }`}
+                          title={`Jadikan ${dest.name} sebagai Tujuan (B)`}
+                        >
+                          <div className="font-bold truncate">
+                            {dest.shortName}
+                          </div>
+                          <div
+                            className={`text-[10px] truncate mt-0.5 ${
+                              isActiveDest ? "text-zinc-300" : "text-zinc-500"
+                            }`}
+                          >
+                            {dest.recommendedModes[0]}
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+
               {/* Routine Commuter Shortcuts: Rumah / Kantor / Kampus */}
-              <div className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2">
+              <div className="bg-white rounded-xl border border-zinc-200 p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
                     Lokasi Rutin (1-Klik)
@@ -1465,6 +1708,10 @@ export default function JaboTransitApp() {
                           setOriginPoint(savedPlaces.home!);
                           setDestPoint(savedPlaces.work!);
                           setSelectedRouteIndex(0);
+                          sidebarScrollRef.current?.scrollTo({
+                            top: 0,
+                            behavior: "smooth",
+                          });
                         }}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-900 text-white text-[10px] font-bold hover:bg-zinc-800"
                       >
@@ -1476,6 +1723,10 @@ export default function JaboTransitApp() {
                           setOriginPoint(savedPlaces.work!);
                           setDestPoint(savedPlaces.home!);
                           setSelectedRouteIndex(0);
+                          sidebarScrollRef.current?.scrollTo({
+                            top: 0,
+                            behavior: "smooth",
+                          });
                         }}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F6F5F1] border border-zinc-200 text-zinc-800 text-[10px] font-bold hover:border-zinc-900"
                       >
@@ -1497,7 +1748,7 @@ export default function JaboTransitApp() {
                     return (
                       <div
                         key={slot}
-                        className={`rounded-lg border p-2 text-[11px] transition ${
+                        className={`rounded-lg border px-2 py-1.5 text-[11px] transition ${
                           saved
                             ? "bg-[#F6F5F1] border-zinc-300"
                             : "bg-white border-dashed border-zinc-300 hover:border-zinc-500"
@@ -1511,6 +1762,10 @@ export default function JaboTransitApp() {
                                 onClick={() => {
                                   setDestPoint(saved);
                                   setSelectedRouteIndex(0);
+                                  sidebarScrollRef.current?.scrollTo({
+                                    top: 0,
+                                    behavior: "smooth",
+                                  });
                                 }}
                                 className="inline-flex items-center gap-1 font-bold text-zinc-900 truncate"
                                 title={`Jadikan ${label} (${saved.name}) sebagai tujuan`}
@@ -1566,11 +1821,11 @@ export default function JaboTransitApp() {
                             onClick={() =>
                               setSavingSlot(savingSlot === slot ? null : slot)
                             }
-                            className="w-full flex flex-col items-center justify-center py-1 gap-1 text-zinc-500 hover:text-zinc-900"
+                            className="w-full inline-flex items-center justify-center py-0.5 gap-1 text-zinc-600 hover:text-zinc-900"
                           >
-                            <Icon className="w-3.5 h-3.5" />
-                            <span className="text-[10.5px] font-semibold">
-                              Set {label}
+                            <Icon className="w-3.5 h-3.5 shrink-0" />
+                            <span className="text-[10.5px] font-semibold truncate">
+                              {label}
                             </span>
                           </button>
                         )}
@@ -1614,6 +1869,52 @@ export default function JaboTransitApp() {
                 )}
               </div>
 
+              {/* Popular 2026 Routes */}
+              <div className="pb-1">
+                <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
+                  Rute Populer &amp; Terbaru 2026
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {POPULAR_TRIPS.map((trip) => {
+                    const isActive =
+                      viaPoints.length === 0 &&
+                      originPoint?.stationId === trip.from &&
+                      destPoint?.stationId === trip.to;
+                    return (
+                      <button
+                        key={`${trip.from}-${trip.to}`}
+                        type="button"
+                        onClick={() => {
+                          handlePresetTrip(trip.from, trip.to);
+                          sidebarScrollRef.current?.scrollTo({
+                            top: 0,
+                            behavior: "smooth",
+                          });
+                        }}
+                        className={`text-left px-2.5 py-2 rounded-lg border text-[11px] transition ${
+                          isActive
+                            ? "bg-zinc-900 border-zinc-900 text-white"
+                            : "bg-white border-zinc-200 text-zinc-800 hover:border-zinc-400"
+                        }`}
+                      >
+                        <div className="font-bold leading-snug flex items-center gap-1 truncate">
+                          <span className="truncate">{trip.fromName}</span>
+                          <ArrowRight className="w-3 h-3 shrink-0 opacity-70" />
+                          <span className="truncate">{trip.toName}</span>
+                        </div>
+                        <div
+                          className={`text-[10px] mt-0.5 truncate ${
+                            isActive ? "text-zinc-300" : "text-zinc-500"
+                          }`}
+                        >
+                          {trip.hint}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Recent Route History */}
               {recentTrips.length > 0 && (
                 <div>
@@ -1643,6 +1944,10 @@ export default function JaboTransitApp() {
                             item.dest,
                           ]);
                           setSelectedRouteIndex(0);
+                          sidebarScrollRef.current?.scrollTo({
+                            top: 0,
+                            behavior: "smooth",
+                          });
                         }}
                         className="inline-flex items-center gap-1 max-w-full px-2.5 py-1.5 rounded-lg bg-white border border-zinc-200 hover:border-zinc-900 text-[11px] font-semibold text-zinc-700 transition"
                       >
@@ -1675,7 +1980,7 @@ export default function JaboTransitApp() {
                 <div className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2">
                   <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
                     <LocateFixed className="w-3.5 h-3.5 text-sky-700" />
-                    Stasiun & Halte Terdekat dari Anda
+                    Stasiun &amp; Halte Terdekat dari Anda
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
                     {nearestFromGps.map(({ station, distanceKm }) => (
@@ -1696,158 +2001,6 @@ export default function JaboTransitApp() {
                   </div>
                 </div>
               )}
-
-              {/* Popular 2026 Routes */}
-              <div>
-                <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
-                  Rute Populer & Terbaru 2026
-                </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {POPULAR_TRIPS.map((trip) => {
-                    const isActive =
-                      viaPoints.length === 0 &&
-                      originPoint?.stationId === trip.from &&
-                      destPoint?.stationId === trip.to;
-                    return (
-                      <button
-                        key={`${trip.from}-${trip.to}`}
-                        type="button"
-                        onClick={() => handlePresetTrip(trip.from, trip.to)}
-                        className={`text-left px-2.5 py-2 rounded-lg border text-[11px] transition ${
-                          isActive
-                            ? "bg-zinc-900 border-zinc-900 text-white"
-                            : "bg-white border-zinc-200 text-zinc-800 hover:border-zinc-400"
-                        }`}
-                      >
-                        <div className="font-bold leading-snug flex items-center gap-1 truncate">
-                          <span className="truncate">{trip.fromName}</span>
-                          <ArrowRight className="w-3 h-3 shrink-0 opacity-70" />
-                          <span className="truncate">{trip.toName}</span>
-                        </div>
-                        <div
-                          className={`text-[10px] mt-0.5 truncate ${
-                            isActive ? "text-zinc-300" : "text-zinc-500"
-                          }`}
-                        >
-                          {trip.hint}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Route Results */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                    Rekomendasi Perjalanan
-                  </h2>
-                  {routes.length > 0 && (
-                    <span className="text-[11px] font-semibold text-zinc-700 bg-zinc-200/70 px-2 py-0.5 rounded">
-                      {routes.length} pilihan
-                    </span>
-                  )}
-                </div>
-
-                {hasEmptyWaypoint || !originPoint || !destPoint ? (
-                  <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-5 text-center text-xs text-zinc-500">
-                    {waypoints.length > 2 ? (
-                      <>
-                        Lengkapi semua titik rute{" "}
-                        <strong>
-                          (
-                          {waypoints
-                            .map((_, i) => WAYPOINT_BADGES[i] ?? i + 1)
-                            .join(" → ")}
-                          )
-                        </strong>{" "}
-                        atau hapus titik kosong dengan tombol <strong>×</strong>.
-                      </>
-                    ) : (
-                      <>
-                        Pilih <strong>Asal (A)</strong> dan{" "}
-                        <strong>Tujuan (B)</strong> dari stasiun, alamat bebas,
-                        lokasi GPS, atau klik langsung di peta.
-                      </>
-                    )}
-                  </div>
-                ) : routes.length === 0 ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950 space-y-2">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <Moon className="w-4 h-4 text-amber-800" />
-                      Tidak ada koridor beroperasi untuk filter / jam ini.
-                    </div>
-                    <p className="text-[11px] text-amber-900 leading-relaxed">
-                      Pada jam malam (22:00–05:00 WIB), hanya koridor AMARI 24
-                      jam dan sebagian jalur rel yang aktif. Coba cek jadwal
-                      siang atau aktifkan semua moda.
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {timeMode === "custom" && (
-                        <button
-                          type="button"
-                          onClick={() => setCustomTimeStr("08:00")}
-                          className="px-3 py-1.5 rounded-lg bg-zinc-900 text-white font-semibold hover:bg-zinc-800"
-                        >
-                          Cek Jadwal 08:00 WIB
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setVisibleModes([...MODE_ORDER])}
-                        className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-amber-950 font-semibold hover:bg-amber-100"
-                      >
-                        Aktifkan Semua 8 Moda
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  routes.map((route, idx) => {
-                    const alerts = routeLiveAlerts[idx] ?? [];
-                    const hasAdverse = alerts.some((a) => a.isAdverse);
-                    const cleanerIdx = hasAdverse
-                      ? routes.findIndex(
-                          (_, otherIdx) =>
-                            otherIdx !== idx &&
-                            !(routeLiveAlerts[otherIdx] ?? []).some(
-                              (a) => a.isAdverse
-                            )
-                        )
-                      : -1;
-                    return (
-                      <RouteDetailCard
-                        key={route.id}
-                        route={route}
-                        departureTime={effectiveDepartureDate}
-                        originPoint={originPoint}
-                        destPoint={destPoint}
-                        viaPoints={viaPoints}
-                        priority={priority}
-                        customTimeStr={
-                          timeMode === "custom" ? customTimeStr : null
-                        }
-                        liveAlerts={alerts}
-                        nowMs={nowMs}
-                        cleanerAlternativeIdx={
-                          cleanerIdx >= 0 ? cleanerIdx : null
-                        }
-                        isSelected={
-                          idx ===
-                          Math.min(selectedRouteIndex, routes.length - 1)
-                        }
-                        onSelect={() => setSelectedRouteIndex(idx)}
-                        onSelectAlternative={(altIdx) =>
-                          setSelectedRouteIndex(altIdx)
-                        }
-                        onOpenLiveReports={handleOpenLiveReports}
-                        onFocusStation={handleFocusStation}
-                        onStartNavigation={handleStartNavigation}
-                      />
-                    );
-                  })
-                )}
-              </div>
             </>
           )}
 

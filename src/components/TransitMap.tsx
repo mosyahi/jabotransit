@@ -125,7 +125,7 @@ function TransitMap({
 
   const [mapTheme, setMapTheme] = useState<MapTheme>("positron");
   const [mapReady, setMapReady] = useState(false);
-  const [showLegend, setShowLegend] = useState(true);
+  const [showLegend, setShowLegend] = useState(false);
   const [roadShapesVersion, setRoadShapesVersion] = useState(() =>
     hasCoreRoadShapes() ? 1 : 0
   );
@@ -1402,50 +1402,56 @@ function TransitMap({
         </button>
       </div>
 
-      {/* Bottom-left Quick Area Focus & Compact Legend (desktop/tablet, leaves room for right zoom controls) */}
-      <div className="hidden md:flex flex-col items-start gap-2 absolute bottom-8 left-3 right-14 z-10 pointer-events-none">
-        <div className="flex flex-wrap items-center gap-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm pointer-events-auto max-w-full">
-          {QUICK_AREAS.map((area) => (
-            <button
-              key={area.label}
-              type="button"
-              onClick={() => jumpToArea(area.center, area.zoom)}
-              className="px-2 py-1 rounded-lg text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 transition"
-            >
-              {area.label}
-            </button>
-          ))}
-        </div>
+      {/* Bottom-left Quick Area Focus & Collapsible Legend (1 sleek row above attribution) */}
+      <div className="hidden md:flex flex-col items-start gap-1.5 absolute bottom-9 left-3 right-14 z-10 pointer-events-none">
+        {showLegend && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-3 py-1.5 shadow-sm text-[11px] text-zinc-600 pointer-events-auto max-w-full">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-4 h-1 rounded-full bg-zinc-800" />
+              Rel / BRT
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-4 border-t-2 border-dashed border-teal-700" />
+              Mikrotrans
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-4 border-t-2 border-dashed border-amber-600" />
+              Transit
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-4 border-t-2 border-dashed border-zinc-900" />
+              Akses Awal/Akhir
+            </span>
+          </div>
+        )}
 
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-3 py-1.5 shadow-sm text-[11px] text-zinc-600 pointer-events-auto max-w-full">
+        <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto max-w-full">
+          <div className="flex flex-wrap items-center gap-0.5 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm">
+            {QUICK_AREAS.map((area) => (
+              <button
+                key={area.label}
+                type="button"
+                onClick={() => jumpToArea(area.center, area.zoom)}
+                className="px-2 py-1 rounded-lg text-[11px] font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 transition"
+              >
+                {area.label}
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={() => setShowLegend((v) => !v)}
-            className="inline-flex items-center gap-1.5 font-semibold text-zinc-800"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-semibold transition ${
+              showLegend
+                ? "bg-zinc-900 border-zinc-900 text-white"
+                : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-700 hover:border-zinc-400 hover:text-zinc-900"
+            }`}
+            title="Tampilkan atau sembunyikan legenda garis peta"
           >
-            <Layers className="w-3.5 h-3.5 text-zinc-700" />
-            Legenda
+            <Layers className="w-3.5 h-3.5" />
+            <span>Legenda</span>
           </button>
-          {showLegend && (
-            <>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-4 h-1 rounded-full bg-zinc-800" />
-                Rel / BRT
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-4 border-t-2 border-dashed border-teal-700" />
-                Mikrotrans
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-4 border-t-2 border-dashed border-amber-600" />
-                Transit
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-4 border-t-2 border-dashed border-zinc-900" />
-                Akses Awal/Akhir
-              </span>
-            </>
-          )}
         </div>
       </div>
     </div>
