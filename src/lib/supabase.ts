@@ -92,6 +92,30 @@ export function getSupabaseServerClient(): SupabaseClient | null {
   });
 }
 
+/**
+ * Server-only admin client using SUPABASE_SERVICE_ROLE_KEY (never exposed to browser).
+ * Required for all write operations (POST/PATCH) so anon clients cannot bypass
+ * API rate limits, honeypots, and profanity moderation via direct REST calls.
+ */
+export function getSupabaseAdminClient(): SupabaseClient | null {
+  if (typeof window !== "undefined") return null;
+
+  const url =
+    process.env.SUPABASE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceKey =
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.SUPABASE_SECRET_KEY?.trim();
+
+  if (!isValidSupabaseUrl(url) || !serviceKey) {
+    return null;
+  }
+
+  return createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
 export function formatRelativeTimeId(isoDate: string, nowMs = Date.now()): string {
   const ts = Date.parse(isoDate);
   if (!Number.isFinite(ts)) return "Baru saja";

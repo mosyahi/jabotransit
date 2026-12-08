@@ -1,6 +1,9 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabaseServerClient } from "@/lib/supabase";
+import {
+  getSupabaseAdminClient,
+  getSupabaseServerClient,
+} from "@/lib/supabase";
 import { moderateUserText } from "@/lib/contentModeration";
 
 const COMMUNITY_CATEGORIES = [
@@ -149,10 +152,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = getSupabaseServerClient();
+  const supabase = getSupabaseAdminClient();
   if (!supabase) {
     return NextResponse.json(
-      { error: "Database belum dikonfigurasi pada server ini." },
+      { error: "Konfigurasi write server Supabase belum tersedia." },
       { status: 503 }
     );
   }
@@ -291,10 +294,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const supabase = getSupabaseServerClient();
+  const supabase = getSupabaseAdminClient();
   if (!supabase) {
     return NextResponse.json(
-      { error: "Database belum dikonfigurasi." },
+      { error: "Konfigurasi write server Supabase belum tersedia." },
       { status: 503 }
     );
   }

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  getSupabaseAdminClient,
   getSupabaseServerClient,
   REPORT_CATEGORIES,
   ReportCategory,
@@ -96,10 +97,10 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const supabase = getSupabaseServerClient();
+  const supabase = getSupabaseAdminClient();
   if (!supabase) {
     return NextResponse.json(
-      { error: "Supabase belum dikonfigurasi pada server ini.", mode: "local" },
+      { error: "Konfigurasi write server Supabase belum tersedia.", mode: "local" },
       { status: 503 }
     );
   }
@@ -117,6 +118,10 @@ export async function POST(request: NextRequest) {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Format permintaan tidak valid." }, { status: 400 });
+  }
+
+  if (typeof body.website === "string" && body.website.trim().length > 0) {
+    return NextResponse.json({ mode: "supabase", ok: true }, { status: 201 });
   }
 
   const area = sanitizeText(body.area, 80);
@@ -172,10 +177,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const supabase = getSupabaseServerClient();
+  const supabase = getSupabaseAdminClient();
   if (!supabase) {
     return NextResponse.json(
-      { error: "Supabase belum dikonfigurasi.", mode: "local" },
+      { error: "Konfigurasi write server Supabase belum tersedia.", mode: "local" },
       { status: 503 }
     );
   }
