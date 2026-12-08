@@ -1,5 +1,5 @@
-import { LINE_MAP } from "./transitData";
-import { RouteLeg } from "./types";
+import { LINE_MAP, STATION_MAP } from "./transitData";
+import { RouteLeg, RouteOption } from "./types";
 
 export interface PlatformGuidance {
   platform: string;
@@ -207,31 +207,116 @@ function parseClockToMin(clock: string): number {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
+function formatMinOfDay(totalMin: number): string {
+  const norm = ((totalMin % 1440) + 1440) % 1440;
+  const h = Math.floor(norm / 60);
+  const m = norm % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export interface StationDepartureWindow {
+  is24h: boolean;
+  firstAtStation: string;
+  lastAtStation: string;
+  firstMinutesOfDay: number;
+  lastMinutesOfDay: number;
+  offsetMinutes: number;
+}
+
 /**
- * Returns a countdown alert when departing within 2 hours of the line's last train/bus,
- * helping commuters avoid getting stranded late at night.
+ * Estimates first & last departure passing a specific boarding station on a line,
+ * accounting for cumulative travel offset from the starting terminus in the travel direction.
+ */
+export function getStationDepartureWindow(
+  lineId: string,
+  fromStationId?: string,
+  toStationId?: string
+): StationDepartureWindow | null {
+  const line = LINE_MAP[lineId];
+  if (!line) return null;
+
+  if (line.operatingHours.toLowerCase().includes("24 jam")) {
+    return {
+      is24h: true,
+      firstAtStation: "00:00",
+      lastAtStation: "24:00",
+      firstMinutesOfDay: 0,
+      lastMinutesOfDay: 1440,
+      offsetMinutes: 0,
+    };
+  }
+
+  const baseFirst = parseClockToMin(line.firstDeparture);
+  const baseLast = parseClockToMin(line.lastDeparture);
+  if (baseLast === 0) return null;
+
+  let offset = 0;
+  if (fromStationId && line.stops.length > 1) {
+    const fromIdx = line.stops.findIndex((s) => s.stationId === fromStationId);
+    const toIdx = toStationId
+      ? line.stops.findIndex((s) => s.stationId === toStationId)
+      : -1;
+
+    if (fromIdx >= 0) {
+      const forward = toIdx < 0 || fromIdx <= toIdx;
+      if (forward) {
+        for (let i = 1; i <= fromIdx; i++) {
+          offset += line.stops[i].minutesFromPrev;
+        }
+      } else {
+        for (let i = line.stops.length - 1; i > fromIdx; i--) {
+          offset += line.stops[i].minutesFromPrev;
+        }
+      }
+    }
+  }
+
+  // Cap offset conservatively so late-night terminus offsets stay realistic
+  const safeOffset = Math.min(offset, 75);
+  const firstMinutesOfDay = baseFirst + safeOffset;
+  const lastMinutesOfDay = baseLast + safeOffset;
+
+  return {
+    is24h: false,
+    firstAtStation: formatMinOfDay(firstMinutesOfDay),
+    lastAtStation: formatMinOfDay(lastMinutesOfDay),
+    firstMinutesOfDay,
+    lastMinutesOfDay,
+    offsetMinutes: safeOffset,
+  };
+}
+
+/**
+ * Returns a countdown alert when departing within 2 hours of the line's last train/bus
+ * passing the actual boarding station.
  */
 export function getLastServiceAlert(
   lineId: string,
-  departureDate: Date | null
+  departureDate: Date | null,
+  fromStationId?: string,
+  toStationId?: string
 ): LastServiceAlert | null {
   if (!departureDate) return null;
-  const line = LINE_MAP[lineId];
-  if (!line) return null;
-  if (line.operatingHours.toLowerCase().includes("24 jam")) return null;
+  const win = getStationDepartureWindow(lineId, fromStationId, toStationId);
+  if (!win || win.is24h) return null;
 
   const nowMin = departureDate.getHours() * 60 + departureDate.getMinutes();
-  const lastMin = parseClockToMin(line.lastDeparture);
-  if (lastMin === 0) return null;
+  const normalizedNow = nowMin < 4 * 60 + 30 ? nowMin + 1440 : nowMin;
+  const normalizedLast =
+    win.lastMinutesOfDay < 4 * 60 + 30
+      ? win.lastMinutesOfDay + 1440
+      : win.lastMinutesOfDay;
 
-  const diff = lastMin - nowMin;
-  if (diff > 120 || nowMin < 18 * 60) return null;
+  const diff = normalizedLast - normalizedNow;
+  if (diff > 120 || (nowMin < 18 * 60 && nowMin >= 4 * 60 + 30)) return null;
+
+  const stationNote = win.offsetMinutes > 0 ? " (est. lewat stasiun ini)" : "";
 
   if (diff <= 0) {
     return {
       severity: "closed",
-      text: `Layanan berakhir pukul ${line.lastDeparture} WIB — pertimbangkan rute AMARI 24 jam.`,
-      lastDeparture: line.lastDeparture,
+      text: `Layanan berakhir ±${win.lastAtStation} WIB${stationNote} — pertimbangkan rute AMARI 24 jam.`,
+      lastDeparture: win.lastAtStation,
       minutesLeft: 0,
     };
   }
@@ -239,16 +324,16 @@ export function getLastServiceAlert(
   if (diff <= 45) {
     return {
       severity: "urgent",
-      text: `Keberangkatan terakhir ±${diff} mnt lagi (${line.lastDeparture} WIB) — segera menuju peron.`,
-      lastDeparture: line.lastDeparture,
+      text: `Keberangkatan terakhir ±${diff} mnt lagi (±${win.lastAtStation} WIB${stationNote}) — segera menuju peron.`,
+      lastDeparture: win.lastAtStation,
       minutesLeft: diff,
     };
   }
 
   return {
     severity: "warning",
-    text: `Jadwal terakhir pukul ${line.lastDeparture} WIB (±${diff} mnt lagi).`,
-    lastDeparture: line.lastDeparture,
+    text: `Jadwal terakhir ±${win.lastAtStation} WIB${stationNote} (±${diff} mnt lagi).`,
+    lastDeparture: win.lastAtStation,
     minutesLeft: diff,
   };
 }
@@ -305,46 +390,54 @@ export function evaluateRouteLateNightGuard(
     const line = LINE_MAP[leg.lineId];
     if (!line) continue;
 
-    if (line.operatingHours.toLowerCase().includes("24 jam")) {
+    const win = getStationDepartureWindow(
+      leg.lineId,
+      leg.fromStationId,
+      leg.toStationId
+    );
+    if (!win) continue;
+
+    if (win.is24h) {
       amariCount += 1;
       continue;
     }
 
-    const firstMin = parseClockToMin(line.firstDeparture);
-    const lastMin = parseClockToMin(line.lastDeparture);
-    if (lastMin === 0) continue;
-
     // Normalize after-midnight boarding (00:00-04:29 -> 1440..1709) when comparing to evening lastDeparture
     const normalizedBoard =
       boardMinRaw < 4 * 60 + 30 ? boardMinRaw + 1440 : boardMinRaw;
-    const normalizedLast = lastMin < 4 * 60 + 30 ? lastMin + 1440 : lastMin;
+    const normalizedLast =
+      win.lastMinutesOfDay < 4 * 60 + 30
+        ? win.lastMinutesOfDay + 1440
+        : win.lastMinutesOfDay;
 
     const diff = normalizedLast - normalizedBoard;
-    const boardH = Math.floor((boardMinRaw % 1440) / 60);
-    const boardM = boardMinRaw % 60;
-    const boardClock = `${String(boardH).padStart(2, "0")}:${String(boardM).padStart(2, "0")}`;
+    const boardClock = formatMinOfDay(boardMinRaw);
 
-    if (diff <= 0 || (boardMinRaw < firstMin && startMinOfDay < firstMin)) {
+    if (
+      diff <= 0 ||
+      (boardMinRaw < win.firstMinutesOfDay &&
+        startMinOfDay < win.firstMinutesOfDay)
+    ) {
       if (!worstClosed) {
         worstClosed = {
-          lineName: line.name,
-          lastDeparture: line.lastDeparture,
+          lineName: `${line.name} dari ${leg.fromStationName}`,
+          lastDeparture: win.lastAtStation,
           boardClock,
         };
       }
     } else if (diff <= 45) {
       if (!worstUrgent || diff < worstUrgent.minutesLeft) {
         worstUrgent = {
-          lineName: line.name,
-          lastDeparture: line.lastDeparture,
+          lineName: `${line.name} dari ${leg.fromStationName}`,
+          lastDeparture: win.lastAtStation,
           minutesLeft: diff,
         };
       }
     } else if (diff <= 90) {
       if (!worstWarning || diff < worstWarning.minutesLeft) {
         worstWarning = {
-          lineName: line.name,
-          lastDeparture: line.lastDeparture,
+          lineName: `${line.name} dari ${leg.fromStationName}`,
+          lastDeparture: win.lastAtStation,
           minutesLeft: diff,
         };
       }
@@ -394,4 +487,50 @@ export function evaluateRouteLateNightGuard(
   }
 
   return null;
+}
+
+export interface RouteAccessibilitySummary {
+  isLiftFriendly: boolean;
+  liftCount: number;
+  checkedCount: number;
+}
+
+/**
+ * Checks whether boarding, alighting, and transfer hubs along a route have
+ * Lift / Eskalator facilities (helpful for wheelchairs, strollers & seniors).
+ */
+export function evaluateRouteAccessibility(
+  route: RouteOption
+): RouteAccessibilitySummary {
+  const keyStationIds = new Set<string>();
+  let allTransfersCovered = true;
+
+  for (const leg of route.legs) {
+    if (leg.type === "ride") {
+      keyStationIds.add(leg.fromStationId);
+      keyStationIds.add(leg.toStationId);
+    } else if (leg.type === "transfer") {
+      keyStationIds.add(leg.fromStationId);
+      keyStationIds.add(leg.toStationId);
+      if (!leg.covered) allTransfersCovered = false;
+    }
+  }
+
+  let liftCount = 0;
+  let checkedCount = 0;
+  for (const id of keyStationIds) {
+    const st = STATION_MAP[id];
+    if (!st) continue;
+    checkedCount += 1;
+    if (st.facilities?.includes("Lift / Eskalator")) {
+      liftCount += 1;
+    }
+  }
+
+  return {
+    isLiftFriendly:
+      checkedCount > 0 && liftCount === checkedCount && allTransfersCovered,
+    liftCount,
+    checkedCount,
+  };
 }

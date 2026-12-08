@@ -187,8 +187,26 @@ Tanpa konfigurasi Supabase, fitur laporan otomatis berjalan di **Mode Lokal (`lo
    ```env
    NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
    NEXT_PUBLIC_SUPABASE_ANON_KEY=<supabase-anon-or-publishable-key>
+   SUPABASE_SERVICE_ROLE_KEY=<supabase-service-role-key-server-only>
    ```
+   *(Seluruh operasi tulis laporan, saran, dan upvote hanya dieksekusi di server API menggunakan `SUPABASE_SERVICE_ROLE_KEY` setelah melewati validasi rate-limit, honeypot, dan filter kata kasar — policy `INSERT/UPDATE/DELETE` untuk `anon` ditutup total di RLS.)*
 4. Deploy ulang di Vercel — badge pada tab **Info Live** otomatis berubah menjadi **Live Global**.
+
+---
+
+## Public Read-Only API (untuk Mobile Apps & Kontributor Open-Source)
+
+JaboTransit menyediakan endpoint JSON read-only yang di-cache di Vercel Edge CDN (mendukung CORS `Access-Control-Allow-Origin: *`) sehingga pengembang aplikasi mobile (Flutter, React Native, Kotlin, Swift) dapat mengunduh data jaringan resmi dan menghitung rute secara lokal (offline-first) tanpa membebani server:
+
+| Endpoint | Format & Cache | Isi Data |
+| :--- | :--- | :--- |
+| `GET /api/v1/network` | Static JSON (`s-maxage=86400`) | 8 moda, 192 stasiun/halte inti, 43 koridor utama, transfer links & 12 tujuan populer |
+| `GET /data/tj-gtfs-network.json` | Static CDN JSON | 241 rute & 7.045 titik halte resmi GTFS Transjakarta + Mikrotrans JAK |
+| `GET /data/core-road-shapes.json` | Static CDN JSON | Geometri jalan asli untuk 31 koridor bus & Mikrotrans |
+| `GET /api/live-info` | Edge Cache (`s-maxage=60`) | Jam WIB, status operasional & cuaca Jabodetabek real-time |
+| `GET /api/reports` | Edge Cache (`s-maxage=10`) | Feed read-only laporan kondisi lapangan 24 jam terakhir |
+
+*Tip integrasi mobile:* Unduh `/api/v1/network` sekali per hari lalu simpan secara lokal di perangkat, dan porting logika pencarian rute dari [`src/lib/routing.ts`](src/lib/routing.ts) agar aplikasi tetap cepat & dapat bekerja offline.
 
 ---
 

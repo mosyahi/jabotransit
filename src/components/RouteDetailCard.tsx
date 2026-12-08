@@ -39,9 +39,11 @@ import {
 } from "@/lib/routing";
 import { LocationPoint, RouteOption, RoutePriority } from "@/lib/types";
 import {
+  evaluateRouteAccessibility,
   evaluateRouteLateNightGuard,
   getLastServiceAlert,
   getPlatformGuidance,
+  getStationDepartureWindow,
 } from "@/lib/commuterTips";
 import {
   formatReportAgeId,
@@ -95,11 +97,23 @@ function RouteDetailCard({
   const [expandedStops, setExpandedStops] = useState<Record<number, boolean>>(
     {}
   );
-  const [copiedKind, setCopiedKind] = useState<"text" | "link" | null>(null);
+  const [copiedKind, setCopiedKind] = useState<
+    "text" | "link" | "budget" | null
+  >(null);
 
   const lateNightGuard = useMemo(
     () => evaluateRouteLateNightGuard(route.legs, departureTime),
     [route.legs, departureTime]
+  );
+
+  const accessibility = useMemo(
+    () => evaluateRouteAccessibility(route),
+    [route]
+  );
+
+  const monthlyCo2SavedKg = Math.max(
+    1,
+    Math.round(route.totalDistanceKm * 0.12 * 44)
   );
 
   const shareUrl = useMemo(() => {
@@ -256,6 +270,15 @@ function RouteDetailCard({
                 <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-900 border border-sky-200">
                   <Umbrella className="w-3 h-3" />
                   Teduh &amp; Minim Jalan
+                </span>
+              )}
+              {accessibility.isLiftFriendly && (
+                <span
+                  className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200"
+                  title="Seluruh stasiun naik, turun, dan transit pada rute ini dilengkapi Lift / Eskalator"
+                >
+                  <ShieldCheck className="w-3 h-3" />
+                  Ramah Lift
                 </span>
               )}
               {route.isNightAmariMode && (
@@ -817,7 +840,17 @@ function RouteDetailCard({
                 leg.fromStationId,
                 leg.directionLabel
               );
-              const lastService = getLastServiceAlert(leg.lineId, departureTime);
+              const stationWindow = getStationDepartureWindow(
+                leg.lineId,
+                leg.fromStationId,
+                leg.toStationId
+              );
+              const lastService = getLastServiceAlert(
+                leg.lineId,
+                departureTime,
+                leg.fromStationId,
+                leg.toStationId
+              );
 
               return (
                 <div
@@ -869,6 +902,15 @@ function RouteDetailCard({
                       <div>
                         {leg.directionLabel} | Interval ±{leg.headwayMinutes} mnt
                       </div>
+                      {stationWindow && !stationWindow.is24h && (
+                        <div className="text-[10.5px] text-zinc-500 tabular-nums">
+                          Est. lewat {leg.fromStationName}:{" "}
+                          <span className="font-semibold text-zinc-700">
+                            {stationWindow.firstAtStation} –{" "}
+                            {stationWindow.lastAtStation} WIB
+                          </span>
+                        </div>
+                      )}
                       <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-zinc-600 tabular-nums">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="w-3 h-3 text-zinc-400" />
@@ -1051,13 +1093,48 @@ function RouteDetailCard({
             </div>
 
             {taxiSavings > 5000 && (
-              <div className="text-[11px] text-zinc-600 bg-emerald-50/70 border border-emerald-200/80 rounded-md px-2.5 py-1.5 tabular-nums">
-                Estimasi hemat sekitar{" "}
-                <strong className="text-emerald-800">
-                  {formatRupiah(taxiSavings)}
-                </strong>{" "}
-                per jalan dibanding taksi online (est.{" "}
-                {formatRupiah(route.fare.estimatedTaxiComparison)}).
+              <div className="text-[11px] text-zinc-700 bg-emerald-50/75 border border-emerald-200/80 rounded-lg px-2.5 py-2 space-y-1.5 tabular-nums">
+                <div className="leading-relaxed">
+                  Hemat sekitar{" "}
+                  <strong className="text-emerald-800">
+                    {formatRupiah(taxiSavings * 44)}/bln
+                  </strong>{" "}
+                  ({formatRupiah(taxiSavings)}/jalan vs taksi online) dan kurangi
+                  emisi{" "}
+                  <strong className="text-emerald-800">
+                    ±{monthlyCo2SavedKg} kg CO₂/bln
+                  </strong>
+                  .
+                </div>
+                <button
+                  type="button"
+                  onClick={async (e) => {
+                    e.stopPropagation();
+                    const originLabel = originPoint?.name ?? "Asal";
+                    const destLabel = destPoint?.name ?? "Tujuan";
+                    const summary = `Hitung ongkos komuter di JaboTransit (${originLabel} → ${destLabel}):\n- Sekali jalan: ${formatRupiah(route.fare.finalTotal)} (${formatDuration(route.totalMinutes)})\n- PP 22 hari kerja: ${formatRupiah(route.fare.monthlyWorkdaysTotal)}/bln\n- Estimasi hemat vs taksi online: ±${formatRupiah(taxiSavings * 44)}/bln & ±${monthlyCo2SavedKg} kg CO₂\nCek rute kamu: ${shareUrl}`;
+                    try {
+                      await navigator.clipboard.writeText(summary);
+                      setCopiedKind("budget");
+                      setTimeout(() => setCopiedKind(null), 2000);
+                    } catch {
+                      // ignore clipboard restriction
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-emerald-300 hover:border-emerald-700 text-emerald-900 text-[10.5px] font-bold transition"
+                >
+                  {copiedKind === "budget" ? (
+                    <>
+                      <Check className="w-3 h-3 text-emerald-700" />
+                      Ringkasan Hemat Tersalin
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3 text-emerald-700" />
+                      Salin Ringkasan Hemat Bulanan
+                    </>
+                  )}
+                </button>
               </div>
             )}
 
