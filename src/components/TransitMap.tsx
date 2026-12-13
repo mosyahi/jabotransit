@@ -81,22 +81,22 @@ interface TransitMapProps {
   clearVehicleNonce?: number;
 }
 
-type MapTheme = "positron" | "liberty" | "fiord";
+type MapTheme = "voyager" | "positron" | "dark";
 
 const MAP_STYLES: Record<MapTheme, { label: string; url: string; dark: boolean }> = {
+  voyager: {
+    label: "Standar",
+    url: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
+    dark: false,
+  },
   positron: {
     label: "Bersih",
-    url: "https://tiles.openfreemap.org/styles/positron",
+    url: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
     dark: false,
   },
-  liberty: {
-    label: "Detail",
-    url: "https://tiles.openfreemap.org/styles/liberty",
-    dark: false,
-  },
-  fiord: {
+  dark: {
     label: "Malam",
-    url: "https://tiles.openfreemap.org/styles/fiord",
+    url: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
     dark: true,
   },
 };
@@ -272,12 +272,18 @@ function ensure3DBuildingsLayer(
   const style = map.getStyle();
   if (!style || !style.sources) return;
 
-  // Hide any built-in style fill-extrusion layer (e.g. OpenFreeMap liberty's `building-3d`)
+  // Hide any built-in style fill-extrusion layer & CARTO's shifted 2D `building-top` shadow
   // so 2D stays crisp flat 2D and 3D renders our vibrant multi-color buildings without Z-fighting.
   for (const l of style.layers ?? []) {
     if (l.type === "fill-extrusion" && l.id !== layerId) {
       try {
         map.setLayoutProperty(l.id, "visibility", "none");
+      } catch {
+        // ignore immutable layers
+      }
+    } else if (l.id === "building-top") {
+      try {
+        map.setLayoutProperty(l.id, "visibility", enabled ? "none" : "visible");
       } catch {
         // ignore immutable layers
       }
@@ -297,14 +303,31 @@ function ensure3DBuildingsLayer(
   });
   if (!vectorSourceId) return;
 
+  // Detect exact building source & source-layer dynamically (CARTO Protomaps uses "buildings", OpenFreeMap uses "building")
+  const refBldLayer = style.layers?.find(
+    (l) =>
+      "source-layer" in l &&
+      (l["source-layer"] === "buildings" || l["source-layer"] === "building")
+  );
+  const bldSource =
+    (refBldLayer && "source" in refBldLayer && typeof refBldLayer.source === "string"
+      ? refBldLayer.source
+      : null) || vectorSourceId;
+  const bldSourceLayer =
+    (refBldLayer &&
+    "source-layer" in refBldLayer &&
+    typeof refBldLayer["source-layer"] === "string"
+      ? refBldLayer["source-layer"]
+      : null) || "buildings";
+
   const firstSymbolId = style.layers?.find(
     (l) => l.type === "symbol" && l.layout && "text-field" in l.layout
   )?.id;
 
   const heightExpr: maplibregl.ExpressionSpecification = [
     "coalesce",
-    ["get", "render_height"],
     ["get", "height"],
+    ["get", "render_height"],
     8,
   ];
   const idBucket6: maplibregl.ExpressionSpecification = [
@@ -323,8 +346,8 @@ function ensure3DBuildingsLayer(
       {
         id: layerId,
         type: "fill-extrusion",
-        source: vectorSourceId,
-        "source-layer": "building",
+        source: bldSource,
+        "source-layer": bldSourceLayer,
         minzoom: 13.0,
         paint: {
           "fill-extrusion-color": isDark
@@ -398,6 +421,7 @@ function ensure3DBuildingsLayer(
           ],
           "fill-extrusion-base": [
             "coalesce",
+            ["get", "min_height"],
             ["get", "render_min_height"],
             0,
           ],
@@ -507,7 +531,7 @@ function TransitMap({
   const mapPickModeRef = useRef(mapPickLabel);
   mapPickModeRef.current = mapPickLabel;
 
-  const [mapTheme, setMapTheme] = useState<MapTheme>("liberty");
+  const [mapTheme, setMapTheme] = useState<MapTheme>("voyager");
   const [mapReady, setMapReady] = useState(false);
   const [showLegend, setShowLegend] = useState(false);
   const [is3D, setIs3D] = useState(false);
@@ -1108,7 +1132,7 @@ function TransitMap({
           "symbol-placement": "line",
           "symbol-spacing": 250,
           "text-field": ["get", "code"],
-          "text-font": ["Noto Sans Bold"],
+          "text-font": ["Open Sans Bold"],
           "text-size": 10,
           "text-rotation-alignment": "viewport",
           "text-pitch-alignment": "viewport",
@@ -1182,7 +1206,7 @@ function TransitMap({
         ],
         layout: {
           "text-field": ["get", "shortLabel"],
-          "text-font": ["Noto Sans Bold"],
+          "text-font": ["Open Sans Bold"],
           "text-size": ["interpolate", ["linear"], ["zoom"], 11.2, 10.5, 14, 12],
           "text-offset": [0, 1.15],
           "text-anchor": "top",
@@ -1205,7 +1229,7 @@ function TransitMap({
         filter: ["==", ["get", "isHub"], 0],
         layout: {
           "text-field": ["get", "shortLabel"],
-          "text-font": ["Noto Sans Regular"],
+          "text-font": ["Open Sans Regular"],
           "text-size": 10.5,
           "text-offset": [0, 1.05],
           "text-anchor": "top",
@@ -1448,14 +1472,16 @@ function TransitMap({
             "interpolate",
             ["linear"],
             ["zoom"],
-            10,
-            0.78,
+            9.5,
+            0.46,
+            11.2,
+            0.72,
             12.5,
-            0.96,
+            0.94,
             15,
-            1.14,
+            1.12,
             18,
-            1.24,
+            1.22,
           ],
         },
         paint: {
@@ -1480,7 +1506,7 @@ function TransitMap({
         minzoom: 11.8,
         layout: {
           "text-field": ["get", "lineCode"],
-          "text-font": ["Noto Sans Bold"],
+          "text-font": ["Open Sans Bold"],
           "text-size": 10,
           "text-offset": [0, -1.55],
           "text-anchor": "bottom",
@@ -1500,7 +1526,7 @@ function TransitMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: MAP_STYLES.liberty.url,
+      style: MAP_STYLES.voyager.url,
       center: QUICK_AREAS[0].center,
       zoom: QUICK_AREAS[0].zoom,
       maxPitch: 74,
@@ -2217,21 +2243,21 @@ function TransitMap({
           type="button"
           onClick={() =>
             setMapTheme((prev) =>
-              prev === "positron"
-                ? "liberty"
-                : prev === "liberty"
-                ? "fiord"
-                : "positron"
+              prev === "voyager"
+                ? "positron"
+                : prev === "positron"
+                ? "dark"
+                : "voyager"
             )
           }
           title={`Ganti tema peta (Saat ini: ${MAP_STYLES[mapTheme].label})`}
           aria-label="Ganti tema peta"
           className="p-2 rounded-xl bg-white/95 backdrop-blur border border-zinc-200 shadow-sm text-zinc-800 active:scale-95 transition"
         >
-          {mapTheme === "positron" ? (
-            <Sun className="w-3.5 h-3.5" />
-          ) : mapTheme === "liberty" ? (
+          {mapTheme === "voyager" ? (
             <MapIcon className="w-3.5 h-3.5" />
+          ) : mapTheme === "positron" ? (
+            <Sun className="w-3.5 h-3.5" />
           ) : (
             <Moon className="w-3.5 h-3.5" />
           )}
@@ -2296,9 +2322,9 @@ function TransitMap({
         <div className="bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm flex items-center gap-0.5">
           {(
             [
+              { id: "voyager", label: "Standar", icon: MapIcon },
               { id: "positron", label: "Bersih", icon: Sun },
-              { id: "liberty", label: "Detail", icon: MapIcon },
-              { id: "fiord", label: "Malam", icon: Moon },
+              { id: "dark", label: "Malam", icon: Moon },
             ] as const
           ).map(({ id, label, icon: Icon }) => {
             const active = mapTheme === id;

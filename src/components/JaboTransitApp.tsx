@@ -31,6 +31,7 @@ import {
   Moon,
   Navigation,
   Network,
+  ParkingSquare,
   Plus,
   Radio,
   RefreshCw,
@@ -88,6 +89,7 @@ import {
   POPULAR_DESTINATIONS,
   destinationToLocationPoint,
 } from "@/lib/popularDestinations";
+import { getParkAndRideInfo } from "@/lib/parkAndRide";
 
 const LiveTripNavigator = dynamic(() => import("./LiveTripNavigator"), {
   ssr: false,
@@ -949,6 +951,10 @@ export default function JaboTransitApp() {
   );
   const selectedStationTransfers = useMemo(
     () => (selectedStationId ? getTransfersForStation(selectedStationId) : []),
+    [selectedStationId]
+  );
+  const selectedStationParking = useMemo(
+    () => getParkAndRideInfo(selectedStationId),
     [selectedStationId]
   );
 
@@ -2921,6 +2927,12 @@ export default function JaboTransitApp() {
                       BARU 2026
                     </span>
                   )}
+                  {selectedStationParking && (
+                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold bg-sky-500 text-white px-1.5 py-0.5 rounded">
+                      <ParkingSquare className="w-2.5 h-2.5" />
+                      PARK &amp; RIDE
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] text-zinc-300 mt-0.5">
                   {selectedStation.area}
@@ -2981,6 +2993,43 @@ export default function JaboTransitApp() {
                     </div>
                   </div>
                 )}
+
+              {selectedStationParking && (
+                <div className="rounded-lg bg-sky-50/80 border border-sky-200 p-2.5 text-[11px] text-sky-950 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-extrabold text-sky-950 inline-flex items-center gap-1.5">
+                      <ParkingSquare className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                      <span>Park &amp; Ride (Parkir Motor/Mobil)</span>
+                    </div>
+                    <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-white border border-sky-200 text-sky-800 shrink-0">
+                      {selectedStationParking.overnight ? "Bisa Inap" : "Harian"}
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] text-sky-900">
+                    <span className="font-semibold">{selectedStationParking.operator}</span>
+                    {" · "}
+                    <span>{selectedStationParking.walkToGate}</span>
+                  </div>
+                  <div className="text-[10.5px] text-sky-900/90 leading-snug">
+                    {selectedStationParking.location}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1 pt-1 border-t border-sky-200/70 text-[10.5px]">
+                    <div>
+                      <span className="font-bold text-sky-950">Motor:</span>{" "}
+                      {selectedStationParking.motorRate}
+                    </div>
+                    {selectedStationParking.carRate && (
+                      <div>
+                        <span className="font-bold text-sky-950">Mobil:</span>{" "}
+                        {selectedStationParking.carRate}
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-sky-800 leading-relaxed pt-0.5">
+                    Tips: {selectedStationParking.tip}
+                  </p>
+                </div>
+              )}
 
               {selectedStation.peakNote && (
                 <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-950 flex items-start gap-2">
