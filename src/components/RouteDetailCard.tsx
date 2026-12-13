@@ -16,11 +16,13 @@ import {
   CreditCard,
   ExternalLink,
   Footprints,
+  ImageDown,
   Link2,
   MapPin,
   MessageCircle,
   Moon,
   Navigation,
+  ParkingSquare,
   Radio,
   Receipt,
   Repeat,
@@ -51,6 +53,8 @@ import {
   formatReportAgeId,
   MatchedRouteAlert,
 } from "@/lib/liveReportMatcher";
+import { getParkAndRideInfo } from "@/lib/parkAndRide";
+import { shareOrDownloadRouteCardPng } from "@/lib/routeShareCard";
 
 interface RouteDetailCardProps {
   route: RouteOption;
@@ -100,8 +104,17 @@ function RouteDetailCard({
     {}
   );
   const [copiedKind, setCopiedKind] = useState<
-    "text" | "link" | "budget" | null
+    "text" | "link" | "budget" | "png" | null
   >(null);
+  const [pngBusy, setPngBusy] = useState(false);
+
+  const originParking = useMemo(() => {
+    const firstRide = route.legs.find((l) => l.type === "ride");
+    if (!firstRide || firstRide.type !== "ride") return null;
+    const info = getParkAndRideInfo(firstRide.fromStationId);
+    if (!info) return null;
+    return { stationName: firstRide.fromStationName, info };
+  }, [route.legs]);
 
   const lateNightGuard = useMemo(
     () => evaluateRouteLateNightGuard(route.legs, departureTime),
@@ -150,6 +163,29 @@ function RouteDetailCard({
       window.dispatchEvent(new Event("jabotran:gratitude"));
     } catch {
       // fallback for restricted clipboard contexts
+    }
+  };
+
+  const handleShareCardPng = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!originPoint || !destPoint || pngBusy) return;
+    setPngBusy(true);
+    try {
+      const result = await shareOrDownloadRouteCardPng({
+        origin: originPoint,
+        destination: destPoint,
+        viaPoints,
+        route,
+        departureTime,
+        isLiftFriendly: accessibility.isLiftFriendly,
+      });
+      if (result === "shared" || result === "downloaded") {
+        setCopiedKind("png");
+        setTimeout(() => setCopiedKind(null), 2400);
+        window.dispatchEvent(new Event("jabotran:gratitude"));
+      }
+    } finally {
+      setPngBusy(false);
     }
   };
 
@@ -467,15 +503,34 @@ function RouteDetailCard({
             </button>
           )}
 
-          {/* Quick Share Actions (WhatsApp + Copy Guide + Copy Shareable URL) */}
-          <div className="grid grid-cols-3 gap-1.5">
+          {/* Quick Share Actions (WhatsApp + PNG Card for WA/IG/X + Copy Text + Copy URL) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
             <button
               type="button"
               onClick={handleOpenWhatsApp}
               className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
-              Kirim WA
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>Kirim WA</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareCardPng}
+              disabled={pngBusy}
+              title="Buat & bagikan kartu rute gambar PNG untuk WA, IG Story, atau X"
+              className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white text-[11px] font-bold transition"
+            >
+              {copiedKind === "png" ? (
+                <>
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>PNG Siap</span>
+                </>
+              ) : (
+                <>
+                  <ImageDown className="w-3.5 h-3.5 shrink-0" />
+                  <span>{pngBusy ? "Membuat..." : "Kartu PNG"}</span>
+                </>
+              )}
             </button>
             <button
               type="button"
@@ -484,13 +539,13 @@ function RouteDetailCard({
             >
               {copiedKind === "text" ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-emerald-700" />
-                  Tersalin
+                  <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>Tersalin</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-zinc-500" />
-                  Salin Teks
+                  <Copy className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                  <span>Salin Teks</span>
                 </>
               )}
             </button>
@@ -501,17 +556,41 @@ function RouteDetailCard({
             >
               {copiedKind === "link" ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-emerald-700" />
-                  Tersalin
+                  <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>Tersalin</span>
                 </>
               ) : (
                 <>
-                  <Link2 className="w-3.5 h-3.5 text-zinc-500" />
-                  Salin Link
+                  <Link2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                  <span>Salin Link</span>
                 </>
               )}
             </button>
           </div>
+
+          {/* Origin Station Park & Ride Quick Info (if starting station supports motor/car parking) */}
+          {originParking && (
+            <div className="rounded-xl bg-sky-50/80 border border-sky-200 px-3 py-2 text-[11px] text-sky-950 space-y-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold inline-flex items-center gap-1.5 truncate">
+                  <ParkingSquare className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                  <span className="truncate">
+                    Park &amp; Ride di {originParking.stationName}
+                  </span>
+                </span>
+                <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-white border border-sky-200 text-sky-800 shrink-0">
+                  {originParking.info.overnight ? "Bisa Inap" : "Harian"}
+                </span>
+              </div>
+              <div className="text-[10.5px] text-sky-900 leading-snug">
+                <span className="font-semibold">Motor:</span>{" "}
+                {originParking.info.motorRate}
+                {originParking.info.carRate
+                  ? ` · Mobil: ${originParking.info.carRate}`
+                  : ""}
+              </div>
+            </div>
+          )}
 
           {/* Smart Live Community Alerts matching stations/corridors on THIS route */}
           {liveAlerts.length > 0 && (
