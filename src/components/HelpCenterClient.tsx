@@ -66,12 +66,13 @@ const GUIDE_ITEMS = [
   {
     step: "02",
     icon: Network,
-    title: "Peta Geografis & Peta Skematik Rel",
+    title: "Peta 3D, Animasi Armada & Peta Skematik Rel",
     summary:
-      "Di kanan atas peta, beralih kapan saja antara Peta (jalur jalan asli & semua halte) dan Skematik (diagram rel 100% lokal yang ringan & tajam).",
+      "Di kanan atas peta, beralih kapan saja antara Peta Geografis (lengkap tombol gedung 3D, animasi armada simulasi jadwal KRL/MRT/LRT/TJ, dan tombol Ikuti Armada) dengan Peta Skematik Rel (diagram SVG 100% lokal).",
     tips: [
+      "Klik tombol 3D untuk melihat gedung-gedung Jakarta dalam perspektif 3D, dan tombol Armada + 1×/5×/10× untuk menghidupkan atau mematikan animasi simulasi jadwal.",
+      "Buka Tab Rute → Titik Temu untuk mencari stasiun ketemuan paling adil bagi 2 orang, atau Tab Jalur → Sekitar Peta untuk melihat halte di sekitar posisi peta.",
       "Di HP, cubit layar dengan 2 jari untuk zoom in/out dan ketuk 2x pada Peta Skematik.",
-      "Ketuk stasiun atau halte mana pun untuk melihat koridor, fasilitas, tips pintu keluar, dan transit jalan kaki.",
     ],
   },
   {
@@ -183,6 +184,10 @@ const FAQ_ITEMS = [
   {
     q: "Bagaimana cara menyimpan lokasi Rumah, Kantor, atau Kampus 1-klik?",
     a: "Isi terlebih dahulu alamat/stasiun di kolom Asal (A) atau Tujuan (B), lalu gulir ke blok Lokasi Rutin (1-Klik), ketuk slot Rumah, Kantor, atau Kampus, dan pilih Pakai Asal (A) atau Pakai Tujuan (B). Data tersimpan aman secara lokal di perangkat Anda tanpa perlu akun.",
+  },
+  {
+    q: "Apakah animasi kereta dan bus yang bergerak di peta merupakan posisi GPS asli?",
+    a: "Animasi armada di peta adalah Simulasi Jadwal berbasis rute resmi, jam operasional WIB, dan interval headway tiap koridor (bukan GPS langsung dari kereta/bus karena operator belum membuka API GPS publik gratis). Fitur ini bisa dinyalakan/dimatikan kapan saja lewat tombol Armada agar hemat baterai HP.",
   },
   {
     q: "Di mana saya bisa melihat daftar lengkap semua stasiun KRL, MRT, LRT, dan halte Transjakarta?",

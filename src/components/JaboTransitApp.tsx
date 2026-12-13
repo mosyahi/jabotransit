@@ -40,6 +40,7 @@ import {
   TrainFront,
   Trash2,
   Umbrella,
+  Users,
   Wind,
   X,
 } from "lucide-react";
@@ -87,6 +88,24 @@ import {
 
 const LiveTripNavigator = dynamic(() => import("./LiveTripNavigator"), {
   ssr: false,
+});
+
+const MeetInMiddlePanel = dynamic(() => import("./MeetInMiddlePanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="rounded-xl bg-white border border-zinc-200 p-4 text-center text-xs text-zinc-500">
+      Memuat kalkulator titik temu...
+    </div>
+  ),
+});
+
+const NearbyStopsPanel = dynamic(() => import("./NearbyStopsPanel"), {
+  ssr: false,
+  loading: () => (
+    <div className="rounded-xl bg-white border border-zinc-200 p-4 text-center text-xs text-zinc-500">
+      Memuat daftar stasiun &amp; halte sekitar...
+    </div>
+  ),
 });
 
 const TransitMap = dynamic(() => import("./TransitMap"), {
@@ -309,9 +328,16 @@ export default function JaboTransitApp() {
   const [lineModeFilter, setLineModeFilter] = useState<TransitMode | "all">(
     "all"
   );
-  const [linesCatalogTab, setLinesCatalogTab] = useState<"core" | "gtfs">(
-    "core"
+  const [linesCatalogTab, setLinesCatalogTab] = useState<
+    "core" | "gtfs" | "nearby"
+  >("core");
+  const [routeToolMode, setRouteToolMode] = useState<"planner" | "meet">(
+    "planner"
   );
+  const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number }>({
+    lat: -6.2088,
+    lng: 106.8456,
+  });
   const [gtfsNetwork, setGtfsNetwork] = useState<GtfsNetworkData | null>(null);
   const [gtfsLoading, setGtfsLoading] = useState(false);
   const [selectedGtfsRoute, setSelectedGtfsRoute] =
@@ -569,7 +595,11 @@ export default function JaboTransitApp() {
   );
 
   useEffect(() => {
-    if (linesCatalogTab === "gtfs" || hasOffStationWaypoint) {
+    if (
+      linesCatalogTab === "gtfs" ||
+      linesCatalogTab === "nearby" ||
+      hasOffStationWaypoint
+    ) {
       ensureGtfsLoaded();
       return;
     }
@@ -1197,6 +1227,53 @@ export default function JaboTransitApp() {
                 </button>
               )}
 
+              {/* Compact Sub-Mode Switcher: Cari Rute vs Titik Tengah Bertemu */}
+              <div className="grid grid-cols-2 gap-1 bg-white border border-zinc-200 rounded-xl p-1">
+                <button
+                  type="button"
+                  onClick={() => setRouteToolMode("planner")}
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                    routeToolMode === "planner"
+                      ? "bg-zinc-900 text-white"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  <RouteIcon className="w-3.5 h-3.5" />
+                  <span>Cari Rute</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRouteToolMode("meet")}
+                  className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                    routeToolMode === "meet"
+                      ? "bg-zinc-900 text-white"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Titik Temu</span>
+                </button>
+              </div>
+
+              {routeToolMode === "meet" ? (
+                <MeetInMiddlePanel
+                  departureTime={effectiveDepartureDate}
+                  onFocusStation={(id) => handleFocusStation(id, true)}
+                  onApplyRoute={(origin, destStationId) => {
+                    const destPt = stationToLocationPoint(destStationId);
+                    if (destPt) {
+                      setWaypoints([origin, destPt]);
+                      setSelectedRouteIndex(0);
+                      setRouteToolMode("planner");
+                      sidebarScrollRef.current?.scrollTo({
+                        top: 0,
+                        behavior: "smooth",
+                      });
+                    }
+                  }}
+                />
+              ) : (
+                <>
               {/* Flexible Multi-Stop Origin / Waypoints / Destination Card */}
               <div className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2.5">
                 <div className="flex items-start gap-2">
@@ -2004,27 +2081,29 @@ export default function JaboTransitApp() {
                   </div>
                 </div>
               )}
+                </>
+              )}
             </>
           )}
 
           {/* ==================== TAB 2: ALL LINES EXPLORER ==================== */}
           {activeTab === "lines" && (
             <>
-              {/* Catalog Switcher: Core 8-Mode Backbone vs Full 241 Official GTFS TJ & Mikrotrans */}
-              <div className="grid grid-cols-2 gap-1 bg-white border border-zinc-200 rounded-xl p-1">
+              {/* Catalog Switcher: Core 8-Mode Backbone vs Full 241 GTFS vs Nearby Map Stops */}
+              <div className="grid grid-cols-3 gap-1 bg-white border border-zinc-200 rounded-xl p-1">
                 <button
                   type="button"
                   onClick={() => {
                     setLinesCatalogTab("core");
                     setSelectedGtfsRoute(null);
                   }}
-                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                  className={`py-1.5 px-1.5 rounded-lg text-[10.5px] font-bold transition ${
                     linesCatalogTab === "core"
                       ? "bg-zinc-900 text-white"
                       : "text-zinc-600 hover:text-zinc-900"
                   }`}
                 >
-                  Jaringan Utama ({TRANSIT_LINES.length})
+                  Utama ({TRANSIT_LINES.length})
                 </button>
                 <button
                   type="button"
@@ -2032,13 +2111,28 @@ export default function JaboTransitApp() {
                     setLinesCatalogTab("gtfs");
                     setSelectedLineId(null);
                   }}
-                  className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                  className={`py-1.5 px-1.5 rounded-lg text-[10.5px] font-bold transition ${
                     linesCatalogTab === "gtfs"
                       ? "bg-zinc-900 text-white"
                       : "text-zinc-600 hover:text-zinc-900"
                   }`}
                 >
-                  GTFS TJ &amp; JAK ({gtfsNetwork?.stats.totalRoutes ?? 241})
+                  GTFS ({gtfsNetwork?.stats.totalRoutes ?? 241})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLinesCatalogTab("nearby");
+                    setSelectedLineId(null);
+                    setSelectedGtfsRoute(null);
+                  }}
+                  className={`py-1.5 px-1.5 rounded-lg text-[10.5px] font-bold transition ${
+                    linesCatalogTab === "nearby"
+                      ? "bg-zinc-900 text-white"
+                      : "text-zinc-600 hover:text-zinc-900"
+                  }`}
+                >
+                  Sekitar Peta
                 </button>
               </div>
 
@@ -2050,7 +2144,25 @@ export default function JaboTransitApp() {
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </Link>
 
-              {linesCatalogTab === "gtfs" ? (
+              {linesCatalogTab === "nearby" ? (
+                <NearbyStopsPanel
+                  center={userGps ?? mapCenter}
+                  gtfsNetwork={gtfsNetwork}
+                  onFocusStation={(id) => handleFocusStation(id, true)}
+                  onFocusCoords={(lat, lng, zoom) => {
+                    setMapViewMode("geo");
+                    setFocusTarget({ lat, lng, zoom: zoom ?? 16, ts: Date.now() });
+                    setMobileSheet("peek");
+                  }}
+                  onSetDestination={(pt) => {
+                    setDestPoint(pt);
+                    setActiveTab("route");
+                    setRouteToolMode("planner");
+                    setSelectedRouteIndex(0);
+                    setMobileSheet("half");
+                  }}
+                />
+              ) : linesCatalogTab === "gtfs" ? (
                 <GtfsLinesExplorer
                   gtfsNetwork={gtfsNetwork}
                   loading={gtfsLoading}
@@ -2689,6 +2801,7 @@ export default function JaboTransitApp() {
             onSelectLine={handleSelectLineFromMap}
             onPickMapPoint={handlePickMapPoint}
             onCancelMapPick={handleCancelMapPick}
+            onMapCenterChange={(c) => setMapCenter({ lat: c.lat, lng: c.lng })}
           />
         </div>
 
