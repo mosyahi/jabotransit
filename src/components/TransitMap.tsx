@@ -4,11 +4,14 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import {
   Box,
+  Clock,
   Compass,
+  CreditCard,
   Crosshair,
   Gauge,
   Layers,
   Map as MapIcon,
+  MapPin,
   Moon,
   Navigation,
   Play,
@@ -20,6 +23,7 @@ import {
   buildLineCoordinates,
   buildSegmentCoordinates,
   hasCoreRoadShapes,
+  LINE_MAP,
   MODE_META,
   MODE_ORDER,
   STATION_MAP,
@@ -37,12 +41,19 @@ import {
 } from "@/lib/roadShapes";
 import {
   buildSimulationTracks,
-  buildVehicles3DGeoJson,
   computeSimulatedVehicles,
+  getPaymentMethodsForMode,
+  getVehicleStopTimeline,
+  METERS_PER_DEG_LAT,
+  METERS_PER_DEG_LNG,
   REAL_FLEET_SPECS,
   SimulatedVehicle,
   vehiclesToGeoJson,
 } from "@/lib/vehicleSimulator";
+import {
+  createWebGL3DFleetLayer,
+  Fleet3DLayerController,
+} from "@/lib/webgl3dFleet";
 
 export interface SelectedGtfsOverlay {
   route: GtfsRouteItem;
@@ -328,6 +339,63 @@ function ensure3DBuildingsLayer(
   }
 }
 
+function applySkyAtmosphere(
+  map: maplibregl.Map,
+  enabled: boolean,
+  isDark: boolean
+) {
+  try {
+    if (!enabled) {
+      map.setSky({
+        "fog-ground-blend": 0,
+        "horizon-fog-blend": 0,
+        "sky-horizon-blend": 0,
+        "atmosphere-blend": 0,
+      });
+      return;
+    }
+    map.setSky(
+      isDark
+        ? {
+            "sky-color": "#0f172a",
+            "horizon-color": "#1e293b",
+            "fog-color": "#1e293b",
+            "fog-ground-blend": 0.65,
+            "horizon-fog-blend": 0.72,
+            "sky-horizon-blend": 0.6,
+          }
+        : {
+            "sky-color": "#bae6fd",
+            "horizon-color": "#f8fafc",
+            "fog-color": "#f8fafc",
+            "fog-ground-blend": 0.55,
+            "horizon-fog-blend": 0.85,
+            "sky-horizon-blend": 0.65,
+          }
+    );
+  } catch {
+    // Gracefully skip if style does not support sky
+  }
+}
+
+function lerpBearingDeg(fromDeg: number, toDeg: number, factor: number): number {
+  const diff = ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
+  return (fromDeg + diff * factor + 360) % 360;
+}
+
+function projectAheadLngLat(
+  lng: number,
+  lat: number,
+  bearingDeg: number,
+  aheadMeters: number
+): [number, number] {
+  const rad = (bearingDeg * Math.PI) / 180;
+  return [
+    lng + (Math.sin(rad) * aheadMeters) / METERS_PER_DEG_LNG,
+    lat + (Math.cos(rad) * aheadMeters) / METERS_PER_DEG_LAT,
+  ];
+}
+
 function TransitMap({
   visibleModes,
   selectedLineId,
@@ -379,8 +447,15 @@ function TransitMap({
   const followingIdRef = useRef<string | null>(null);
   followingIdRef.current = followingVehicleId;
   const followGraceUntilRef = useRef<number>(0);
+  const chaseBearingRef = useRef<number | null>(null);
   const selectedVehicleIdRef = useRef<string | null>(null);
   selectedVehicleIdRef.current = selectedVehicle?.id ?? null;
+  const is3DRef = useRef<boolean>(false);
+  is3DRef.current = is3D;
+  const fleet3dRef = useRef<Fleet3DLayerController | null>(null);
+  if (!fleet3dRef.current) {
+    fleet3dRef.current = createWebGL3DFleetLayer("jabotran-3d-fleet");
+  }
 
   const [roadShapesVersion, setRoadShapesVersion] = useState(() =>
     hasCoreRoadShapes() ? 1 : 0
@@ -450,6 +525,8 @@ function TransitMap({
   }, [roadShapesVersion]);
 
   const isDark = MAP_STYLES[mapTheme].dark;
+  const isDarkRef = useRef<boolean>(false);
+  isDarkRef.current = isDark;
 
   // Network lines GeoJSON split into Rail/BRT (solid) and Mikrotrans/Transjabo
   const networkLines = useMemo(() => {
@@ -838,6 +915,7 @@ function TransitMap({
 
     registerVehicleSprites(map);
     ensure3DBuildingsLayer(map, data.is3D, data.isDark);
+    applySkyAtmosphere(map, data.is3D, data.isDark);
 
     if (!map.getSource("transfer-links")) {
       map.addSource("transfer-links", {
@@ -1240,27 +1318,13 @@ function TransitMap({
       });
     }
 
-    // Native WebGL 3D Multi-Part Vehicle Fleet (zoom >= 13.6: 10-car KRL, 6-car MRT/LRT, 12m TJ buses)
-    if (!map.getSource("sim-vehicles-3d")) {
-      map.addSource("sim-vehicles-3d", {
-        type: "geojson",
-        data: { type: "FeatureCollection", features: [] },
-      });
-      map.addLayer({
-        id: "sim-vehicles-3d-layer",
-        type: "fill-extrusion",
-        source: "sim-vehicles-3d",
-        minzoom: 13.55,
-        paint: {
-          "fill-extrusion-color": ["get", "color"],
-          "fill-extrusion-base": ["get", "base"],
-          "fill-extrusion-height": ["get", "height"],
-          "fill-extrusion-opacity": 0.98,
-        },
-      });
+    // Pure WebGL Procedural Low-Poly 3D Fleet & Elevated Viaducts (zoom >= 13.8)
+    if (fleet3dRef.current && !map.getLayer("jabotran-3d-fleet")) {
+      fleet3dRef.current.rebuildViaducts(simulationTracks);
+      map.addLayer(fleet3dRef.current.layer);
     }
 
-    // Schedule-Simulated Animated Fleet Layer: 2D real-livery icons (< 13.75) + corridor labels (12.6+)
+    // Schedule-Simulated Animated Fleet Layer: 2D sprites (< 13.85), invisible click target (13.7+), corridor labels (12.6+)
     if (!map.getSource("sim-vehicles")) {
       map.addSource("sim-vehicles", {
         type: "geojson",
@@ -1270,7 +1334,7 @@ function TransitMap({
         id: "sim-vehicles-layer",
         type: "symbol",
         source: "sim-vehicles",
-        maxzoom: 13.75,
+        maxzoom: 13.85,
         layout: {
           "icon-image": ["get", "iconName"],
           "icon-rotate": ["get", "bearing"],
@@ -1289,6 +1353,16 @@ function TransitMap({
             13.7,
             0.96,
           ],
+        },
+      });
+      map.addLayer({
+        id: "sim-vehicles-hit",
+        type: "circle",
+        source: "sim-vehicles",
+        minzoom: 13.7,
+        paint: {
+          "circle-radius": 28,
+          "circle-opacity": 0,
         },
       });
       map.addLayer({
@@ -1321,6 +1395,7 @@ function TransitMap({
       style: MAP_STYLES.positron.url,
       center: QUICK_AREAS[0].center,
       zoom: QUICK_AREAS[0].zoom,
+      maxPitch: 74,
       attributionControl: false,
     });
 
@@ -1511,19 +1586,21 @@ function TransitMap({
     };
 
     map.on("click", "sim-vehicles-layer", handleVehicleClick);
+    map.on("click", "sim-vehicles-hit", handleVehicleClick);
     map.on("click", "sim-vehicles-labels", handleVehicleClick);
-    map.on("click", "sim-vehicles-3d-layer", handleVehicleClick);
     map.on("mouseenter", "sim-vehicles-layer", handleVehicleEnter);
     map.on("mouseleave", "sim-vehicles-layer", handleLeave);
+    map.on("mouseenter", "sim-vehicles-hit", handleVehicleEnter);
+    map.on("mouseleave", "sim-vehicles-hit", handleLeave);
     map.on("mouseenter", "sim-vehicles-labels", handleVehicleEnter);
     map.on("mouseleave", "sim-vehicles-labels", handleLeave);
-    map.on("mouseenter", "sim-vehicles-3d-layer", handleVehicleEnter);
-    map.on("mouseleave", "sim-vehicles-3d-layer", handleLeave);
 
     // Stop auto-follow if user drags the map manually
     map.on("dragstart", () => {
       if (followingIdRef.current) {
         setFollowingVehicleId(null);
+        chaseBearingRef.current = null;
+        map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 250 });
       }
     });
 
@@ -1763,15 +1840,24 @@ function TransitMap({
     });
   }, [focusTarget, mapReady]);
 
-  // Toggle native 3D buildings & perspective pitch
+  // Toggle native 3D buildings, elevated viaducts, sky fog & perspective pitch
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     ensure3DBuildingsLayer(map, is3D, isDark);
+    applySkyAtmosphere(map, is3D, isDark);
+    fleet3dRef.current?.setState(
+      simulationTracks,
+      Array.from(vehiclesMapRef.current.values()),
+      showVehicles,
+      is3D,
+      isDark
+    );
+    map.triggerRepaint();
     if (is3D) {
       if (followingIdRef.current) return;
       map.easeTo({
-        pitch: 56,
+        pitch: 58,
         bearing: map.getBearing() === 0 ? -16 : map.getBearing(),
         zoom: Math.max(map.getZoom(), 14.8),
         duration: 750,
@@ -1783,17 +1869,14 @@ function TransitMap({
         duration: 550,
       });
     }
-  }, [is3D, mapReady, isDark]);
+  }, [is3D, mapReady, isDark, showVehicles, simulationTracks]);
 
-  // Silky 60 FPS requestAnimationFrame vehicle animation loop (viewport-culled 3D models, auto-pauses when hidden)
+  // Silky 60 FPS requestAnimationFrame vehicle animation loop (pure WebGL 3D low-poly + auto-pause)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
     const src2d = map.getSource("sim-vehicles") as
-      | maplibregl.GeoJSONSource
-      | undefined;
-    const src3d = map.getSource("sim-vehicles-3d") as
       | maplibregl.GeoJSONSource
       | undefined;
     if (!src2d) return;
@@ -1805,10 +1888,18 @@ function TransitMap({
 
     if (!showVehicles) {
       src2d.setData(emptyCollection);
-      src3d?.setData(emptyCollection);
+      fleet3dRef.current?.setState(
+        simulationTracks,
+        [],
+        false,
+        is3DRef.current,
+        isDarkRef.current
+      );
+      map.triggerRepaint();
       vehiclesMapRef.current.clear();
       setSelectedVehicle(null);
       setFollowingVehicleId(null);
+      chaseBearingRef.current = null;
       return;
     }
 
@@ -1821,7 +1912,6 @@ function TransitMap({
     let lastRealTick = performance.now();
     let lastPaintAt = 0;
     let lastReactSync = 0;
-    let had3dFeatures = false;
 
     const animateFrame = (nowPerf: number) => {
       if (!active) return;
@@ -1832,7 +1922,7 @@ function TransitMap({
         return;
       }
 
-      // Adaptive smooth frame pacing: 30 FPS at 1× normal browsing (cuts worker CPU/battery ~50%),
+      // Adaptive smooth frame pacing: 30 FPS at 1× normal browsing (cuts CPU/battery ~50%),
       // full 60 FPS whenever following a vehicle or running at 5×/10× speed.
       const folId = followingIdRef.current;
       const minFrameGapMs = simSpeed === 1 && !folId ? 32 : 0;
@@ -1880,19 +1970,15 @@ function TransitMap({
         live2d.setData(vehiclesToGeoJson(vehicles, vpBounds));
       }
 
-      const live3d = map.getSource("sim-vehicles-3d") as
-        | maplibregl.GeoJSONSource
-        | undefined;
-      if (live3d) {
-        if (zoom >= 13.5 && vpBounds) {
-          live3d.setData(
-            buildVehicles3DGeoJson(simulationTracks, vehicles, vpBounds)
-          );
-          had3dFeatures = true;
-        } else if (had3dFeatures) {
-          live3d.setData(emptyCollection);
-          had3dFeatures = false;
-        }
+      fleet3dRef.current?.setState(
+        simulationTracks,
+        vehicles,
+        true,
+        is3DRef.current,
+        isDarkRef.current
+      );
+      if (zoom >= 13.8) {
+        map.triggerRepaint();
       }
 
       // Throttle React info-card updates to ~2 Hz so smooth WebGL never triggers React re-render overhead
@@ -1905,12 +1991,31 @@ function TransitMap({
         }
       }
 
-      // Locked 60 FPS camera follow (waits for initial glide-in easeTo to finish so jumpTo never aborts it)
+      // Cinematic third-person Chase Camera follow (locks behind & rotates smoothly with heading!)
       if (folId && nowPerf >= followGraceUntilRef.current) {
         const target = mapLookup.get(folId);
         if (target) {
+          chaseBearingRef.current = lerpBearingDeg(
+            chaseBearingRef.current ?? target.bearing,
+            target.bearing,
+            0.09
+          );
+          const aheadCenter = projectAheadLngLat(
+            target.lng,
+            target.lat,
+            chaseBearingRef.current,
+            target.isRail ? 34 : 20
+          );
+          const mapW = map.getCanvas().clientWidth;
+          const isWide = typeof window !== "undefined" && window.innerWidth >= 768;
+          const panelW = typeof window !== "undefined" && window.innerWidth >= 1280 ? 304 : 262;
+          const chasePadding = isWide
+            ? { top: 45, bottom: 25, left: 0, right: Math.min(panelW + 16, Math.floor(mapW * 0.56)) }
+            : { top: 20, bottom: 230, left: 0, right: 0 };
           map.jumpTo({
-            center: [target.lng, target.lat],
+            center: aheadCenter,
+            bearing: chaseBearingRef.current,
+            padding: chasePadding,
           });
         }
       }
@@ -1925,8 +2030,23 @@ function TransitMap({
     };
   }, [mapReady, showVehicles, simSpeed, simulationTracks, visibleModes]);
 
+  const selectedLineMeta = selectedVehicle
+    ? LINE_MAP[selectedVehicle.lineId] ?? null
+    : null;
+  const selectedPaymentMethods = selectedVehicle
+    ? getPaymentMethodsForMode(selectedVehicle.mode)
+    : [];
+  const selectedStopTimeline = useMemo(
+    () =>
+      selectedVehicle
+        ? getVehicleStopTimeline(simulationTracks, selectedVehicle)
+        : [],
+    [simulationTracks, selectedVehicle]
+  );
+
   const jumpToArea = (center: [number, number], zoom: number) => {
     setFollowingVehicleId(null);
+    chaseBearingRef.current = null;
     mapRef.current?.flyTo({
       center,
       zoom,
@@ -1938,12 +2058,13 @@ function TransitMap({
   const handleCompassReset = () => {
     const map = mapRef.current;
     if (!map) return;
-    if (Math.abs(map.getBearing()) > 2) {
+    if (Math.abs(map.getBearing()) > 2 && !followingIdRef.current) {
       map.easeTo({ bearing: 0, duration: 400 });
       return;
     }
     setIs3D(false);
     setFollowingVehicleId(null);
+    chaseBearingRef.current = null;
     map.flyTo({
       center: QUICK_AREAS[0].center,
       zoom: QUICK_AREAS[0].zoom,
@@ -2143,10 +2264,11 @@ function TransitMap({
         </div>
       </div>
 
-      {/* Selected Simulated Vehicle Info & Follow Card */}
+      {/* Selected Simulated Vehicle Info, Chase Camera & Live Stops Timeline Panel */}
       {selectedVehicle && (
-        <div className="fixed md:absolute bottom-[64px] md:bottom-20 right-3 left-3 md:left-auto md:w-[300px] z-30 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl shadow-xl p-3 space-y-2">
-          <div className="flex items-start justify-between gap-2">
+        <div className="fixed md:absolute bottom-[64px] md:top-[176px] md:bottom-[130px] right-3 left-3 md:left-auto md:w-[254px] xl:w-[296px] max-h-[44vh] md:max-h-none z-30 bg-white/95 backdrop-blur border border-zinc-200 rounded-2xl shadow-xl p-3 flex flex-col gap-2.5 overflow-hidden">
+          {/* Header */}
+          <div className="flex items-start justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span
@@ -2175,6 +2297,11 @@ function TransitMap({
               onClick={() => {
                 setSelectedVehicle(null);
                 setFollowingVehicleId(null);
+                chaseBearingRef.current = null;
+                mapRef.current?.easeTo({
+                  padding: { top: 0, bottom: 0, left: 0, right: 0 },
+                  duration: 280,
+                });
               }}
               aria-label="Tutup info armada"
               className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 shrink-0"
@@ -2183,38 +2310,52 @@ function TransitMap({
             </button>
           </div>
 
-          <div className="rounded-lg bg-[#F6F5F1] border border-zinc-200 px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2">
-            <span className="text-zinc-600 truncate">
-              Berikutnya:{" "}
-              <strong className="text-zinc-900">
-                {selectedVehicle.nextStopName}
-              </strong>
-            </span>
-            <span className="font-extrabold text-emerald-700 tabular-nums shrink-0">
-              ±{selectedVehicle.etaNextStopMin} mnt
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
+          {/* Chase View Action + Detail Jalur */}
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
                 if (followingVehicleId === selectedVehicle.id) {
                   setFollowingVehicleId(null);
+                  chaseBearingRef.current = null;
+                  mapRef.current?.easeTo({
+                    padding: { top: 0, bottom: 0, left: 0, right: 0 },
+                    duration: 300,
+                  });
                 } else {
-                  followGraceUntilRef.current = performance.now() + 620;
+                  followGraceUntilRef.current = performance.now() + 720;
                   followingIdRef.current = selectedVehicle.id;
+                  chaseBearingRef.current = selectedVehicle.bearing;
                   setFollowingVehicleId(selectedVehicle.id);
                   if (!is3D) setIs3D(true);
+                  const aheadCenter = projectAheadLngLat(
+                    selectedVehicle.lng,
+                    selectedVehicle.lat,
+                    selectedVehicle.bearing,
+                    selectedVehicle.isRail ? 34 : 20
+                  );
+                  const mapW = mapRef.current?.getCanvas().clientWidth ?? 800;
+                  const isWide =
+                    typeof window !== "undefined" && window.innerWidth >= 768;
+                  const panelW =
+                    typeof window !== "undefined" && window.innerWidth >= 1280
+                      ? 304
+                      : 262;
+                  const chasePadding = isWide
+                    ? {
+                        top: 45,
+                        bottom: 25,
+                        left: 0,
+                        right: Math.min(panelW + 16, Math.floor(mapW * 0.56)),
+                      }
+                    : { top: 20, bottom: 230, left: 0, right: 0 };
                   mapRef.current?.easeTo({
-                    center: [selectedVehicle.lng, selectedVehicle.lat],
-                    zoom: Math.max(mapRef.current.getZoom(), 16.2),
-                    pitch: 58,
-                    bearing:
-                      mapRef.current.getBearing() === 0
-                        ? -18
-                        : mapRef.current.getBearing(),
-                    duration: 580,
+                    center: aheadCenter,
+                    zoom: 17.8,
+                    pitch: 66,
+                    bearing: selectedVehicle.bearing,
+                    padding: chasePadding,
+                    duration: 680,
                   });
                 }
               }}
@@ -2227,15 +2368,148 @@ function TransitMap({
               <Navigation className="w-3 h-3" />
               {followingVehicleId === selectedVehicle.id
                 ? "Mengikuti · Berhenti"
-                : "Ikuti Armada"}
+                : "Ikuti Armada 3D"}
             </button>
             <button
               type="button"
               onClick={() => onSelectLineRef.current(selectedVehicle.lineId)}
-              className="px-2.5 py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-800 transition"
+              className="px-2.5 py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-800 transition shrink-0"
             >
               Detail Jalur
             </button>
+          </div>
+
+          {/* Next Stop Highlight Pill */}
+          <div className="rounded-lg bg-emerald-50/80 border border-emerald-200 px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2 shrink-0">
+            <span className="text-emerald-950 truncate">
+              Berikutnya:{" "}
+              <strong className="font-extrabold">
+                {selectedVehicle.nextStopName}
+              </strong>
+            </span>
+            <span className="font-extrabold text-emerald-700 tabular-nums shrink-0">
+              ±{selectedVehicle.etaNextStopMin} mnt
+            </span>
+          </div>
+
+          {/* Schedule, Fare & Payment Methods */}
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-0.5">
+            {selectedLineMeta && (
+              <div className="rounded-lg bg-[#F6F5F1] border border-zinc-200 p-2 space-y-1.5 text-[10.5px]">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="text-zinc-500 flex items-center gap-1">
+                      <Clock className="w-3 h-3 shrink-0" />
+                      <span>Jadwal</span>
+                    </div>
+                    <div className="font-bold text-zinc-900 tabular-nums mt-0.5">
+                      {selectedLineMeta.firstDeparture}–
+                      {selectedLineMeta.lastDeparture} WIB
+                    </div>
+                    <div className="text-zinc-500">
+                      Tiap ±{selectedLineMeta.headwayMinutes} mnt
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-zinc-500 flex items-center gap-1">
+                      <CreditCard className="w-3 h-3 shrink-0" />
+                      <span>Tarif</span>
+                    </div>
+                    <div className="font-bold text-emerald-800 mt-0.5 leading-snug">
+                      {selectedLineMeta.fareNote}
+                    </div>
+                  </div>
+                </div>
+                {selectedPaymentMethods.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1 border-t border-zinc-200/80">
+                    {selectedPaymentMethods.map((pm) => (
+                      <span
+                        key={pm}
+                        className="px-1.5 py-0.5 rounded bg-white border border-zinc-200 text-[9.5px] font-semibold text-zinc-700"
+                      >
+                        {pm}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Vertical Live Stops Timeline */}
+            {selectedStopTimeline.length > 0 && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                  <span>Daftar Pemberhentian</span>
+                  <span>{selectedStopTimeline.length} titik</span>
+                </div>
+                <div className="relative pl-3 space-y-0.5">
+                  <span
+                    className="absolute left-[5px] top-2 bottom-2 w-0.5 rounded-full opacity-35"
+                    style={{ backgroundColor: selectedVehicle.color }}
+                  />
+                  {selectedStopTimeline.map((st, sIdx) => (
+                    <button
+                      key={`${st.stationId}-${sIdx}`}
+                      type="button"
+                      onClick={() => onSelectStationRef.current(st.stationId)}
+                      className={`w-full flex items-center justify-between gap-2 py-1 px-1.5 rounded-md text-left transition ${
+                        st.status === "next"
+                          ? "bg-emerald-50 border border-emerald-200"
+                          : "hover:bg-[#F6F5F1]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`relative z-10 w-2.5 h-2.5 rounded-full shrink-0 border-2 ${
+                            st.status === "next"
+                              ? "bg-emerald-600 border-white ring-2 ring-emerald-400/50"
+                              : st.status === "passed"
+                              ? "bg-zinc-300 border-white"
+                              : "bg-white"
+                          }`}
+                          style={
+                            st.status === "upcoming"
+                              ? { borderColor: selectedVehicle.color }
+                              : undefined
+                          }
+                        />
+                        <span
+                          className={`text-[11px] truncate ${
+                            st.status === "next"
+                              ? "font-extrabold text-emerald-950"
+                              : st.status === "passed"
+                              ? "text-zinc-400"
+                              : "font-medium text-zinc-800"
+                          }`}
+                        >
+                          {st.name}
+                        </span>
+                      </div>
+                      <span
+                        className={`text-[10px] tabular-nums shrink-0 inline-flex items-center gap-0.5 ${
+                          st.status === "next"
+                            ? "font-extrabold text-emerald-700"
+                            : st.status === "passed"
+                            ? "text-zinc-400"
+                            : "text-zinc-500 font-semibold"
+                        }`}
+                      >
+                        {st.status === "next" ? (
+                          <>
+                            <MapPin className="w-2.5 h-2.5" />
+                            ±{st.etaMinutes}m
+                          </>
+                        ) : st.status === "upcoming" ? (
+                          `+${st.etaMinutes}m`
+                        ) : (
+                          "Lewat"
+                        )}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

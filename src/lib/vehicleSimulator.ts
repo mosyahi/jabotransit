@@ -182,8 +182,8 @@ export interface IndexedLineTrack {
 }
 
 // Accurate metric scale factors at Jabodetabek latitude (~-6.2 deg)
-const METERS_PER_DEG_LAT = 111132;
-const METERS_PER_DEG_LNG = 110480;
+export const METERS_PER_DEG_LAT = 111132;
+export const METERS_PER_DEG_LNG = 110480;
 
 function segmentMeters(a: [number, number], b: [number, number]): number {
   const dx = (b[0] - a[0]) * METERS_PER_DEG_LNG;
@@ -253,7 +253,7 @@ export function buildSimulationTracks(
   return tracks;
 }
 
-function sampleTrackAtMeters(
+export function sampleTrackAtMeters(
   track: IndexedLineTrack,
   distMeters: number,
   reverse: boolean
@@ -820,4 +820,75 @@ export function buildVehicles3DGeoJson(
     type: "FeatureCollection",
     features,
   };
+}
+
+export interface VehicleStopTimelineItem {
+  stationId: string;
+  name: string;
+  etaMinutes: number;
+  status: "passed" | "next" | "upcoming";
+}
+
+export function getVehicleStopTimeline(
+  tracks: IndexedLineTrack[],
+  vehicle: SimulatedVehicle
+): VehicleStopTimelineItem[] {
+  const track = tracks[vehicle.trackIndex];
+  if (!track || track.stopFractions.length === 0) return [];
+  const frac =
+    track.totalMeters > 0
+      ? Math.min(1, Math.max(0, vehicle.headDistMeters / track.totalMeters))
+      : 0;
+  const reverse = vehicle.direction === "reverse";
+  const ordered = reverse
+    ? [...track.stopFractions].reverse()
+    : track.stopFractions;
+
+  let markedNext = false;
+  return ordered.map((st) => {
+    const deltaFrac = reverse ? frac - st.frac : st.frac - frac;
+    if (deltaFrac < -0.004) {
+      return {
+        stationId: st.stationId,
+        name: st.name,
+        etaMinutes: 0,
+        status: "passed" as const,
+      };
+    }
+    const etaMinutes = Math.max(
+      1,
+      Math.round(Math.max(0, deltaFrac) * track.totalMinutes)
+    );
+    if (!markedNext) {
+      markedNext = true;
+      return {
+        stationId: st.stationId,
+        name: st.name,
+        etaMinutes,
+        status: "next" as const,
+      };
+    }
+    return {
+      stationId: st.stationId,
+      name: st.name,
+      etaMinutes,
+      status: "upcoming" as const,
+    };
+  });
+}
+
+export function getPaymentMethodsForMode(mode: TransitMode): string[] {
+  switch (mode) {
+    case "krl":
+    case "lrt_jabodebek":
+      return ["KMT", "e-Money", "Flazz", "TapCash", "Brizzi"];
+    case "ka_bandara":
+      return ["Access by KAI", "QRIS", "KMT"];
+    case "mrt":
+    case "lrt_jakarta":
+    case "transjakarta":
+    case "transjabodetabek":
+    case "jaklingko":
+      return ["e-Money", "Flazz", "TapCash", "Brizzi", "JakLingko"];
+  }
 }
