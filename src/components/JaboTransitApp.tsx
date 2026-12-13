@@ -69,6 +69,7 @@ import {
 import StationSearchInput from "./StationSearchInput";
 import RouteDetailCard from "./RouteDetailCard";
 import PwaInstallControl from "./PwaInstallControl";
+import LiveVisitorBadge from "./LiveVisitorBadge";
 import {
   getResolvedGtfsStops,
   GtfsNetworkData,
@@ -1199,33 +1200,32 @@ export default function JaboTransitApp() {
               {/* PWA Install Prompt & Offline Underground Banner (hidden when online & not promptable) */}
               <PwaInstallControl onSwitchToSchematic={handleSwitchToSchematic} />
 
-              {/* Live Service Status Mini-Banner */}
-              {liveStatus && (
+              {/* Live Service Status & Online Visitors Mini-Banner */}
+              <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-white border border-zinc-200 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setActiveTab("live")}
-                  className="w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-zinc-200 hover:border-zinc-400 transition text-[11px]"
+                  className="flex items-center gap-1.5 min-w-0 text-left hover:text-zinc-950 transition"
+                  title="Lihat Info Live, Cuaca & Rekap Pengunjung"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
-                    <span className="font-bold text-zinc-900 truncate">
-                      {liveStatus.servicePeriodLabel}
-                    </span>
-                    {liveStatus.weather[0] && (
-                      <span className="hidden sm:inline-flex items-center gap-1 text-zinc-500 shrink-0">
-                        <WeatherIcon
-                          code={liveStatus.weather[0].weatherCode}
-                          className="w-3.5 h-3.5"
-                        />
-                        Jkt {liveStatus.weather[0].tempC}°C
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-[10.5px] font-semibold text-zinc-500 shrink-0">
-                    Detail Live
+                  <span className="w-2 h-2 rounded-full bg-emerald-600 shrink-0" />
+                  <span className="font-bold text-zinc-900 truncate">
+                    {liveStatus ? liveStatus.servicePeriodLabel : "Operasional Aktif"}
                   </span>
+                  {liveStatus?.weather[0] && (
+                    <span className="hidden sm:inline-flex items-center gap-1 text-zinc-500 shrink-0">
+                      <WeatherIcon
+                        code={liveStatus.weather[0].weatherCode}
+                        className="w-3.5 h-3.5"
+                      />
+                      {liveStatus.weather[0].tempC}°C
+                    </span>
+                  )}
                 </button>
-              )}
+                <div className="shrink-0">
+                  <LiveVisitorBadge compact />
+                </div>
+              </div>
 
               {/* Compact Sub-Mode Switcher: Cari Rute vs Titik Tengah Bertemu */}
               <div className="grid grid-cols-2 gap-1 bg-white border border-zinc-200 rounded-xl p-1">
@@ -2367,6 +2367,9 @@ export default function JaboTransitApp() {
           {/* ==================== TAB 3: REAL-TIME LIVE INFO & 2026 UPDATES ==================== */}
           {activeTab === "live" && (
             <div className="space-y-4">
+              {/* Live Online & Total Recorded Visitors Card */}
+              <LiveVisitorBadge variant="card" />
+
               {/* Live Service Status Card */}
               <div className="bg-white rounded-xl border border-zinc-200 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">

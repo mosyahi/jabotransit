@@ -1819,6 +1819,7 @@ function TransitMap({
     let rafId = 0;
     let active = true;
     let lastRealTick = performance.now();
+    let lastPaintAt = 0;
     let lastReactSync = 0;
     let had3dFeatures = false;
 
@@ -1831,6 +1832,16 @@ function TransitMap({
         return;
       }
 
+      // Adaptive smooth frame pacing: 30 FPS at 1× normal browsing (cuts worker CPU/battery ~50%),
+      // full 60 FPS whenever following a vehicle or running at 5×/10× speed.
+      const folId = followingIdRef.current;
+      const minFrameGapMs = simSpeed === 1 && !folId ? 32 : 0;
+      if (minFrameGapMs > 0 && nowPerf - lastPaintAt < minFrameGapMs) {
+        rafId = requestAnimationFrame(animateFrame);
+        return;
+      }
+      lastPaintAt = nowPerf;
+
       const dtMs = Math.min(100, Math.max(0, nowPerf - lastRealTick));
       lastRealTick = nowPerf;
       simTimeRef.current += dtMs * simSpeed;
@@ -1841,32 +1852,41 @@ function TransitMap({
         simTimeRef.current
       );
 
-      const mapLookup = new Map<string, SimulatedVehicle>();
+      // Reuse Map in-place to avoid per-frame GC allocations
+      const mapLookup = vehiclesMapRef.current;
+      mapLookup.clear();
       for (let i = 0; i < vehicles.length; i++) {
         mapLookup.set(vehicles[i].id, vehicles[i]);
       }
-      vehiclesMapRef.current = mapLookup;
+
+      const zoom = map.getZoom();
+      const vpBounds =
+        zoom >= 12.2
+          ? (() => {
+              const b = map.getBounds();
+              return {
+                west: b.getWest(),
+                south: b.getSouth(),
+                east: b.getEast(),
+                north: b.getNorth(),
+              };
+            })()
+          : null;
 
       const live2d = map.getSource("sim-vehicles") as
         | maplibregl.GeoJSONSource
         | undefined;
       if (live2d) {
-        live2d.setData(vehiclesToGeoJson(vehicles));
+        live2d.setData(vehiclesToGeoJson(vehicles, vpBounds));
       }
 
       const live3d = map.getSource("sim-vehicles-3d") as
         | maplibregl.GeoJSONSource
         | undefined;
       if (live3d) {
-        if (map.getZoom() >= 13.5) {
-          const b = map.getBounds();
+        if (zoom >= 13.5 && vpBounds) {
           live3d.setData(
-            buildVehicles3DGeoJson(simulationTracks, vehicles, {
-              west: b.getWest(),
-              south: b.getSouth(),
-              east: b.getEast(),
-              north: b.getNorth(),
-            })
+            buildVehicles3DGeoJson(simulationTracks, vehicles, vpBounds)
           );
           had3dFeatures = true;
         } else if (had3dFeatures) {
@@ -1875,7 +1895,7 @@ function TransitMap({
         }
       }
 
-      // Throttle React info-card updates to ~2 Hz so 60 FPS WebGL never triggers 60 Hz React re-renders
+      // Throttle React info-card updates to ~2 Hz so smooth WebGL never triggers React re-render overhead
       const selId = selectedVehicleIdRef.current;
       if (selId && nowPerf - lastReactSync >= 450) {
         lastReactSync = nowPerf;
@@ -1886,7 +1906,6 @@ function TransitMap({
       }
 
       // Locked 60 FPS camera follow (waits for initial glide-in easeTo to finish so jumpTo never aborts it)
-      const folId = followingIdRef.current;
       if (folId && nowPerf >= followGraceUntilRef.current) {
         const target = mapLookup.get(folId);
         if (target) {
@@ -1955,7 +1974,88 @@ function TransitMap({
       )}
 
       {/* Top-right Map Style, 3D, Animated Fleet & Compass Controls */}
-      <div className="absolute top-[54px] md:top-14 right-3 z-20 flex flex-col items-end gap-1.5">
+      {/* Mobile (< md): 1 ultra-clean compact horizontal bar so phone maps stay spacious */}
+      <div className="md:hidden absolute top-[54px] right-2.5 z-20 flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() =>
+            setMapTheme((prev) =>
+              prev === "positron"
+                ? "liberty"
+                : prev === "liberty"
+                ? "fiord"
+                : "positron"
+            )
+          }
+          title={`Ganti tema peta (Saat ini: ${MAP_STYLES[mapTheme].label})`}
+          aria-label="Ganti tema peta"
+          className="p-2 rounded-xl bg-white/95 backdrop-blur border border-zinc-200 shadow-sm text-zinc-800 active:scale-95 transition"
+        >
+          {mapTheme === "positron" ? (
+            <Sun className="w-3.5 h-3.5" />
+          ) : mapTheme === "liberty" ? (
+            <MapIcon className="w-3.5 h-3.5" />
+          ) : (
+            <Moon className="w-3.5 h-3.5" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIs3D((v) => !v)}
+          title="Mode Gedung 3D"
+          aria-pressed={is3D}
+          className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border shadow-sm text-[11px] font-extrabold active:scale-95 transition ${
+            is3D
+              ? "bg-zinc-900 border-zinc-900 text-white"
+              : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-800"
+          }`}
+        >
+          <Box className="w-3.5 h-3.5" />
+          <span>3D</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowVehicles((v) => !v)}
+          title="Animasi Armada (Simulasi Jadwal)"
+          aria-pressed={showVehicles}
+          className={`p-2 rounded-xl border shadow-sm active:scale-95 transition ${
+            showVehicles
+              ? "bg-emerald-700 border-emerald-700 text-white"
+              : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-800"
+          }`}
+          aria-label="Animasi Armada"
+        >
+          <Play className="w-3.5 h-3.5 fill-current" />
+        </button>
+
+        {showVehicles && (
+          <button
+            type="button"
+            onClick={() =>
+              setSimSpeed((prev) => (prev === 1 ? 5 : prev === 5 ? 10 : 1))
+            }
+            title="Kecepatan simulasi (1× / 5× / 10×)"
+            className="px-2 py-2 rounded-xl bg-white/95 backdrop-blur border border-zinc-200 shadow-sm text-[11px] font-extrabold text-zinc-800 tabular-nums active:scale-95 transition"
+          >
+            {simSpeed}×
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={handleCompassReset}
+          title="Reset tampilan peta"
+          aria-label="Reset tampilan peta"
+          className="p-2 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl shadow-sm text-zinc-700 active:scale-95 transition"
+        >
+          <Compass className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Desktop (>= md): Full labeled style switcher + compact 3D / Armada / Compass stack */}
+      <div className="hidden md:flex absolute top-14 right-3 z-20 flex-col items-end gap-1.5">
         <div className="bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm flex items-center gap-0.5">
           {(
             [
@@ -1984,7 +2084,7 @@ function TransitMap({
           })}
         </div>
 
-        {/* 3D + Animated Fleet + Speed + Compass Strip (compact 2-row stack so it never touches mode pills) */}
+        {/* 3D + Animated Fleet + Speed + Compass Strip */}
         <div className="flex items-center gap-1">
           <button
             type="button"
@@ -2013,7 +2113,7 @@ function TransitMap({
             }`}
           >
             <Play className="w-3 h-3 fill-current" />
-            <span className="hidden sm:inline">Armada</span>
+            <span>Armada</span>
           </button>
         </div>
 

@@ -410,11 +410,23 @@ export function computeSimulatedVehicles(
 }
 
 export function vehiclesToGeoJson(
-  vehicles: SimulatedVehicle[]
+  vehicles: SimulatedVehicle[],
+  bounds?: ViewportBounds | null
 ): GeoJSON.FeatureCollection {
-  return {
-    type: "FeatureCollection",
-    features: vehicles.map((v) => ({
+  const pad = 0.012;
+  const features: GeoJSON.Feature[] = [];
+  for (let i = 0; i < vehicles.length; i++) {
+    const v = vehicles[i];
+    if (
+      bounds &&
+      (v.lng < bounds.west - pad ||
+        v.lng > bounds.east + pad ||
+        v.lat < bounds.south - pad ||
+        v.lat > bounds.north + pad)
+    ) {
+      continue;
+    }
+    features.push({
       type: "Feature",
       geometry: {
         type: "Point",
@@ -435,7 +447,11 @@ export function vehiclesToGeoJson(
         nextStopName: v.nextStopName,
         etaNextStopMin: v.etaNextStopMin,
       },
-    })),
+    });
+  }
+  return {
+    type: "FeatureCollection",
+    features,
   };
 }
 
