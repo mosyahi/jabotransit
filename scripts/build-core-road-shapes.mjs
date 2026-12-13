@@ -255,7 +255,9 @@ function sliceFromGtfsShapes(shapes, fromLngLat, toLngLat) {
             : shape.slice(b.idx, a.idx + 1).reverse();
         const km = polylineKm(slice);
         if (km > straight * 1.95 && km - straight > 0.9) continue;
-        const score = km + (a.dist + b.dist) * 2.5;
+        // Reject GTFS slices that leave a huge straight-line jump (> 220m) from station to road
+        if (a.dist > 0.22 || b.dist > 0.22) continue;
+        const score = km + (a.dist + b.dist) * 3.0;
         if (score < bestScore) {
           bestScore = score;
           bestSlice = slice;
@@ -266,7 +268,7 @@ function sliceFromGtfsShapes(shapes, fromLngLat, toLngLat) {
 
   if (!bestSlice) return null;
   const full = [fromLngLat, ...bestSlice, toLngLat];
-  const simplified = simplifyRDP(full, 0.0001).map(roundCoord);
+  const simplified = simplifyRDP(full, 0.000055).map(roundCoord);
   if (simplified.length <= 2) return [];
   return simplified.slice(1, -1);
 }
@@ -371,11 +373,11 @@ async function routeSegmentOsrm(fromLngLat, viaList, toLngLat) {
     }
   }
 
-  if (!bestCoords || (bestKm > straight * 2.15 && bestKm - straight > 1.0)) {
+  if (!bestCoords || (bestKm > straight * 2.75 && bestKm - straight > 2.5)) {
     return null;
   }
 
-  const simplified = simplifyRDP(bestCoords, 0.00011).map(roundCoord);
+  const simplified = simplifyRDP(bestCoords, 0.000065).map(roundCoord);
   if (simplified.length <= 2) return [];
   return simplified.slice(1, -1);
 }
