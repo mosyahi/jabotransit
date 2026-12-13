@@ -256,9 +256,11 @@ export default function JaboTransitApp() {
   const sidebarScrollRef = useRef<HTMLDivElement | null>(null);
   const [mapViewMode, setMapViewMode] = useState<"geo" | "schematic">("geo");
   const [hasOpenedSchematic, setHasOpenedSchematic] = useState(false);
-  const [waypoints, setWaypoints] = useState<Array<LocationPoint | null>>(() => [
-    stationToLocationPoint("lrtjkt-boulevard-utara"),
-    stationToLocationPoint("krl-manggarai"),
+  const [hasSelectedVehicle, setHasSelectedVehicle] = useState(false);
+  const [clearVehicleNonce, setClearVehicleNonce] = useState(0);
+  const [waypoints, setWaypoints] = useState<Array<LocationPoint | null>>([
+    null,
+    null,
   ]);
   const originPoint = waypoints[0] ?? null;
   const destPoint = waypoints[waypoints.length - 1] ?? null;
@@ -883,8 +885,17 @@ export default function JaboTransitApp() {
   }, []);
 
   const handleSelectStationFromMap = useCallback((id: string) => {
+    setClearVehicleNonce((n) => n + 1);
     setSelectedStationId(id);
     setMobileSheet("peek");
+  }, []);
+
+  const handleVehicleSelectChange = useCallback((hasVehicle: boolean) => {
+    setHasSelectedVehicle(hasVehicle);
+    if (hasVehicle) {
+      setSelectedStationId(null);
+      setIsNavigating(false);
+    }
   }, []);
 
   const handleSelectLineFromMap = useCallback((lineId: string) => {
@@ -1037,7 +1048,9 @@ export default function JaboTransitApp() {
           dragHeightPx !== null ? { height: `${dragHeightPx}px` } : undefined
         }
         className={`${
-          selectedStation || isNavigating ? "hidden md:flex" : "flex"
+          selectedStation || isNavigating || hasSelectedVehicle
+            ? "hidden md:flex"
+            : "flex"
         } fixed md:static bottom-[56px] md:bottom-0 left-0 right-0 z-40 md:w-[360px] lg:w-[420px] md:h-full ${
           dragHeightPx === null ? mobileSheetHeightClass : ""
         } md:max-h-none bg-white border-t md:border-t-0 md:border-r border-zinc-200 rounded-t-2xl md:rounded-none flex-col shadow-2xl md:shadow-none ${
@@ -2850,6 +2863,8 @@ export default function JaboTransitApp() {
             onPickMapPoint={handlePickMapPoint}
             onCancelMapPick={handleCancelMapPick}
             onMapCenterChange={(c) => setMapCenter({ lat: c.lat, lng: c.lng })}
+            onVehicleSelectChange={handleVehicleSelectChange}
+            clearVehicleNonce={clearVehicleNonce}
           />
         </div>
 
@@ -2889,8 +2904,8 @@ export default function JaboTransitApp() {
 
         {/* Station Detail Card: clean bottom sheet on mobile (z-40 above map controls, below z-50 bottom nav) */}
         {selectedStation && (
-          <div className="fixed md:absolute bottom-[56px] md:bottom-4 right-0 md:right-14 left-0 md:left-auto md:w-[375px] z-40 bg-white border-t md:border border-zinc-200 rounded-t-2xl md:rounded-xl shadow-2xl md:shadow-xl overflow-hidden">
-            <div className="p-3 bg-zinc-900 text-white flex items-start justify-between gap-2">
+          <div className="fixed md:absolute bottom-[56px] md:bottom-4 right-0 md:right-14 left-0 md:left-auto md:w-[375px] max-h-[58dvh] md:max-h-none flex flex-col z-40 bg-white border-t md:border border-zinc-200 rounded-t-2xl md:rounded-xl shadow-2xl md:shadow-xl overflow-hidden">
+            <div className="p-3 bg-zinc-900 text-white flex items-start justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <h3 className="text-sm font-extrabold leading-snug">
@@ -2924,7 +2939,7 @@ export default function JaboTransitApp() {
               </button>
             </div>
 
-            <div className="p-3 space-y-2.5 max-h-[34vh] md:max-h-[42vh] overflow-y-auto">
+            <div className="p-3 space-y-2.5 flex-1 min-h-0 md:max-h-[42vh] overflow-y-auto overscroll-contain">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
                   Koridor yang Melayani
@@ -3027,7 +3042,7 @@ export default function JaboTransitApp() {
 
             </div>
 
-            <div className="flex flex-wrap gap-2 p-3 bg-white border-t border-zinc-100">
+            <div className="flex flex-wrap gap-2 p-3 bg-white border-t border-zinc-100 shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -3104,6 +3119,7 @@ export default function JaboTransitApp() {
               key={id}
               type="button"
               onClick={() => {
+                setClearVehicleNonce((n) => n + 1);
                 setSelectedStationId(null);
                 setIsNavigating(false);
                 setActiveTab(id);

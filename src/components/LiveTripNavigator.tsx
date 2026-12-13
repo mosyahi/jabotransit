@@ -241,7 +241,7 @@ export default function LiveTripNavigator({
   );
 
   return (
-    <div className="fixed md:absolute bottom-[62px] md:bottom-4 left-2 right-2 md:left-4 md:right-auto md:w-[410px] z-40 bg-white border border-zinc-300 rounded-2xl shadow-2xl overflow-hidden">
+    <div className="fixed md:absolute bottom-[56px] md:bottom-4 left-0 right-0 md:left-4 md:right-auto md:w-[410px] max-h-[62dvh] md:max-h-none flex flex-col z-40 bg-white border-t md:border border-zinc-300 rounded-t-2xl md:rounded-2xl shadow-2xl overflow-hidden">
       {/* Header + Progress Bar */}
       <div className="bg-zinc-900 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

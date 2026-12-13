@@ -72,6 +72,14 @@ body {
   height: 34px !important;
 }
 
+/* Lift MapLibre zoom & attribution above mobile bottom sheet + bottom nav */
+@media (max-width: 767px) {
+  .maplibregl-ctrl-bottom-right,
+  .maplibregl-ctrl-bottom-left {
+    bottom: 114px !important;
+  }
+}
+
 /* Custom route pin badges on map */
 .route-pin-badge {
   display: inline-flex;

@@ -90,7 +90,7 @@ export default function SaweriaSupportToast() {
         hoveringRef.current = false;
         scheduleAutoHide();
       }}
-      className="jt-toast-in fixed bottom-[68px] left-3 right-3 md:left-auto md:bottom-28 md:right-4 z-50 md:w-[320px] rounded-2xl bg-white/98 backdrop-blur border border-amber-300 shadow-xl p-3.5 space-y-2.5"
+      className="jt-toast-in fixed bottom-[116px] left-3 right-3 md:left-auto md:bottom-28 md:right-4 z-50 md:w-[320px] rounded-2xl bg-white/98 backdrop-blur border border-amber-300 shadow-xl p-3.5 space-y-2.5"
     >
       <div className="flex items-start justify-between gap-2.5">
         <div className="flex items-start gap-2.5 min-w-0">
