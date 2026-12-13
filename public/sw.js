@@ -1,6 +1,7 @@
-// JaboTransit Lightweight Offline Service Worker
-// Caches core app shell, static assets, and GTFS JSON so routing & Schematic Rail Map work underground (MRT).
-const CACHE_NAME = "jabotran-shell-v6";
+// JaboTransit Lightweight Offline Service Worker (v7)
+// Caches ONLY static transit JSON data & app icons — NEVER caches Next.js JS chunks
+// so new Vercel deployments never trigger stale ChunkLoadError loops.
+const CACHE_NAME = "jabotran-shell-v7";
 const PRECACHE_URLS = [
   "/icon.svg",
   "/manifest.webmanifest",
@@ -36,42 +37,19 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  // Only handle same-origin requests; never bloat cache with external map tiles
+  // Only handle same-origin requests; never touch external map tiles or APIs
   if (url.origin !== self.location.origin) return;
 
-  // Never cache real-time reports, community board, or geocode searches
+  // Never intercept Next.js chunks or live/dynamic API endpoints
   if (
-    url.pathname.startsWith("/api/reports") ||
-    url.pathname.startsWith("/api/community") ||
-    url.pathname.startsWith("/api/geocode")
+    url.pathname.startsWith("/_next/") ||
+    url.pathname.startsWith("/api/")
   ) {
     return;
   }
 
-  // Network-first with cache fallback for HTML navigation & live-info
-  if (req.mode === "navigate" || url.pathname === "/api/live-info") {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(async () => {
-          const cached = await caches.match(req);
-          if (cached) return cached;
-          const fallback = await caches.match("/");
-          return fallback || Response.error();
-        })
-    );
-    return;
-  }
-
-  // Stale-while-revalidate for static Next chunks, icons, and GTFS JSON
+  // Stale-while-revalidate strictly for immutable transit data JSON & PWA icons
   if (
-    url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/data/") ||
     url.pathname === "/icon.svg" ||
     url.pathname === "/manifest.webmanifest"
