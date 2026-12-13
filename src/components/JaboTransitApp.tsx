@@ -1288,10 +1288,10 @@ export default function JaboTransitApp() {
                         ? "#B91C1C"
                         : "#0284C7";
                       const placeholder = isFirst
-                        ? "Asal: lokasi saya, alamat, atau stasiun..."
+                        ? "Asal: stasiun, bus stop Non-BRT (7C), alamat..."
                         : isLast
-                        ? "Tujuan: alamat, mall, kantor, atau stasiun..."
-                        : `Singgah ${badge}: stasiun, mall, alamat...`;
+                        ? "Tujuan: stasiun, bus stop Non-BRT, alamat..."
+                        : `Singgah ${badge}: stasiun, bus stop, alamat...`;
 
                       return (
                         <div key={`wp-${idx}`} className="flex items-center gap-1.5">
@@ -1312,6 +1312,8 @@ export default function JaboTransitApp() {
                                 setMobileSheet("peek");
                               }}
                               gpsLoading={gpsLoadingTarget === idx}
+                              gtfsNetwork={gtfsNetwork}
+                              onRequestGtfsLoad={ensureGtfsLoaded}
                             />
                           </div>
                           {waypoints.length > 2 && !isFirst && (
