@@ -81,23 +81,38 @@ interface TransitMapProps {
   clearVehicleNonce?: number;
 }
 
-type MapTheme = "voyager" | "positron" | "dark";
+type MapTheme = "liberty" | "voyager" | "fiord";
 
-const MAP_STYLES: Record<MapTheme, { label: string; url: string; dark: boolean }> = {
-  voyager: {
+const MAP_STYLES: Record<
+  MapTheme,
+  {
+    label: string;
+    url: string;
+    dark: boolean;
+    fontBold: string;
+    fontRegular: string;
+  }
+> = {
+  liberty: {
     label: "Standar",
+    url: "https://tiles.openfreemap.org/styles/liberty",
+    dark: false,
+    fontBold: "Noto Sans Bold",
+    fontRegular: "Noto Sans Regular",
+  },
+  voyager: {
+    label: "Bersih",
     url: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
     dark: false,
+    fontBold: "Open Sans Bold",
+    fontRegular: "Open Sans Regular",
   },
-  positron: {
-    label: "Bersih",
-    url: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
-    dark: false,
-  },
-  dark: {
+  fiord: {
     label: "Malam",
-    url: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+    url: "https://tiles.openfreemap.org/styles/fiord",
     dark: true,
+    fontBold: "Noto Sans Bold",
+    fontRegular: "Noto Sans Regular",
   },
 };
 
@@ -263,6 +278,21 @@ function registerVehicleSprites(map: maplibregl.Map) {
   }
 }
 
+function declutterOverviewBasemap(map: maplibregl.Map) {
+  const style = map.getStyle();
+  if (!style?.layers) return;
+  for (const l of style.layers) {
+    // Push noisy highway shield boxes ([1], [17], [11]) to zoom >= 12.5 so Jabodetabek overview stays clean
+    if (/shield|ref/i.test(l.id) && l.type === "symbol") {
+      try {
+        map.setLayerZoomRange(l.id, 12.5, 24);
+      } catch {
+        // ignore immutable layers
+      }
+    }
+  }
+}
+
 function ensure3DBuildingsLayer(
   map: maplibregl.Map,
   enabled: boolean,
@@ -272,8 +302,8 @@ function ensure3DBuildingsLayer(
   const style = map.getStyle();
   if (!style || !style.sources) return;
 
-  // Hide any built-in style fill-extrusion layer & CARTO's shifted 2D `building-top` shadow
-  // so 2D stays crisp flat 2D and 3D renders our vibrant multi-color buildings without Z-fighting.
+  // Hide any built-in style fill-extrusion layer & flat 2D building fills during 3D
+  // so 2D stays crisp flat 2D and 3D renders solid opaque buildings with zero bleed-through.
   for (const l of style.layers ?? []) {
     if (l.type === "fill-extrusion" && l.id !== layerId) {
       try {
@@ -281,13 +311,37 @@ function ensure3DBuildingsLayer(
       } catch {
         // ignore immutable layers
       }
-    } else if (l.id === "building-top") {
+    } else if (
+      l.type === "fill" &&
+      (l.id === "building" || l.id === "building-top")
+    ) {
       try {
         map.setLayoutProperty(l.id, "visibility", enabled ? "none" : "visible");
       } catch {
         // ignore immutable layers
       }
     }
+  }
+
+  // Apply crisp angled directional sunlight in 3D so walls & roofs have distinct sunlit/shaded depth
+  try {
+    map.setLight(
+      enabled
+        ? {
+            anchor: "viewport",
+            color: isDark ? "#cbd5e1" : "#fff9f0",
+            intensity: isDark ? 0.35 : 0.48,
+            position: [1.35, 200, 38],
+          }
+        : {
+            anchor: "viewport",
+            color: "#ffffff",
+            intensity: 0.15,
+            position: [1.15, 210, 30],
+          }
+    );
+  } catch {
+    // ignore if light unsupported
   }
 
   if (map.getLayer(layerId)) {
@@ -303,11 +357,11 @@ function ensure3DBuildingsLayer(
   });
   if (!vectorSourceId) return;
 
-  // Detect exact building source & source-layer dynamically (CARTO Protomaps uses "buildings", OpenFreeMap uses "building")
+  // Detect exact building source & source-layer dynamically (OpenFreeMap uses "building", CARTO uses "buildings")
   const refBldLayer = style.layers?.find(
     (l) =>
       "source-layer" in l &&
-      (l["source-layer"] === "buildings" || l["source-layer"] === "building")
+      (l["source-layer"] === "building" || l["source-layer"] === "buildings")
   );
   const bldSource =
     (refBldLayer && "source" in refBldLayer && typeof refBldLayer.source === "string"
@@ -318,18 +372,12 @@ function ensure3DBuildingsLayer(
     "source-layer" in refBldLayer &&
     typeof refBldLayer["source-layer"] === "string"
       ? refBldLayer["source-layer"]
-      : null) || "buildings";
+      : null) || "building";
 
   const firstSymbolId = style.layers?.find(
     (l) => l.type === "symbol" && l.layout && "text-field" in l.layout
   )?.id;
 
-  const heightExpr: maplibregl.ExpressionSpecification = [
-    "coalesce",
-    ["get", "height"],
-    ["get", "render_height"],
-    8,
-  ];
   const idBucket6: maplibregl.ExpressionSpecification = [
     "%",
     ["abs", ["floor", ["to-number", ["coalesce", ["id"], 0], 0]]],
@@ -340,6 +388,29 @@ function ensure3DBuildingsLayer(
     ["abs", ["floor", ["to-number", ["coalesce", ["id"], 0], 0]]],
     4,
   ];
+  const fallbackResidentialHeight: maplibregl.ExpressionSpecification = [
+    "match",
+    idBucket6,
+    0,
+    5.5,
+    1,
+    7.0,
+    2,
+    8.5,
+    3,
+    6.2,
+    4,
+    9.5,
+    5,
+    7.8,
+    7.0,
+  ];
+  const heightExpr: maplibregl.ExpressionSpecification = [
+    "coalesce",
+    ["get", "render_height"],
+    ["get", "height"],
+    fallbackResidentialHeight,
+  ];
 
   try {
     map.addLayer(
@@ -349,6 +420,7 @@ function ensure3DBuildingsLayer(
         source: bldSource,
         "source-layer": bldSourceLayer,
         minzoom: 13.0,
+        filter: [">=", ["coalesce", ["get", "layer"], 0], 0],
         paint: {
           "fill-extrusion-color": isDark
             ? [
@@ -421,12 +493,12 @@ function ensure3DBuildingsLayer(
           ],
           "fill-extrusion-base": [
             "coalesce",
-            ["get", "min_height"],
             ["get", "render_min_height"],
+            ["get", "min_height"],
             0,
           ],
           "fill-extrusion-vertical-gradient": true,
-          "fill-extrusion-opacity": isDark ? 0.86 : 0.9,
+          "fill-extrusion-opacity": 1,
         },
       },
       firstSymbolId
@@ -531,7 +603,9 @@ function TransitMap({
   const mapPickModeRef = useRef(mapPickLabel);
   mapPickModeRef.current = mapPickLabel;
 
-  const [mapTheme, setMapTheme] = useState<MapTheme>("voyager");
+  const [mapTheme, setMapTheme] = useState<MapTheme>("liberty");
+  const mapThemeRef = useRef<MapTheme>("liberty");
+  mapThemeRef.current = mapTheme;
   const [mapReady, setMapReady] = useState(false);
   const [showLegend, setShowLegend] = useState(false);
   const [is3D, setIs3D] = useState(false);
@@ -1029,12 +1103,16 @@ function TransitMap({
 
   const attachLayers = (map: maplibregl.Map) => {
     const data = latestDataRef.current;
+    const themeMeta = MAP_STYLES[mapThemeRef.current];
+    const fontBold = [themeMeta.fontBold];
+    const fontRegular = [themeMeta.fontRegular];
     const casingColor = data.isDark ? "#0f172a" : "#ffffff";
     const textColor = data.isDark ? "#f4f4f5" : "#18181b";
     const haloColor = data.isDark
       ? "rgba(15,23,42,0.9)"
       : "rgba(255,255,255,0.94)";
 
+    declutterOverviewBasemap(map);
     registerVehicleSprites(map);
     ensure3DBuildingsLayer(map, data.is3D, data.isDark);
     applySkyAtmosphere(map, data.is3D, data.isDark);
@@ -1130,9 +1208,9 @@ function TransitMap({
         minzoom: 11.4,
         layout: {
           "symbol-placement": "line",
-          "symbol-spacing": 250,
+          "symbol-spacing": 560,
           "text-field": ["get", "code"],
-          "text-font": ["Open Sans Bold"],
+          "text-font": fontBold,
           "text-size": 10,
           "text-rotation-alignment": "viewport",
           "text-pitch-alignment": "viewport",
@@ -1206,7 +1284,7 @@ function TransitMap({
         ],
         layout: {
           "text-field": ["get", "shortLabel"],
-          "text-font": ["Open Sans Bold"],
+          "text-font": fontBold,
           "text-size": ["interpolate", ["linear"], ["zoom"], 11.2, 10.5, 14, 12],
           "text-offset": [0, 1.15],
           "text-anchor": "top",
@@ -1229,7 +1307,7 @@ function TransitMap({
         filter: ["==", ["get", "isHub"], 0],
         layout: {
           "text-field": ["get", "shortLabel"],
-          "text-font": ["Open Sans Regular"],
+          "text-font": fontRegular,
           "text-size": 10.5,
           "text-offset": [0, 1.05],
           "text-anchor": "top",
@@ -1506,7 +1584,7 @@ function TransitMap({
         minzoom: 11.8,
         layout: {
           "text-field": ["get", "lineCode"],
-          "text-font": ["Open Sans Bold"],
+          "text-font": fontBold,
           "text-size": 10,
           "text-offset": [0, -1.55],
           "text-anchor": "bottom",
@@ -1526,7 +1604,7 @@ function TransitMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: MAP_STYLES.voyager.url,
+      style: MAP_STYLES.liberty.url,
       center: QUICK_AREAS[0].center,
       zoom: QUICK_AREAS[0].zoom,
       maxPitch: 74,
@@ -2243,20 +2321,20 @@ function TransitMap({
           type="button"
           onClick={() =>
             setMapTheme((prev) =>
-              prev === "voyager"
-                ? "positron"
-                : prev === "positron"
-                ? "dark"
-                : "voyager"
+              prev === "liberty"
+                ? "voyager"
+                : prev === "voyager"
+                ? "fiord"
+                : "liberty"
             )
           }
           title={`Ganti tema peta (Saat ini: ${MAP_STYLES[mapTheme].label})`}
           aria-label="Ganti tema peta"
           className="p-2 rounded-xl bg-white/95 backdrop-blur border border-zinc-200 shadow-sm text-zinc-800 active:scale-95 transition"
         >
-          {mapTheme === "voyager" ? (
+          {mapTheme === "liberty" ? (
             <MapIcon className="w-3.5 h-3.5" />
-          ) : mapTheme === "positron" ? (
+          ) : mapTheme === "voyager" ? (
             <Sun className="w-3.5 h-3.5" />
           ) : (
             <Moon className="w-3.5 h-3.5" />
@@ -2322,9 +2400,9 @@ function TransitMap({
         <div className="bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm flex items-center gap-0.5">
           {(
             [
-              { id: "voyager", label: "Standar", icon: MapIcon },
-              { id: "positron", label: "Bersih", icon: Sun },
-              { id: "dark", label: "Malam", icon: Moon },
+              { id: "liberty", label: "Standar", icon: MapIcon },
+              { id: "voyager", label: "Bersih", icon: Sun },
+              { id: "fiord", label: "Malam", icon: Moon },
             ] as const
           ).map(({ id, label, icon: Icon }) => {
             const active = mapTheme === id;
