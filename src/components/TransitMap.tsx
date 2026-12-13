@@ -175,9 +175,12 @@ function registerVehicleSprites(map: maplibregl.Map) {
 
       for (let c = 0; c < visualCars; c++) {
         const cy = startY + c * (carH + gap);
-        // Subtle shadow + crisp white halo
-        ctx.fillStyle = "rgba(15,23,42,0.22)";
-        drawRoundedRect(ctx, 5, cy + 1, 20, carH + 2, c === 0 ? 7 : 3.5);
+        // High-contrast dark drop shadow + crisp white badge halo so 2D trains pop on colorful maps
+        ctx.fillStyle = "rgba(15,23,42,0.35)";
+        drawRoundedRect(ctx, 3.5, cy + 1.2, 23, carH + 2.5, c === 0 ? 7.5 : 4);
+        ctx.fill();
+        ctx.fillStyle = "#FFFFFF";
+        drawRoundedRect(ctx, 4.5, cy - 1, 21, carH + 2, c === 0 ? 7 : 3.8);
         ctx.fill();
 
         // Main roof shell
@@ -218,8 +221,11 @@ function registerVehicleSprites(map: maplibregl.Map) {
       // Authentic bus / Mikrotrans van top-down silhouette facing North
       const padY = 3;
       const bodyH = height - padY * 2;
-      ctx.fillStyle = "rgba(15,23,42,0.22)";
-      drawRoundedRect(ctx, 5, padY + 1, 20, bodyH + 1, 7);
+      ctx.fillStyle = "rgba(15,23,42,0.35)";
+      drawRoundedRect(ctx, 3.5, padY + 1.2, 23, bodyH + 2, 7.5);
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      drawRoundedRect(ctx, 4.5, padY - 1, 21, bodyH + 2, 7);
       ctx.fill();
 
       // White roof with livery sides
@@ -266,6 +272,18 @@ function ensure3DBuildingsLayer(
   const style = map.getStyle();
   if (!style || !style.sources) return;
 
+  // Hide any built-in style fill-extrusion layer (e.g. OpenFreeMap liberty's `building-3d`)
+  // so 2D stays crisp flat 2D and 3D renders our vibrant multi-color buildings without Z-fighting.
+  for (const l of style.layers ?? []) {
+    if (l.type === "fill-extrusion" && l.id !== layerId) {
+      try {
+        map.setLayoutProperty(l.id, "visibility", "none");
+      } catch {
+        // ignore immutable layers
+      }
+    }
+  }
+
   if (map.getLayer(layerId)) {
     map.setLayoutProperty(layerId, "visibility", enabled ? "visible" : "none");
     return;
@@ -283,6 +301,23 @@ function ensure3DBuildingsLayer(
     (l) => l.type === "symbol" && l.layout && "text-field" in l.layout
   )?.id;
 
+  const heightExpr: maplibregl.ExpressionSpecification = [
+    "coalesce",
+    ["get", "render_height"],
+    ["get", "height"],
+    8,
+  ];
+  const idBucket6: maplibregl.ExpressionSpecification = [
+    "%",
+    ["abs", ["floor", ["to-number", ["coalesce", ["id"], 0], 0]]],
+    6,
+  ];
+  const idBucket4: maplibregl.ExpressionSpecification = [
+    "%",
+    ["abs", ["floor", ["to-number", ["coalesce", ["id"], 0], 0]]],
+    4,
+  ];
+
   try {
     map.addLayer(
       {
@@ -290,50 +325,84 @@ function ensure3DBuildingsLayer(
         type: "fill-extrusion",
         source: vectorSourceId,
         "source-layer": "building",
-        minzoom: 13.2,
+        minzoom: 13.0,
         paint: {
           "fill-extrusion-color": isDark
             ? [
                 "interpolate",
                 ["linear"],
-                ["coalesce", ["get", "render_height"], ["get", "height"], 10],
+                heightExpr,
                 0,
                 "#1e293b",
-                30,
+                24,
                 "#334155",
-                110,
+                70,
                 "#475569",
+                130,
+                "#64748b",
               ]
             : [
-                "interpolate",
-                ["linear"],
-                ["coalesce", ["get", "render_height"], ["get", "height"], 10],
-                0,
-                "#fed7aa",
-                8,
-                "#fdba74",
-                18,
-                "#e7e5e4",
-                45,
-                "#cbd5e1",
-                110,
-                "#94a3b8",
+                "case",
+                ["<", heightExpr, 11],
+                [
+                  "match",
+                  idBucket6,
+                  0,
+                  "#E68A6E",
+                  1,
+                  "#F3B085",
+                  2,
+                  "#F6D5A7",
+                  3,
+                  "#E89F88",
+                  4,
+                  "#DCE7F0",
+                  5,
+                  "#F2C49B",
+                  "#F3B085",
+                ],
+                ["<", heightExpr, 28],
+                [
+                  "match",
+                  idBucket4,
+                  0,
+                  "#F2DFCA",
+                  1,
+                  "#E6C2A3",
+                  2,
+                  "#D5E4EE",
+                  3,
+                  "#E7E5E4",
+                  "#E8D5C1",
+                ],
+                [
+                  "interpolate",
+                  ["linear"],
+                  heightExpr,
+                  28,
+                  "#CBD5E1",
+                  65,
+                  "#A5C8E4",
+                  125,
+                  "#86B5DC",
+                ],
               ],
           "fill-extrusion-height": [
             "interpolate",
             ["linear"],
             ["zoom"],
-            13.2,
+            13.0,
             0,
-            14.2,
-            ["coalesce", ["get", "render_height"], ["get", "height"], 10],
+            14.0,
+            heightExpr,
           ],
           "fill-extrusion-base": [
             "coalesce",
             ["get", "render_min_height"],
             0,
           ],
-          "fill-extrusion-opacity": isDark ? 0.78 : 0.8,
+          "fill-extrusion-vertical-gradient": true,
+          "fill-extrusion-opacity": isDark ? 0.86 : 0.9,
         },
       },
       firstSymbolId
@@ -438,7 +507,7 @@ function TransitMap({
   const mapPickModeRef = useRef(mapPickLabel);
   mapPickModeRef.current = mapPickLabel;
 
-  const [mapTheme, setMapTheme] = useState<MapTheme>("positron");
+  const [mapTheme, setMapTheme] = useState<MapTheme>("liberty");
   const [mapReady, setMapReady] = useState(false);
   const [showLegend, setShowLegend] = useState(false);
   const [is3D, setIs3D] = useState(false);
@@ -1347,13 +1416,18 @@ function TransitMap({
       });
     }
 
-    // Pure WebGL Procedural Low-Poly 3D Fleet & Elevated Viaducts (zoom >= 13.8)
+    // Suppress built-in style 3D buildings when in 2D mode; add colorful 3D buildings when 3D is active
+    ensure3DBuildingsLayer(map, is3DRef.current, isDarkRef.current);
+
+    // Pure WebGL Procedural Low-Poly 3D Fleet & Elevated Viaducts (active in 3D mode at zoom >= 13.8)
     if (fleet3dRef.current && !map.getLayer("jabotran-3d-fleet")) {
       fleet3dRef.current.rebuildViaducts(simulationTracks);
       map.addLayer(fleet3dRef.current.layer);
     }
 
-    // Schedule-Simulated Animated Fleet Layer: 2D sprites (< 13.85), invisible click target (13.7+), corridor labels (12.6+)
+    // Schedule-Simulated Animated Fleet Layer:
+    // - 2D mode: large, crisp, always-visible 2D sprites across ALL zooms (never shrink, easy to tap!)
+    // - 3D mode: 2D sprites below zoom 13.8, seamless WebGL 3D low-poly models at zoom >= 13.8
     if (!map.getSource("sim-vehicles")) {
       map.addSource("sim-vehicles", {
         type: "geojson",
@@ -1363,7 +1437,6 @@ function TransitMap({
         id: "sim-vehicles-layer",
         type: "symbol",
         source: "sim-vehicles",
-        maxzoom: 13.85,
         layout: {
           "icon-image": ["get", "iconName"],
           "icon-rotate": ["get", "bearing"],
@@ -1376,19 +1449,25 @@ function TransitMap({
             ["linear"],
             ["zoom"],
             10,
-            0.54,
-            12.5,
             0.78,
-            13.7,
+            12.5,
             0.96,
+            15,
+            1.14,
+            18,
+            1.24,
           ],
+        },
+        paint: {
+          "icon-opacity": is3DRef.current
+            ? ["step", ["zoom"], 1, 13.8, 0]
+            : 1,
         },
       });
       map.addLayer({
         id: "sim-vehicles-hit",
         type: "circle",
         source: "sim-vehicles",
-        minzoom: 13.7,
         paint: {
           "circle-radius": 28,
           "circle-opacity": 0,
@@ -1398,19 +1477,19 @@ function TransitMap({
         id: "sim-vehicles-labels",
         type: "symbol",
         source: "sim-vehicles",
-        minzoom: 12.6,
+        minzoom: 11.8,
         layout: {
           "text-field": ["get", "lineCode"],
           "text-font": ["Noto Sans Bold"],
-          "text-size": 9.5,
-          "text-offset": [0, -1.35],
+          "text-size": 10,
+          "text-offset": [0, -1.55],
           "text-anchor": "bottom",
           "text-optional": true,
         },
         paint: {
           "text-color": "#ffffff",
           "text-halo-color": ["get", "color"],
-          "text-halo-width": 2.2,
+          "text-halo-width": 2.5,
         },
       });
     }
@@ -1421,7 +1500,7 @@ function TransitMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: MAP_STYLES.positron.url,
+      style: MAP_STYLES.liberty.url,
       center: QUICK_AREAS[0].center,
       zoom: QUICK_AREAS[0].zoom,
       maxPitch: 74,
@@ -1876,10 +1955,17 @@ function TransitMap({
     if (!map || !mapReady) return;
     ensure3DBuildingsLayer(map, is3D, isDark);
     applySkyAtmosphere(map, is3D, isDark);
+    if (map.getLayer("sim-vehicles-layer")) {
+      map.setPaintProperty(
+        "sim-vehicles-layer",
+        "icon-opacity",
+        is3D ? ["step", ["zoom"], 1, 13.8, 0] : 1
+      );
+    }
     fleet3dRef.current?.setState(
       simulationTracks,
       Array.from(vehiclesMapRef.current.values()),
-      showVehicles,
+      showVehicles && is3D,
       is3D,
       isDark
     );
@@ -2003,11 +2089,11 @@ function TransitMap({
       fleet3dRef.current?.setState(
         simulationTracks,
         vehicles,
-        true,
+        is3DRef.current,
         is3DRef.current,
         isDarkRef.current
       );
-      if (zoom >= 13.8) {
+      if (is3DRef.current && zoom >= 13.8) {
         map.triggerRepaint();
       }
 
