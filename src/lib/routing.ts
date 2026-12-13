@@ -7,7 +7,14 @@ import {
   TRANSFER_LINKS,
   TRANSIT_LINES,
 } from "./transitData";
-import { findGtfsFeederMatch, GtfsNetworkData } from "./gtfsFeeders";
+import {
+  findDirectGtfsMatches,
+  findGtfsFeederMatch,
+  findGtfsStationBridges,
+  gtfsCategoryToMode,
+  GtfsFeederMatch,
+  GtfsNetworkData,
+} from "./gtfsFeeders";
 import {
   AccessLeg,
   FareBreakdown,
@@ -148,12 +155,66 @@ export function findNearestStations(
     .slice(0, limit);
 }
 
+function buildGtfsAccessLeg(
+  stage: "first_mile" | "last_mile",
+  point: LocationPoint,
+  station: Station,
+  match: GtfsFeederMatch
+): AccessLeg {
+  const isMikro = match.route.cat === "mikrotrans";
+  const isNonBrt = match.route.cat === "non_brt";
+  const isTransjabo = match.route.cat === "transjabodetabek";
+  const label = isMikro
+    ? `Mikrotrans ${match.route.code}`
+    : isNonBrt
+    ? `Transjakarta Non-BRT ${match.route.code}`
+    : isTransjabo
+    ? `Transjabodetabek ${match.route.code}`
+    : `Transjakarta ${match.route.code}`;
+
+  const fromCoords: [number, number] =
+    stage === "first_mile"
+      ? [point.lng, point.lat]
+      : [station.lng, station.lat];
+  const toCoords: [number, number] =
+    stage === "first_mile"
+      ? [station.lng, station.lat]
+      : [point.lng, point.lat];
+
+  const fareText = isMikro
+    ? "Gratis Rp 0 — wajib tap kartu JakLingko/e-Money"
+    : match.fare === 2000
+    ? "Rp 2.000 (Promo Pagi 05:00–07:00 WIB)"
+    : match.route.fareLabel;
+
+  return {
+    type: "access",
+    stage,
+    transportType: "gtfs_feeder",
+    transportLabel: label,
+    feederCode: match.route.code,
+    feederColor: match.route.color,
+    pathCoords: [fromCoords, ...match.segmentCoords, toCoords],
+    fromName: stage === "first_mile" ? point.name : station.name,
+    toName: stage === "first_mile" ? station.name : point.name,
+    fromCoords,
+    toCoords,
+    stationId: station.id,
+    distanceKm: match.rideDistanceKm,
+    distanceMeters: Math.round(match.rideDistanceKm * 1000),
+    minutes: match.estimatedMinutes,
+    estimatedFare: match.fare,
+    guidance: `Naik ${label} (${match.route.name}) dari halte ${match.boardStopName} (±${match.boardWalkMeters} m jalan) lalu turun di ${match.alightStopName} (${fareText}).`,
+  };
+}
+
 function buildAccessLeg(
   stage: "first_mile" | "last_mile",
   point: LocationPoint,
   station: Station,
   ctx: TimeScheduleContext,
-  gtfsNetwork?: GtfsNetworkData | null
+  gtfsNetwork?: GtfsNetworkData | null,
+  allowedModes?: Set<TransitMode>
 ): AccessLeg {
   const straightKm = haversineKm(point.lat, point.lng, station.lat, station.lng);
   const roadKm = Math.max(0.1, Math.round(straightKm * 1.24 * 10) / 10);
@@ -169,7 +230,8 @@ function buildAccessLeg(
             point.lng,
             station.lat,
             station.lng,
-            ctx.isMorningPromo
+            ctx.isMorningPromo,
+            allowedModes
           )
         : findGtfsFeederMatch(
             gtfsNetwork,
@@ -177,44 +239,12 @@ function buildAccessLeg(
             station.lng,
             point.lat,
             point.lng,
-            ctx.isMorningPromo
+            ctx.isMorningPromo,
+            allowedModes
           );
 
     if (match) {
-      const isMikro = match.route.cat === "mikrotrans";
-      const label = isMikro
-        ? `Mikrotrans ${match.route.code}`
-        : `Transjakarta ${match.route.code}`;
-      const fromCoords: [number, number] =
-        stage === "first_mile"
-          ? [point.lng, point.lat]
-          : [station.lng, station.lat];
-      const toCoords: [number, number] =
-        stage === "first_mile"
-          ? [station.lng, station.lat]
-          : [point.lng, point.lat];
-
-      return {
-        type: "access",
-        stage,
-        transportType: "gtfs_feeder",
-        transportLabel: label,
-        feederCode: match.route.code,
-        feederColor: match.route.color,
-        pathCoords: [fromCoords, ...match.segmentCoords, toCoords],
-        fromName: stage === "first_mile" ? point.name : station.name,
-        toName: stage === "first_mile" ? station.name : point.name,
-        fromCoords,
-        toCoords,
-        stationId: station.id,
-        distanceKm: match.rideDistanceKm,
-        distanceMeters: Math.round(match.rideDistanceKm * 1000),
-        minutes: match.estimatedMinutes,
-        estimatedFare: match.fare,
-        guidance: `Naik ${label} (${match.route.name}) dari halte ${match.boardStopName} (±${match.boardWalkMeters} m jalan) lalu turun di ${match.alightStopName} (${
-          isMikro ? "Gratis Rp 0 — wajib tap kartu JakLingko/e-Money" : match.route.fareLabel
-        }).`,
-      };
+      return buildGtfsAccessLeg(stage, point, station, match);
     }
   }
 
@@ -444,7 +474,12 @@ function calculateRouteFare(
           acc.stage === "first_mile" ? "Akses Awal" : "Akses Akhir"
         }, ${acc.distanceKm.toFixed(1)} km)`,
         amount: acc.estimatedFare,
-        note: "Estimasi fleksibel; bisa lebih hemat jika naik angkot lokal",
+        note:
+          acc.transportType === "gtfs_feeder"
+            ? ctx.isMorningPromo
+              ? "Tarif Promo Pagi Transjakarta (05:00–07:00 WIB)"
+              : "Tarif resmi bus Transjakarta Non-BRT / Feeder"
+            : "Estimasi fleksibel; bisa lebih hemat jika naik angkot lokal",
       });
     }
   }
@@ -715,6 +750,12 @@ function buildGraph(
     });
   }
 
+  const operatingCoreStations = STATIONS.filter(
+    (s) =>
+      s.modes.some((m) => allowedModes.has(m)) &&
+      (!enforceOperatingHours || operatingStationIds.has(s.id))
+  );
+
   // Flexible origin: if station is closed during AMARI night mode, automatically route to nearest open AMARI stop!
   let startState: string;
   if (
@@ -725,6 +766,7 @@ function buildGraph(
     startState = `S:${origin.stationId}`;
   } else {
     startState = "VIRTUAL:ORIGIN";
+    const connectedOriginStations = new Set<string>();
     const candidates = findNearestStations(
       origin.lat,
       origin.lng,
@@ -733,15 +775,23 @@ function buildGraph(
       enforceOperatingHours ? operatingStationIds : undefined
     );
     for (const { station } of candidates) {
-      const acc = buildAccessLeg("first_mile", origin, station, ctx, gtfsNetwork);
+      connectedOriginStations.add(station.id);
+      const acc = buildAccessLeg(
+        "first_mile",
+        origin,
+        station,
+        ctx,
+        gtfsNetwork,
+        allowedModes
+      );
       const walkExtra =
         preferCovered && acc.transportType === "walk" && acc.distanceMeters > 350
           ? acc.minutes * 1.4
           : 0;
       const accessCost =
-        acc.minutes * 1.45 +
+        acc.minutes * (priority === "cheapest" ? 0.85 : 1.45) +
         walkExtra +
-        (priority === "cheapest" ? acc.estimatedFare / 600 : 0);
+        (priority === "cheapest" ? acc.estimatedFare / 450 : 0);
       addEdge(startState, {
         toState: `S:${station.id}`,
         cost: accessCost,
@@ -751,6 +801,38 @@ function buildGraph(
         minutes: acc.minutes,
         accessLeg: acc,
       });
+    }
+
+    // Bridge origin via ALL nearby official GTFS Non-BRT / Transjabodetabek / Mikrotrans routes
+    // to ANY reachable core transit hub (e.g. Non-BRT 7C Cibubur -> Cawang Cililitan / Cawang Sentral!)
+    if (!ctx.isNightAmari && gtfsNetwork) {
+      const bridges = findGtfsStationBridges(
+        gtfsNetwork,
+        origin.lat,
+        origin.lng,
+        "first_mile",
+        allowedModes,
+        operatingCoreStations,
+        ctx.isMorningPromo,
+        10
+      );
+      for (const bridge of bridges) {
+        if (connectedOriginStations.has(bridge.station.id)) continue;
+        connectedOriginStations.add(bridge.station.id);
+        const acc = buildGtfsAccessLeg("first_mile", origin, bridge.station, bridge);
+        const accessCost =
+          acc.minutes * (priority === "cheapest" ? 0.55 : 1.05) +
+          (priority === "cheapest" ? acc.estimatedFare / 500 : 0);
+        addEdge(startState, {
+          toState: `S:${bridge.station.id}`,
+          cost: accessCost,
+          kind: "access_start",
+          fromStationId: "VIRTUAL:ORIGIN",
+          toStationId: bridge.station.id,
+          minutes: acc.minutes,
+          accessLeg: acc,
+        });
+      }
     }
   }
 
@@ -763,6 +845,7 @@ function buildGraph(
     goalState = `S:${dest.stationId}`;
   } else {
     goalState = "VIRTUAL:DEST";
+    const connectedDestStations = new Set<string>();
     const candidates = findNearestStations(
       dest.lat,
       dest.lng,
@@ -771,15 +854,23 @@ function buildGraph(
       enforceOperatingHours ? operatingStationIds : undefined
     );
     for (const { station } of candidates) {
-      const acc = buildAccessLeg("last_mile", dest, station, ctx, gtfsNetwork);
+      connectedDestStations.add(station.id);
+      const acc = buildAccessLeg(
+        "last_mile",
+        dest,
+        station,
+        ctx,
+        gtfsNetwork,
+        allowedModes
+      );
       const walkExtra =
         preferCovered && acc.transportType === "walk" && acc.distanceMeters > 350
           ? acc.minutes * 1.4
           : 0;
       const accessCost =
-        acc.minutes * 1.45 +
+        acc.minutes * (priority === "cheapest" ? 0.85 : 1.45) +
         walkExtra +
-        (priority === "cheapest" ? acc.estimatedFare / 600 : 0);
+        (priority === "cheapest" ? acc.estimatedFare / 450 : 0);
       addEdge(`S:${station.id}`, {
         toState: goalState,
         cost: accessCost,
@@ -789,6 +880,36 @@ function buildGraph(
         minutes: acc.minutes,
         accessLeg: acc,
       });
+    }
+
+    if (!ctx.isNightAmari && gtfsNetwork) {
+      const bridges = findGtfsStationBridges(
+        gtfsNetwork,
+        dest.lat,
+        dest.lng,
+        "last_mile",
+        allowedModes,
+        operatingCoreStations,
+        ctx.isMorningPromo,
+        10
+      );
+      for (const bridge of bridges) {
+        if (connectedDestStations.has(bridge.station.id)) continue;
+        connectedDestStations.add(bridge.station.id);
+        const acc = buildGtfsAccessLeg("last_mile", dest, bridge.station, bridge);
+        const accessCost =
+          acc.minutes * (priority === "cheapest" ? 0.55 : 1.05) +
+          (priority === "cheapest" ? acc.estimatedFare / 500 : 0);
+        addEdge(`S:${bridge.station.id}`, {
+          toState: goalState,
+          cost: accessCost,
+          kind: "access_end",
+          fromStationId: bridge.station.id,
+          toStationId: "VIRTUAL:DEST",
+          minutes: acc.minutes,
+          accessLeg: acc,
+        });
+      }
     }
   }
 
@@ -1078,6 +1199,137 @@ function runDijkstra(
   };
 }
 
+function buildDirectGtfsRouteOption(
+  origin: LocationPoint,
+  dest: LocationPoint,
+  match: GtfsFeederMatch,
+  ctx: TimeScheduleContext,
+  preferCovered: boolean
+): RouteOption {
+  const mode = gtfsCategoryToMode(match.route.cat);
+  const catPrefix =
+    match.route.cat === "non_brt"
+      ? "Transjakarta Non-BRT"
+      : match.route.cat === "mikrotrans"
+      ? "Mikrotrans"
+      : match.route.cat === "transjabodetabek"
+      ? "Transjabodetabek"
+      : "Transjakarta";
+
+  const legs: RouteLeg[] = [];
+  let totalWalkMin = 0;
+  let totalWalkM = 0;
+  let totalAccessMin = 0;
+  let totalDistKm = match.rideDistanceKm;
+
+  if (match.boardWalkMeters >= 90) {
+    const walkMin = Math.max(2, Math.round(match.boardWalkMeters / 75));
+    totalWalkMin += walkMin;
+    totalAccessMin += walkMin;
+    totalWalkM += match.boardWalkMeters;
+    totalDistKm += match.boardWalkMeters / 1000;
+    legs.push({
+      type: "access",
+      stage: "first_mile",
+      transportType: "walk",
+      transportLabel: "Jalan Kaki",
+      fromName: origin.name,
+      toName: `Halte ${match.boardStopName}`,
+      fromCoords: [origin.lng, origin.lat],
+      toCoords: match.boardCoords,
+      stationId: `gtfs-board-${match.route.code}`,
+      distanceKm: Math.round((match.boardWalkMeters / 1000) * 10) / 10,
+      distanceMeters: match.boardWalkMeters,
+      minutes: walkMin,
+      estimatedFare: 0,
+      guidance: `Berjalan kaki sekitar ${match.boardWalkMeters} m menuju halte ${match.boardStopName}.`,
+    });
+  }
+
+  const syntheticIds = match.stopNames.map(
+    (_, idx) => `gtfs-${match.route.code}-stop-${idx}`
+  );
+  const rideLeg: RideLeg = {
+    type: "ride",
+    lineId: match.route.id,
+    lineCode: match.route.code,
+    lineName: `${catPrefix} ${match.route.code} (${match.route.name})`,
+    mode,
+    color: match.route.color,
+    fromStationId: syntheticIds[0] ?? `gtfs-${match.route.code}-start`,
+    fromStationName: match.boardStopName,
+    toStationId:
+      syntheticIds[syntheticIds.length - 1] ?? `gtfs-${match.route.code}-end`,
+    toStationName: match.alightStopName,
+    directionLabel: `Arah ${match.alightStopName}`,
+    stationIds: syntheticIds,
+    stopNames: match.stopNames,
+    stopCount: Math.max(1, match.stopNames.length - 1),
+    distanceKm: match.rideDistanceKm,
+    rideMinutes: match.rideMinutes,
+    waitMinutes: match.waitMinutes,
+    headwayMinutes: match.route.headway,
+    fare: match.fare,
+    coordinates: match.segmentCoords,
+  };
+  legs.push(rideLeg);
+
+  if (match.alightWalkMeters >= 90) {
+    const walkMin = Math.max(2, Math.round(match.alightWalkMeters / 75));
+    totalWalkMin += walkMin;
+    totalAccessMin += walkMin;
+    totalWalkM += match.alightWalkMeters;
+    totalDistKm += match.alightWalkMeters / 1000;
+    legs.push({
+      type: "access",
+      stage: "last_mile",
+      transportType: "walk",
+      transportLabel: "Jalan Kaki",
+      fromName: `Halte ${match.alightStopName}`,
+      toName: dest.name,
+      fromCoords: match.alightCoords,
+      toCoords: [dest.lng, dest.lat],
+      stationId: `gtfs-alight-${match.route.code}`,
+      distanceKm: Math.round((match.alightWalkMeters / 1000) * 10) / 10,
+      distanceMeters: match.alightWalkMeters,
+      minutes: walkMin,
+      estimatedFare: 0,
+      guidance: `Dari halte ${match.alightStopName}, berjalan kaki sekitar ${match.alightWalkMeters} m menuju ${dest.name}.`,
+    });
+  }
+
+  const roundedDistKm = Math.round(totalDistKm * 10) / 10;
+  const totalMinutes = totalAccessMin + match.waitMinutes + match.rideMinutes;
+  const fare = calculateRouteFare(legs, roundedDistKm, ctx);
+
+  return {
+    id: `gtfs-direct-${match.route.code}-${match.boardStopName.slice(0, 10)}`,
+    label:
+      match.route.cat === "non_brt"
+        ? `Langsung Non-BRT ${match.route.code} (Tanpa Transit)`
+        : `Langsung ${catPrefix} ${match.route.code}`,
+    tag: match.route.cat === "non_brt" ? "Non-BRT Langsung" : "Langsung",
+    legs,
+    totalMinutes,
+    totalRideMinutes: match.rideMinutes,
+    totalWaitMinutes: match.waitMinutes,
+    totalWalkMinutes: totalWalkMin,
+    totalAccessMinutes: totalAccessMin,
+    totalDistanceKm: roundedDistKm,
+    totalWalkMeters: totalWalkM,
+    totalStops: rideLeg.stopCount,
+    transferCount: 0,
+    fare,
+    modesUsed: [mode],
+    timeContextNote: ctx.isMorningPromo && match.fare === 2000
+      ? "Promo Pagi Transjakarta Rp 2.000 otomatis diterapkan (05:00–07:00 WIB)."
+      : `Rute resmi ${catPrefix} ${match.route.code} (${match.route.hours}) tanpa perlu transit.`,
+    isNightAmariMode: false,
+    isMorningPromo: ctx.isMorningPromo && match.fare === 2000,
+    isComfortCoveredMode: preferCovered,
+  };
+}
+
 export function findFlexibleTransitRoutes(
   origin: LocationPoint,
   dest: LocationPoint,
@@ -1100,6 +1352,20 @@ export function findFlexibleTransitRoutes(
   const results: RouteOption[] = [];
   const seenSignatures = new Set<string>();
 
+  const buildRouteSig = (opt: RouteOption) =>
+    opt.legs
+      .map((l) => {
+        if (l.type === "ride") {
+          return `R:${l.lineId}:${l.fromStationId}->${l.toStationId}`;
+        }
+        if (l.type === "access" && l.transportType === "gtfs_feeder") {
+          return `F:${l.feederCode ?? ""}:${l.stationId}`;
+        }
+        return "";
+      })
+      .filter(Boolean)
+      .join("|");
+
   for (const p of priorities) {
     const opt = runDijkstra(
       origin,
@@ -1112,13 +1378,46 @@ export function findFlexibleTransitRoutes(
       preferCovered
     );
     if (!opt) continue;
-    const sig = opt.legs
-      .filter((l): l is RideLeg => l.type === "ride")
-      .map((l) => `${l.lineId}:${l.fromStationId}->${l.toStationId}`)
-      .join("|");
+    const sig = buildRouteSig(opt);
     if (!seenSignatures.has(sig)) {
       seenSignatures.add(sig);
       results.push(opt);
+    }
+  }
+
+  // Also check direct single-bus official GTFS Non-BRT / Transjabodetabek / Mikrotrans routes
+  // (e.g. 7C Cibubur -> Cawang Cililitan, 7R Cibubur -> Semanggi/Pluit, 7U Cibubur -> Matraman/Ancol)
+  if (!ctx.isNightAmari && gtfsNetwork) {
+    const directMatches = findDirectGtfsMatches(
+      gtfsNetwork,
+      origin.lat,
+      origin.lng,
+      dest.lat,
+      dest.lng,
+      modeSet,
+      ctx.isMorningPromo,
+      2
+    );
+    for (const dm of directMatches) {
+      const directOpt = buildDirectGtfsRouteOption(
+        origin,
+        dest,
+        dm,
+        ctx,
+        preferCovered
+      );
+      const sig = buildRouteSig(directOpt);
+      if (!seenSignatures.has(sig)) {
+        seenSignatures.add(sig);
+        if (
+          primaryPriority === "cheapest" ||
+          primaryPriority === "least_transfers"
+        ) {
+          results.unshift(directOpt);
+        } else {
+          results.push(directOpt);
+        }
+      }
     }
   }
 

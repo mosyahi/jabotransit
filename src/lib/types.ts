@@ -130,6 +130,7 @@ export interface RideLeg {
   toStationName: string;
   directionLabel: string;
   stationIds: string[];
+  stopNames?: string[];
   stopCount: number;
   distanceKm: number;
   rideMinutes: number;

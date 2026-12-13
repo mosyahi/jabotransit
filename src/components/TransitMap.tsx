@@ -687,7 +687,7 @@ function TransitMap({
         } else if (leg.type === "ride") {
           const isRail = MODE_META[leg.mode].isRail;
           const rideCoords =
-            !isRail && roadShapesVersion > 0
+            !isRail && !leg.lineId.startsWith("gtfs-") && roadShapesVersion > 0
               ? buildSegmentCoordinates(leg.lineId, leg.stationIds)
               : leg.coordinates;
           rideFeatures.push({

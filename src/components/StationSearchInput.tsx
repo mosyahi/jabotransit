@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Bus,
   Crosshair,
   Loader2,
   LocateFixed,
@@ -12,6 +13,11 @@ import {
   X,
 } from "lucide-react";
 import { MODE_META, STATIONS } from "@/lib/transitData";
+import {
+  GtfsNetworkData,
+  GtfsStopSearchResult,
+  searchGtfsStops,
+} from "@/lib/gtfsFeeders";
 import { LocationPoint, Station } from "@/lib/types";
 
 interface StationSearchInputProps {
@@ -23,6 +29,8 @@ interface StationSearchInputProps {
   onRequestGps: () => void;
   onRequestMapPick: () => void;
   gpsLoading?: boolean;
+  gtfsNetwork?: GtfsNetworkData | null;
+  onRequestGtfsLoad?: () => void;
 }
 
 interface GeocodeItem {
@@ -42,6 +50,8 @@ export default function StationSearchInput({
   onRequestGps,
   onRequestMapPick,
   gpsLoading = false,
+  gtfsNetwork = null,
+  onRequestGtfsLoad,
 }: StationSearchInputProps) {
   const [query, setQuery] = useState(value?.name ?? "");
   const [open, setOpen] = useState(false);
@@ -116,6 +126,24 @@ export default function StationSearchInput({
     }).slice(0, 6);
   }, [query, value]);
 
+  // Search all 7,045 official Transjakarta GTFS Bus Stops (Non-BRT, Mikrotrans, Transjabo, Royaltrans)
+  const filteredGtfsStops: GtfsStopSearchResult[] = React.useMemo(() => {
+    const q = query.trim();
+    if (!gtfsNetwork || q.length < 2 || (value && q === value.name)) {
+      return [];
+    }
+    const coreNames = new Set(
+      filteredStations.map((s) =>
+        s.name
+          .toLowerCase()
+          .replace(/^(stasiun|halte tj|halte transjabodetabek|halte mikrotrans|mrt|lrtj?)\s+/i, "")
+      )
+    );
+    return searchGtfsStops(gtfsNetwork, q, 8)
+      .filter((st) => !coreNames.has(st.name.toLowerCase()))
+      .slice(0, 6);
+  }, [gtfsNetwork, query, value, filteredStations]);
+
   return (
     <div ref={containerRef} className="relative">
       <div className="relative flex items-center">
@@ -128,10 +156,14 @@ export default function StationSearchInput({
         <input
           type="text"
           value={query}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true);
+            onRequestGtfsLoad?.();
+          }}
           onChange={(e) => {
             setQuery(e.target.value);
             setOpen(true);
+            onRequestGtfsLoad?.();
             if (!e.target.value) onChange(null);
           }}
           placeholder={placeholder}
@@ -245,6 +277,62 @@ export default function StationSearchInput({
             </div>
           )}
 
+          {/* Section 1B: Official Transjakarta Non-BRT / Mikrotrans / Transjabo Bus Stops (7,045 GTFS stops) */}
+          {filteredGtfsStops.length > 0 && (
+            <div className="border-t border-zinc-200">
+              <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-sky-700">
+                Bus Stop Non-BRT & Feeder Transjakarta
+              </div>
+              {filteredGtfsStops.map((stop) => (
+                <button
+                  key={`gtfs-stop-${stop.stopIndex}`}
+                  type="button"
+                  onClick={() => {
+                    onChange({
+                      kind: "custom",
+                      name: stop.name,
+                      subtitle: `Bus Stop ${stop.categoryLabel} (${stop.routeCodes
+                        .slice(0, 5)
+                        .join(", ")})`,
+                      lat: stop.lat,
+                      lng: stop.lng,
+                    });
+                    setQuery(stop.name);
+                    setOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-[#F6F5F1] transition flex items-start justify-between gap-2 border-b border-zinc-100 last:border-b-0"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Bus className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                      <span className="text-[12.5px] font-semibold text-zinc-900 truncate">
+                        {stop.name}
+                      </span>
+                    </div>
+                    <div className="text-[10.5px] text-zinc-500 pl-5 truncate">
+                      {stop.categoryLabel} · Melayani{" "}
+                      {stop.routeCodes.slice(0, 6).join(", ")}
+                      {stop.routeCodes.length > 6
+                        ? ` +${stop.routeCodes.length - 6}`
+                        : ""}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap justify-end gap-1 shrink-0 pt-0.5 max-w-[96px]">
+                    {stop.routeCodes.slice(0, 3).map((code) => (
+                      <span
+                        key={code}
+                        className="text-[9.5px] font-extrabold px-1.5 py-0.5 rounded text-white"
+                        style={{ backgroundColor: stop.badgeColor }}
+                      >
+                        {code}
+                      </span>
+                    ))}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Section 2: Arbitrary Jabodetabek Addresses / Landmarks via OpenStreetMap */}
           {(geoLoading || geoResults.length > 0) && (
             <div className="border-t border-zinc-200">
@@ -284,6 +372,7 @@ export default function StationSearchInput({
           )}
 
           {filteredStations.length === 0 &&
+            filteredGtfsStops.length === 0 &&
             !geoLoading &&
             geoResults.length === 0 && (
               <div className="px-3 py-4 text-xs text-zinc-500 text-center space-y-1">

@@ -974,9 +974,22 @@ function RouteDetailCard({
 
                           {stopsOpen && (
                             <ul className="mt-1.5 pl-2 space-y-1 border-l border-zinc-200">
-                              {intermediateStops.map((stId) => {
+                              {intermediateStops.map((stId, stopIdx) => {
                                 const st = STATION_MAP[stId];
-                                if (!st) return null;
+                                const fallbackName =
+                                  leg.stopNames?.[stopIdx + 1];
+                                if (!st && !fallbackName) return null;
+                                if (!st) {
+                                  return (
+                                    <li
+                                      key={stId}
+                                      className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600"
+                                    >
+                                      <MapPin className="w-2.5 h-2.5 text-zinc-400 shrink-0" />
+                                      <span>{fallbackName}</span>
+                                    </li>
+                                  );
+                                }
                                 return (
                                   <li key={stId}>
                                     <button
