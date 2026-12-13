@@ -9,6 +9,8 @@ import {
   BookOpen,
   CheckCircle2,
   ChevronDown,
+  Coffee,
+  ExternalLink,
   HelpCircle,
   Lock,
   MapPin,
@@ -1257,11 +1259,44 @@ export default function HelpCenterClient() {
         )}
       </main>
 
+      {/* Voluntary Support Banner (Saweria) */}
+      <div className="max-w-3xl mx-auto px-4 mt-8">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/75 px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold text-amber-950">
+              <Coffee className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>Dukung JaboTransit Tetap Gratis &amp; Bebas Iklan</span>
+            </div>
+            <p className="text-[11.5px] text-amber-950/80 leading-relaxed">
+              Merasa terbantu di perjalanan? Traktir kopi developer lewat Saweria untuk bantu pemeliharaan data rute &amp; fitur baru.
+            </p>
+          </div>
+          <a
+            href="https://saweria.co/mosyahi"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm shrink-0 transition"
+          >
+            <Coffee className="w-3.5 h-3.5" />
+            <span>Saweria</span>
+            <ExternalLink className="w-3 h-3 opacity-85" />
+          </a>
+        </div>
+      </div>
+
       {/* Clean Minimal Footer */}
-      <footer className="border-t border-zinc-200 bg-white mt-8">
+      <footer className="border-t border-zinc-200 bg-white mt-6">
         <div className="max-w-3xl mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
           <span>© 2026 Moch Syarif Hidayat · JaboTransit Jabodetabek</span>
           <div className="flex items-center gap-4 flex-wrap justify-center">
+            <a
+              href="https://saweria.co/mosyahi"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold text-amber-800 hover:underline"
+            >
+              Dukung (Saweria)
+            </a>
             <Link
               href="/jalur"
               className="font-bold text-zinc-700 hover:underline"
