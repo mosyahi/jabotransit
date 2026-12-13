@@ -105,3 +105,41 @@ body {
   color: #ffffff;
   flex-shrink: 0;
 }
+
+/* Gentle Saweria support toast entrance & subtle coffee wiggle (pure CSS, 0 JS loop) */
+@keyframes jtToastSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes jtCoffeeWiggle {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-12deg);
+  }
+  40% {
+    transform: rotate(10deg);
+  }
+  60% {
+    transform: rotate(-6deg);
+  }
+  80% {
+    transform: rotate(4deg);
+  }
+}
+
+.jt-toast-in {
+  animation: jtToastSlideUp 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.jt-coffee-wiggle {
+  animation: jtCoffeeWiggle 0.9s ease-in-out 0.45s 1;
+}

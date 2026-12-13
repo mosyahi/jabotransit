@@ -71,6 +71,7 @@ import StationSearchInput from "./StationSearchInput";
 import RouteDetailCard from "./RouteDetailCard";
 import PwaInstallControl from "./PwaInstallControl";
 import LiveVisitorBadge from "./LiveVisitorBadge";
+import SaweriaSupportToast from "./SaweriaSupportToast";
 import {
   getResolvedGtfsStops,
   GtfsNetworkData,
@@ -3083,6 +3084,9 @@ export default function JaboTransitApp() {
           </div>
         )}
       </main>
+
+      {/* Gentle, dismissible Saweria Support Toast (max 1x / 7 days) */}
+      <SaweriaSupportToast />
 
       {/* Mobile Fixed Bottom Navigation Bar (z-50 always on top) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[56px] z-50 bg-white border-t border-zinc-200 grid grid-cols-4 px-1">

@@ -11,8 +11,10 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Coffee,
   Copy,
   CreditCard,
+  ExternalLink,
   Footprints,
   Link2,
   MapPin,
@@ -145,6 +147,7 @@ function RouteDetailCard({
       await navigator.clipboard.writeText(payload);
       setCopiedKind(kind);
       setTimeout(() => setCopiedKind(null), 2000);
+      window.dispatchEvent(new Event("jabotran:gratitude"));
     } catch {
       // fallback for restricted clipboard contexts
     }
@@ -166,6 +169,7 @@ function RouteDetailCard({
       "_blank",
       "noopener,noreferrer"
     );
+    window.dispatchEvent(new Event("jabotran:gratitude"));
   };
 
   const legSchedule = useMemo(() => {
@@ -1130,6 +1134,7 @@ function RouteDetailCard({
                       await navigator.clipboard.writeText(summary);
                       setCopiedKind("budget");
                       setTimeout(() => setCopiedKind(null), 2000);
+                      window.dispatchEvent(new Event("jabotran:gratitude"));
                     } catch {
                       // ignore clipboard restriction
                     }
@@ -1150,6 +1155,26 @@ function RouteDetailCard({
                 </button>
               </div>
             )}
+
+            {/* Subtle inline voluntary Saweria nudge right beneath route savings */}
+            <a
+              href="https://saweria.co/mosyahi"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="flex items-center justify-between gap-2 rounded-lg bg-amber-50/75 hover:bg-amber-100/80 border border-amber-200/90 px-2.5 py-2 text-[11px] text-amber-950 transition"
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <Coffee className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span className="truncate font-medium">
+                  Terbantu rute ini? Dukung tetap gratis
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-0.5 font-extrabold text-amber-900 shrink-0">
+                <span>Saweria</span>
+                <ExternalLink className="w-3 h-3" />
+              </span>
+            </a>
 
             <div className="pt-2 border-t border-zinc-100">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-700 mb-1.5">
