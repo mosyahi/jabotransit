@@ -37,7 +37,9 @@ import {
 } from "@/lib/roadShapes";
 import {
   buildSimulationTracks,
+  buildVehicles3DGeoJson,
   computeSimulatedVehicles,
+  REAL_FLEET_SPECS,
   SimulatedVehicle,
   vehiclesToGeoJson,
 } from "@/lib/vehicleSimulator";
@@ -127,8 +129,8 @@ function drawRoundedRect(
 }
 
 /**
- * Generates sharp HiDPI vehicle sprites (segmented rail trains & sleek bus capsules)
- * directly on an offscreen canvas (0 network fetches, <1 ms total).
+ * Generates sharp HiDPI authentic-livery 2D top-down vehicle sprites (for zoom < 13.7;
+ * at zoom >= 13.6, full native WebGL 3D multi-car extruded models take over seamlessly).
  */
 function registerVehicleSprites(map: maplibregl.Map) {
   if (typeof document === "undefined") return;
@@ -138,9 +140,10 @@ function registerVehicleSprites(map: maplibregl.Map) {
     if (map.hasImage(iconId)) continue;
 
     const meta = MODE_META[mode];
+    const spec = REAL_FLEET_SPECS[mode];
     const isRail = meta.isRail;
-    const width = 28;
-    const height = isRail ? 68 : 40;
+    const width = 30;
+    const height = isRail ? 86 : mode === "jaklingko" ? 32 : 46;
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
@@ -148,47 +151,90 @@ function registerVehicleSprites(map: maplibregl.Map) {
     if (!ctx) continue;
 
     if (isRail) {
-      // 3-car segmented commuter train facing North (top = nose)
-      const carH = 18;
-      const gap = 3;
+      // Multi-car top-down silhouette scaled proportionally by real car count (2, 6, or 10 cars)
+      const visualCars = spec.carCount >= 8 ? 4 : spec.carCount >= 4 ? 3 : 2;
+      const gap = 2.5;
       const startY = 4;
-      for (let c = 0; c < 3; c++) {
+      const availH = height - 8 - gap * (visualCars - 1);
+      const carH = Math.floor(availH / visualCars);
+
+      for (let c = 0; c < visualCars; c++) {
         const cy = startY + c * (carH + gap);
-        ctx.fillStyle = "#ffffff";
-        drawRoundedRect(ctx, 4, cy - 1.5, 20, carH + 3, c === 0 ? 7 : 4);
+        // Subtle shadow + crisp white halo
+        ctx.fillStyle = "rgba(15,23,42,0.22)";
+        drawRoundedRect(ctx, 5, cy + 1, 20, carH + 2, c === 0 ? 7 : 3.5);
         ctx.fill();
 
-        ctx.fillStyle = meta.color;
-        drawRoundedRect(ctx, 6, cy, 16, carH, c === 0 ? 5.5 : 3);
+        // Main roof shell
+        ctx.fillStyle = spec.roofColor;
+        drawRoundedRect(ctx, 6, cy, 18, carH, c === 0 ? 6 : 3);
         ctx.fill();
 
-        ctx.fillStyle = "rgba(255,255,255,0.28)";
-        drawRoundedRect(ctx, 9, cy + 3, 10, carH - 6, 2);
+        // Iconic side livery trim stripes
+        ctx.fillStyle = spec.stripeColor;
+        ctx.fillRect(6, cy + 2, 2.5, carH - 4);
+        ctx.fillRect(21.5, cy + 2, 2.5, carH - 4);
+
+        // Roof AC unit pods
+        ctx.fillStyle = spec.acColor;
+        drawRoundedRect(ctx, 11, cy + carH * 0.28, 8, carH * 0.44, 1.8);
+        ctx.fill();
+
+        // Lead & tail nose livery cap
+        if (c === 0) {
+          ctx.fillStyle = spec.noseColor;
+          drawRoundedRect(ctx, 6, cy, 18, 6.5, 5);
+          ctx.fill();
+          // Dark cab windshield
+          ctx.fillStyle = "#090D16";
+          drawRoundedRect(ctx, 8.5, cy + 2.5, 13, 3.8, 1.6);
+          ctx.fill();
+          // Headlights
+          ctx.fillStyle = "#FEF08A";
+          ctx.fillRect(8.5, cy + 0.6, 3.2, 1.5);
+          ctx.fillRect(18.3, cy + 0.6, 3.2, 1.5);
+        } else if (c === visualCars - 1) {
+          ctx.fillStyle = spec.noseColor;
+          drawRoundedRect(ctx, 6, cy + carH - 4.5, 18, 4.5, 2.5);
+          ctx.fill();
+        }
+      }
+    } else {
+      // Authentic bus / Mikrotrans van top-down silhouette facing North
+      const padY = 3;
+      const bodyH = height - padY * 2;
+      ctx.fillStyle = "rgba(15,23,42,0.22)";
+      drawRoundedRect(ctx, 5, padY + 1, 20, bodyH + 1, 7);
+      ctx.fill();
+
+      // White roof with livery sides
+      ctx.fillStyle = spec.lowerColor;
+      drawRoundedRect(ctx, 6, padY, 18, bodyH, 6);
+      ctx.fill();
+
+      ctx.fillStyle = spec.roofColor;
+      drawRoundedRect(ctx, 8.2, padY + 6, 13.6, bodyH - 9, 3);
+      ctx.fill();
+
+      // Center racing stripe + roof AC unit
+      ctx.fillStyle = spec.stripeColor;
+      ctx.fillRect(14, padY + 7.5, 2, bodyH - 12);
+
+      if (mode !== "jaklingko") {
+        ctx.fillStyle = spec.acColor;
+        drawRoundedRect(ctx, 10.5, padY + bodyH * 0.44, 9, 10, 2);
         ctx.fill();
       }
-      ctx.fillStyle = "#0f172a";
-      drawRoundedRect(ctx, 8, startY + 2, 12, 4.5, 2);
-      ctx.fill();
-      ctx.fillStyle = "#fef08a";
-      ctx.fillRect(8.5, startY + 0.5, 3, 1.8);
-      ctx.fillRect(16.5, startY + 0.5, 3, 1.8);
-    } else {
-      // Sleek directional bus / Mikrotrans capsule facing North
-      ctx.fillStyle = "#ffffff";
-      drawRoundedRect(ctx, 4, 3, 20, 34, 8);
+
+      // Panoramic front windshield
+      ctx.fillStyle = "#090D16";
+      drawRoundedRect(ctx, 8, padY + 2.2, 14, 4.8, 2);
       ctx.fill();
 
-      ctx.fillStyle = meta.color;
-      drawRoundedRect(ctx, 6, 5, 16, 30, 6.5);
-      ctx.fill();
-
-      ctx.fillStyle = "#0f172a";
-      drawRoundedRect(ctx, 8, 8, 12, 5.5, 2.5);
-      ctx.fill();
-
-      ctx.fillStyle = "rgba(255,255,255,0.4)";
-      drawRoundedRect(ctx, 10, 17, 8, 11, 2.5);
-      ctx.fill();
+      // Headlights
+      ctx.fillStyle = "#FEF08A";
+      ctx.fillRect(8.2, padY + 0.5, 3, 1.4);
+      ctx.fillRect(18.8, padY + 0.5, 3, 1.4);
     }
 
     const imgData = ctx.getImageData(0, 0, width, height);
@@ -229,7 +275,7 @@ function ensure3DBuildingsLayer(
         type: "fill-extrusion",
         source: vectorSourceId,
         "source-layer": "building",
-        minzoom: 13.5,
+        minzoom: 13.2,
         paint: {
           "fill-extrusion-color": isDark
             ? [
@@ -238,9 +284,9 @@ function ensure3DBuildingsLayer(
                 ["coalesce", ["get", "render_height"], ["get", "height"], 10],
                 0,
                 "#1e293b",
-                40,
+                30,
                 "#334155",
-                120,
+                110,
                 "#475569",
               ]
             : [
@@ -248,19 +294,23 @@ function ensure3DBuildingsLayer(
                 ["linear"],
                 ["coalesce", ["get", "render_height"], ["get", "height"], 10],
                 0,
+                "#fed7aa",
+                8,
+                "#fdba74",
+                18,
                 "#e7e5e4",
-                35,
-                "#d6d3d1",
-                100,
+                45,
                 "#cbd5e1",
+                110,
+                "#94a3b8",
               ],
           "fill-extrusion-height": [
             "interpolate",
             ["linear"],
             ["zoom"],
-            13.5,
+            13.2,
             0,
-            14.4,
+            14.2,
             ["coalesce", ["get", "render_height"], ["get", "height"], 10],
           ],
           "fill-extrusion-base": [
@@ -268,7 +318,7 @@ function ensure3DBuildingsLayer(
             ["get", "render_min_height"],
             0,
           ],
-          "fill-extrusion-opacity": 0.72,
+          "fill-extrusion-opacity": isDark ? 0.78 : 0.8,
         },
       },
       firstSymbolId
@@ -328,6 +378,7 @@ function TransitMap({
   const simTimeRef = useRef<number>(0);
   const followingIdRef = useRef<string | null>(null);
   followingIdRef.current = followingVehicleId;
+  const followGraceUntilRef = useRef<number>(0);
   const selectedVehicleIdRef = useRef<string | null>(null);
   selectedVehicleIdRef.current = selectedVehicle?.id ?? null;
 
@@ -1189,7 +1240,27 @@ function TransitMap({
       });
     }
 
-    // Schedule-Simulated Animated Fleet Layer (KRL/MRT/LRT/KA Bandara trains & TJ buses)
+    // Native WebGL 3D Multi-Part Vehicle Fleet (zoom >= 13.6: 10-car KRL, 6-car MRT/LRT, 12m TJ buses)
+    if (!map.getSource("sim-vehicles-3d")) {
+      map.addSource("sim-vehicles-3d", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "sim-vehicles-3d-layer",
+        type: "fill-extrusion",
+        source: "sim-vehicles-3d",
+        minzoom: 13.55,
+        paint: {
+          "fill-extrusion-color": ["get", "color"],
+          "fill-extrusion-base": ["get", "base"],
+          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-opacity": 0.98,
+        },
+      });
+    }
+
+    // Schedule-Simulated Animated Fleet Layer: 2D real-livery icons (< 13.75) + corridor labels (12.6+)
     if (!map.getSource("sim-vehicles")) {
       map.addSource("sim-vehicles", {
         type: "geojson",
@@ -1199,6 +1270,7 @@ function TransitMap({
         id: "sim-vehicles-layer",
         type: "symbol",
         source: "sim-vehicles",
+        maxzoom: 13.75,
         layout: {
           "icon-image": ["get", "iconName"],
           "icon-rotate": ["get", "bearing"],
@@ -1211,23 +1283,31 @@ function TransitMap({
             ["linear"],
             ["zoom"],
             10,
-            0.55,
-            13,
-            0.84,
-            16,
-            1.15,
+            0.54,
+            12.5,
+            0.78,
+            13.7,
+            0.96,
           ],
-          "text-field": ["step", ["zoom"], "", 12.8, ["get", "lineCode"]],
+        },
+      });
+      map.addLayer({
+        id: "sim-vehicles-labels",
+        type: "symbol",
+        source: "sim-vehicles",
+        minzoom: 12.6,
+        layout: {
+          "text-field": ["get", "lineCode"],
           "text-font": ["Noto Sans Bold"],
           "text-size": 9.5,
-          "text-offset": [1.25, 0],
-          "text-anchor": "left",
+          "text-offset": [0, -1.35],
+          "text-anchor": "bottom",
           "text-optional": true,
         },
         paint: {
           "text-color": "#ffffff",
           "text-halo-color": ["get", "color"],
-          "text-halo-width": 2.1,
+          "text-halo-width": 2.2,
         },
       });
     }
@@ -1410,21 +1490,35 @@ function TransitMap({
     map.on("mousemove", "network-feeders-main", handleLineHover);
     map.on("mouseleave", "network-feeders-main", handleLeave);
 
-    // Click & hover on simulated animated trains/buses
-    map.on("click", "sim-vehicles-layer", (e) => {
+    // Click & hover on simulated animated trains/buses (both 2D icons, labels & 3D multi-car models)
+    const handleVehicleClick = (
+      e: maplibregl.MapMouseEvent & {
+        features?: maplibregl.MapGeoJSONFeature[];
+      }
+    ) => {
       if (mapPickModeRef.current) return;
-      const vid = e.features?.[0]?.properties?.id;
+      const props = e.features?.[0]?.properties;
+      const vid = props?.vid ?? props?.id;
       if (typeof vid === "string") {
         const found = vehiclesMapRef.current.get(vid);
         if (found) {
           setSelectedVehicle(found);
         }
       }
-    });
-    map.on("mouseenter", "sim-vehicles-layer", () => {
+    };
+    const handleVehicleEnter = () => {
       if (!mapPickModeRef.current) map.getCanvas().style.cursor = "pointer";
-    });
+    };
+
+    map.on("click", "sim-vehicles-layer", handleVehicleClick);
+    map.on("click", "sim-vehicles-labels", handleVehicleClick);
+    map.on("click", "sim-vehicles-3d-layer", handleVehicleClick);
+    map.on("mouseenter", "sim-vehicles-layer", handleVehicleEnter);
     map.on("mouseleave", "sim-vehicles-layer", handleLeave);
+    map.on("mouseenter", "sim-vehicles-labels", handleVehicleEnter);
+    map.on("mouseleave", "sim-vehicles-labels", handleLeave);
+    map.on("mouseenter", "sim-vehicles-3d-layer", handleVehicleEnter);
+    map.on("mouseleave", "sim-vehicles-3d-layer", handleLeave);
 
     // Stop auto-follow if user drags the map manually
     map.on("dragstart", () => {
@@ -1675,10 +1769,11 @@ function TransitMap({
     if (!map || !mapReady) return;
     ensure3DBuildingsLayer(map, is3D, isDark);
     if (is3D) {
+      if (followingIdRef.current) return;
       map.easeTo({
         pitch: 56,
         bearing: map.getBearing() === 0 ? -16 : map.getBearing(),
-        zoom: Math.max(map.getZoom(), 14.3),
+        zoom: Math.max(map.getZoom(), 14.8),
         duration: 750,
       });
     } else {
@@ -1690,18 +1785,27 @@ function TransitMap({
     }
   }, [is3D, mapReady, isDark]);
 
-  // Lightweight schedule-based vehicle animation loop (auto-pauses when hidden or OFF)
+  // Silky 60 FPS requestAnimationFrame vehicle animation loop (viewport-culled 3D models, auto-pauses when hidden)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    const src = map.getSource("sim-vehicles") as
+    const src2d = map.getSource("sim-vehicles") as
       | maplibregl.GeoJSONSource
       | undefined;
-    if (!src) return;
+    const src3d = map.getSource("sim-vehicles-3d") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (!src2d) return;
+
+    const emptyCollection: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: [],
+    };
 
     if (!showVehicles) {
-      src.setData({ type: "FeatureCollection", features: [] });
+      src2d.setData(emptyCollection);
+      src3d?.setData(emptyCollection);
       vehiclesMapRef.current.clear();
       setSelectedVehicle(null);
       setFollowingVehicleId(null);
@@ -1711,15 +1815,23 @@ function TransitMap({
     if (simTimeRef.current === 0) {
       simTimeRef.current = Date.now();
     }
-    let lastRealTick = performance.now();
 
-    const stepSimulation = () => {
+    let rafId = 0;
+    let active = true;
+    let lastRealTick = performance.now();
+    let lastReactSync = 0;
+    let had3dFeatures = false;
+
+    const animateFrame = (nowPerf: number) => {
+      if (!active) return;
+
       if (typeof document !== "undefined" && document.hidden) {
-        lastRealTick = performance.now();
+        lastRealTick = nowPerf;
+        rafId = requestAnimationFrame(animateFrame);
         return;
       }
-      const nowPerf = performance.now();
-      const dtMs = Math.min(1000, Math.max(0, nowPerf - lastRealTick));
+
+      const dtMs = Math.min(100, Math.max(0, nowPerf - lastRealTick));
       lastRealTick = nowPerf;
       simTimeRef.current += dtMs * simSpeed;
 
@@ -1730,41 +1842,68 @@ function TransitMap({
       );
 
       const mapLookup = new Map<string, SimulatedVehicle>();
-      for (const v of vehicles) mapLookup.set(v.id, v);
+      for (let i = 0; i < vehicles.length; i++) {
+        mapLookup.set(vehicles[i].id, vehicles[i]);
+      }
       vehiclesMapRef.current = mapLookup;
 
-      const liveSrc = map.getSource("sim-vehicles") as
+      const live2d = map.getSource("sim-vehicles") as
         | maplibregl.GeoJSONSource
         | undefined;
-      if (liveSrc) {
-        liveSrc.setData(vehiclesToGeoJson(vehicles));
+      if (live2d) {
+        live2d.setData(vehiclesToGeoJson(vehicles));
       }
 
+      const live3d = map.getSource("sim-vehicles-3d") as
+        | maplibregl.GeoJSONSource
+        | undefined;
+      if (live3d) {
+        if (map.getZoom() >= 13.5) {
+          const b = map.getBounds();
+          live3d.setData(
+            buildVehicles3DGeoJson(simulationTracks, vehicles, {
+              west: b.getWest(),
+              south: b.getSouth(),
+              east: b.getEast(),
+              north: b.getNorth(),
+            })
+          );
+          had3dFeatures = true;
+        } else if (had3dFeatures) {
+          live3d.setData(emptyCollection);
+          had3dFeatures = false;
+        }
+      }
+
+      // Throttle React info-card updates to ~2 Hz so 60 FPS WebGL never triggers 60 Hz React re-renders
       const selId = selectedVehicleIdRef.current;
-      if (selId) {
+      if (selId && nowPerf - lastReactSync >= 450) {
+        lastReactSync = nowPerf;
         const updatedSel = mapLookup.get(selId);
         if (updatedSel) {
           setSelectedVehicle(updatedSel);
         }
       }
 
+      // Locked 60 FPS camera follow (waits for initial glide-in easeTo to finish so jumpTo never aborts it)
       const folId = followingIdRef.current;
-      if (folId) {
+      if (folId && nowPerf >= followGraceUntilRef.current) {
         const target = mapLookup.get(folId);
         if (target) {
-          map.easeTo({
+          map.jumpTo({
             center: [target.lng, target.lat],
-            duration: simSpeed === 1 ? 200 : 100,
-            easing: (t) => t,
           });
         }
       }
+
+      rafId = requestAnimationFrame(animateFrame);
     };
 
-    stepSimulation();
-    const tickMs = simSpeed === 1 ? 180 : 80;
-    const timer = setInterval(stepSimulation, tickMs);
-    return () => clearInterval(timer);
+    rafId = requestAnimationFrame(animateFrame);
+    return () => {
+      active = false;
+      cancelAnimationFrame(rafId);
+    };
   }, [mapReady, showVehicles, simSpeed, simulationTracks, visibleModes]);
 
   const jumpToArea = (center: [number, number], zoom: number) => {
@@ -1924,6 +2063,9 @@ function TransitMap({
               <div className="text-xs font-extrabold text-zinc-900 mt-1 truncate">
                 {selectedVehicle.lineName}
               </div>
+              <div className="text-[10.5px] font-semibold text-zinc-500 truncate">
+                {selectedVehicle.fleetLabel}
+              </div>
               <div className="text-[11px] text-zinc-600 truncate">
                 Arah {selectedVehicle.destinationName}
               </div>
@@ -1960,11 +2102,19 @@ function TransitMap({
                 if (followingVehicleId === selectedVehicle.id) {
                   setFollowingVehicleId(null);
                 } else {
+                  followGraceUntilRef.current = performance.now() + 620;
+                  followingIdRef.current = selectedVehicle.id;
                   setFollowingVehicleId(selectedVehicle.id);
+                  if (!is3D) setIs3D(true);
                   mapRef.current?.easeTo({
                     center: [selectedVehicle.lng, selectedVehicle.lat],
-                    zoom: Math.max(mapRef.current.getZoom(), 14.5),
-                    duration: 500,
+                    zoom: Math.max(mapRef.current.getZoom(), 16.2),
+                    pitch: 58,
+                    bearing:
+                      mapRef.current.getBearing() === 0
+                        ? -18
+                        : mapRef.current.getBearing(),
+                    duration: 580,
                   });
                 }
               }}
