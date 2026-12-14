@@ -1,11 +1,11 @@
 // JaboTransit Lightweight Offline Service Worker (v7)
 // Caches ONLY static transit JSON data & app icons — NEVER caches Next.js JS chunks
 // so new Vercel deployments never trigger stale ChunkLoadError loops.
-const CACHE_NAME = "jabotran-shell-v8";
+const CACHE_NAME = "jabotran-shell-v9";
 const PRECACHE_URLS = [
   "/icon.svg",
   "/manifest.webmanifest",
-  "/data/core-road-shapes.json?v=4",
+  "/data/core-road-shapes.json?v=5",
 ];
 
 self.addEventListener("install", (event) => {

@@ -9,7 +9,7 @@ const liveRoadPathCache = new Map<string, [number, number][] | null>();
  */
 export function loadCoreRoadShapes(): Promise<CoreRoadShapesMap | null> {
   if (!shapesPromise) {
-    shapesPromise = fetch("/data/core-road-shapes.json?v=4")
+    shapesPromise = fetch("/data/core-road-shapes.json?v=5")
       .then((res) => (res.ok ? (res.json() as Promise<CoreRoadShapesMap>) : null))
       .then((data) => {
         if (data && typeof data === "object") {
