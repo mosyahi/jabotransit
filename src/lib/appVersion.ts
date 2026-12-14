@@ -1,6 +1,6 @@
-export const APP_VERSION = "3.1.0";
-export const APP_VERSION_SHORT = "v3.1";
-export const APP_CODENAME = "Clean Layout, Merak/Walahar, Weather & Live Notifications";
+export const APP_VERSION = "3.2.0";
+export const APP_VERSION_SHORT = "v3.2";
+export const APP_CODENAME = "Living 3D Real-Jakarta World, Showroom & Live PA Audio";
 
 export interface ChangelogRelease {
   version: string;
@@ -9,6 +9,16 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: "v3.2.0",
+    label: "Dunia 3D Real-Jakarta, Showroom 3D, Zebra Cross & Suara PA Stasiun",
+    highlights: [
+      "Overhaul 18 Desain Armada 3D Real-Jakarta (Pure WebGL ringan): KRL Merah–Putih kepala rata + pantograf, Lokomotif Diesel KAI CC206 + K3 (Merak & Walahar), MRT Ratangga aerodinamis ala Whoosh, LRT Jabodebek & Jakarta, KA Bandara, Bus Transjakarta Biru Single 2-pintu & Gandeng 18m, BYD EV, Metrotrans, Royaltrans, Bus Wisata 2 Lantai, BisKita (BK-CKR/BKS/BGR/DPK), Tayo, BSD Link, DAMRI, dan JakLingko — lengkap dengan Showroom 3D interaktif 360° (/showroom-3d).",
+      "Dunia Kota 3D Realistis: jalan aspal abu-abu bersih (bebas kuning menyolok), rel kereta berbatu ballast + bantalan + rel baja ganda, gedung 3D beratap pastel 6 warna, 3 jenis pohon realistis (Trembesi, Ketapang Kencana, Palem Raja), lampu jalan lengkung, tiang LAA, Zebra Cross + Lampu Lalu Lintas 3 warna menyala + Rambu Lalu Lintas, 6 karakter pejalan kaki yang menyeberang tepat di Zebra Cross saat lampu merah, mobil/taksi/ojol di jalur jalan, dan 3 spesies burung terbang tinggi.",
+      "Pergerakan & Kamera Chase View Mulus: sanitizer geometri 54 koridor (menghilangkan 105 patahan zig-zag stasiun), proyeksi jarak stasiun akurat + kurva bogie ganda anti-patah, sudut kamera Ikuti Armada lebih dekat dan menghadap jauh ke depan, serta buka-tutup menu Layer tidak lagi membatalkan mode Ikuti Armada.",
+      "Realisme Pemberhentian Stasiun + Audio Armada & Pengumuman PA Bahasa Indonesia: kereta/bus kini mengerem mulus dan berhenti sejenak di tiap stasiun/halte dengan suara kabin/rel/lalu lintas prosedural + bel stasiun + pengumuman PA suara Bahasa Indonesia (pilihan Wanita / Pria / Chime Saja) dan opsi kecepatan simulasi 1× / 5× / 10× / 15×.",
+    ],
+  },
   {
     version: "v3.1.0",
     label: "Redesign Layout Bersih, Ekspansi Merak–Purwakarta, Cuaca Live & Notifikasi HP",

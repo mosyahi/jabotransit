@@ -1,11 +1,12 @@
-# JaboTransit v3.1.0 — Peta & Panduan Transportasi Umum Jabodetabek
+# JaboTransit v3.2.0 — Peta & Panduan Transportasi Umum Jabodetabek
 
 **Live Production:** https://jabotransit.vercel.app  
+**Showroom Armada 3D (360° Interaktif):** https://jabotransit.vercel.app/showroom-3d  
 **Pusat Bantuan, FAQ & Papan Saran:** https://jabotransit.vercel.app/bantuan  
 **Repositori GitHub:** https://github.com/mosyahi/jabotransit  
 **Dukung Pengembangan (Saweria):** https://saweria.co/mosyahi
 
-**JaboTransit** adalah aplikasi web **PWA *mobile-first*** berbasis **Next.js 15, React 19, Tailwind CSS 4, dan MapLibre GL JS** untuk memetakan seluruh jaringan transportasi umum Jabodetabek (**8 moda · 223 stasiun/halte inti · 54 koridor utama + 241 rute & 7.045 halte GTFS resmi**), merencanakan rute multimoda hingga **5 titik singgah (`A → B → C → D → E`)**, melihat **simulasi armada 2D/3D WebGL**, menganalisis **heatmap kepadatan & jarak jalan**, memantau **Info Live & cuaca 6 wilayah**, hingga menggunakan **Panduan Perjalanan Live + Notifikasi HP & Alarm GPS** secara **100% gratis, tanpa login, dan tanpa iklan**.
+**JaboTransit** adalah aplikasi web **PWA *mobile-first*** berbasis **Next.js 15, React 19, Tailwind CSS 4, dan MapLibre GL JS** untuk memetakan seluruh jaringan transportasi umum Jabodetabek (**8 moda · 223 stasiun/halte inti · 54 koridor utama + 241 rute & 7.045 halte GTFS resmi**), merencanakan rute multimoda hingga **5 titik singgah (`A → B → C → D → E`)**, menikmati **Dunia Kota 3D WebGL Real-Jakarta** (18 armada nyata, zebra cross, lampu lalu lintas & rambu, pemberhentian stasiun realistis + suara kabin & pengumuman PA Bahasa Indonesia), menganalisis **heatmap kepadatan & jarak jalan**, memantau **Info Live & cuaca 6 wilayah**, hingga menggunakan **Panduan Perjalanan Live + Notifikasi HP & Alarm GPS** secara **100% gratis, tanpa login, dan tanpa iklan**.
 
 ---
 
@@ -17,7 +18,7 @@
 
 ---
 
-## Fitur Utama (v3.1.0)
+## Fitur Utama (v3.2.0)
 
 ### 1. Perencanaan Rute Multimoda & Multi-Titik (`A → B → C → D → E`)
 - **Door-to-Door Bebas:** Mulai, singgah, atau akhiri perjalanan dari **Lokasi Saya (GPS)**, **ketik alamat/mall/kawasan bebas** (OpenStreetMap Nominatim), **Pilih Langsung di Peta**, **Tujuan Populer 1-Klik** (GBK, ICE BSD, PIK 2, JIExpo, JIS, Bandara Soetta, Kota Tua, dll.), atau **stasiun/halte resmi**.
@@ -25,9 +26,11 @@
 - **Pencocokan Feeder Mikrotrans (`JAK`) Otomatis:** Untuk titik asal/tujuan di luar stasiun (radius 650 m dari koridor GTFS), sistem otomatis mencocokkan rute **Mikrotrans JAK (`Rp 0 Gratis`)** atau **Non-BRT** lengkap dengan jalur jalan asli.
 - **3 Prioritas + Mode Teduh + Ramah Lift + Hemat Bulanan & CO2:** Pilih **Tercepat**, **Termurah**, atau **Minim Transit**; aktifkan **Utamakan Jalur Teduh & Minim Jalan** saat hujan; lihat badge **Ramah Lift / Aksesibilitas**, perbandingan **hemat biaya bulanan**, serta estimasi **pengurangan emisi CO2**.
 
-### 2. Peta Interaktif 2D/3D WebGL, Armada Live, Analisis Heatmap & Skematik Rel
-- **3 Gaya Peta + Gedung 3D Hibrida:** Pilihan tema **Bersih** (CARTO Voyager default), **Detail** (OpenFreeMap Liberty), dan **Malam** (OpenFreeMap Fiord), ditambah gedung 3D bertekstur ketinggian nyata yang dimuat *on-demand* hanya saat mode **3D** aktif.
-- **Simulasi Armada 2D/3D WebGL + Mode Ikuti Armada 3D:** Menampilkan pergerakan kereta (KRL 10 gerbong, MRT 6 gerbong, LRT 2–6 gerbong, KA Bandara) dan bus (Transjakarta, Transjabodetabek, Mikrotrans) berbasis jadwal WIB, dengan tombol **Ikuti Armada 3D** (*chase camera*), daftar pemberhentian + ETA, serta panel mobile yang bisa **di-swipe naik/turun** dan otomatis mengembalikan sudut kamera 2D/Utara saat berhenti mengikuti.
+### 2. Peta Interaktif 2D/3D WebGL Real-Jakarta, Showroom 3D, Suara PA & Analisis Heatmap
+- **3 Gaya Peta + Gedung 3D Pastel & Aspal Abu-Abu Bersih:** Pilihan tema **Bersih** (CARTO Voyager dengan aspal abu-abu arsitektural), **Detail** (OpenFreeMap Liberty), dan **Malam** (OpenFreeMap Fiord), ditambah gedung 3D beratap pastel 6 warna & gedung pencakar langit berketinggian nyata.
+- **18 Armada 3D Real-Jakarta + Showroom 360° (`/showroom-3d`):** KRL Merah–Putih kepala rata + pantograf, KAI Diesel CC206 + K3 (Merak & Walahar), MRT Ratangga aerodinamis ala Whoosh, LRT Jabodebek & Jakarta, KA Bandara, Bus Transjakarta Biru Single & Gandeng 18m, BYD EV, Metrotrans, Royaltrans, Bus Wisata 2 Lantai, BisKita, Tayo, BSD Link, DAMRI, dan JakLingko — dapat diputar 360° di halaman **Showroom Armada 3D**.
+- **Dunia Kota 3D Hidup:** Rel kereta berbatu ballast + bantalan + rel baja ganda, jalan layang beton LRT/MRT, 3 jenis pohon realistis (Trembesi, Ketapang Kencana, Palem Raja), **Zebra Cross + Lampu Lalu Lintas 3 warna menyala + Rambu Lalu Lintas**, 6 karakter pejalan kaki yang menyeberang tepat di atas Zebra Cross saat lampu merah, mobil/taksi/ojol di jalur aspal, serta 3 spesies burung terbang tinggi.
+- **Mode Ikuti Armada 3D + Pemberhentian Realistis + Audio & Pengumuman PA Bahasa Indonesia:** Kereta/bus melambat mulus dan berhenti sejenak di tiap stasiun/halte dengan bel stasiun, suara kabin/rel/lalu lintas prosedural Web Audio, pengumuman PA Bahasa Indonesia (**Wanita / Pria / Chime Saja**), kecepatan simulasi **`1× / 5× / 10× / 15×`**, serta buka-tutup menu **Layer** tanpa memutus mode mengikuti.
 - **Animasi Cuaca Real-Time di Peta:** Overlay `<canvas>` ultra-ringan yang otomatis menampilkan efek gerimis, hujan, atau hujan petir langsung di peta sesuai data cuaca Open-Meteo (bisa ON/OFF dari menu **Layer**).
 - **Analisis Peta Transum (GPU Heatmap):** Visualisasi **Kepadatan Rute** (dengan daftar 5 hub terpadat yang bisa diklik) dan **Jarak Jalan ke Halte** (stasiun rel maupun seluruh 7.200+ halte GTFS).
 - **Overlay 241 Rute GTFS & Peta Skematik Rel (SVG):** Tampilkan seluruh 241 rute Mikrotrans/Non-BRT langsung di peta, atau beralih instan (*0ms*) ke **Diagram Skematik Rel** bergaya *Swiss wayfinding* dengan *pinch-to-zoom* 60fps.

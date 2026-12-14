@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import maplibregl from "maplibre-gl";
 import {
   Box,
@@ -25,6 +26,9 @@ import {
   Route,
   Sun,
   TrainFront,
+  Trees,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import {
@@ -66,6 +70,7 @@ import {
   createWebGL3DFleetLayer,
   Fleet3DLayerController,
 } from "@/lib/webgl3dFleet";
+import { TransitAudioEngine, VoicePersona } from "@/lib/transitAudio";
 import WeatherMapOverlay, { getWeatherEffectKind } from "./WeatherMapOverlay";
 
 export interface SelectedGtfsOverlay {
@@ -299,7 +304,7 @@ function registerVehicleSprites(map: maplibregl.Map) {
   }
 }
 
-function declutterOverviewBasemap(map: maplibregl.Map) {
+function declutterOverviewBasemap(map: maplibregl.Map, isDark = false) {
   const style = map.getStyle();
   if (!style?.layers) return;
   for (const l of style.layers) {
@@ -309,6 +314,50 @@ function declutterOverviewBasemap(map: maplibregl.Map) {
         map.setLayerZoomRange(l.id, 12.5, 24);
       } catch {
         // ignore immutable layers
+      }
+      continue;
+    }
+
+    // Restyle harsh neon-yellow CARTO Voyager roads into clean architectural cool-gray asphalt in Light mode!
+    if (
+      !isDark &&
+      l.type === "line" &&
+      !l.id.startsWith("network-") &&
+      !l.id.startsWith("jabotran-") &&
+      !l.id.startsWith("route-") &&
+      !l.id.startsWith("gtfs-")
+    ) {
+      const idLow = l.id.toLowerCase();
+      const srcLayer =
+        "source-layer" in l && typeof l["source-layer"] === "string"
+          ? l["source-layer"].toLowerCase()
+          : "";
+      const isRoadLayer =
+        /road|street|highway|motorway|trunk|primary|secondary|tertiary|tunnel|bridge/.test(
+          idLow
+        ) || srcLayer === "transportation";
+      if (!isRoadLayer || /rail|ferry|path|foot|cycle|track|pier/.test(idLow)) {
+        continue;
+      }
+
+      try {
+        if (/casing|outline|border/.test(idLow)) {
+          map.setPaintProperty(
+            l.id,
+            "line-color",
+            /motorway|trunk|primary/.test(idLow) ? "#94A3B8" : "#CBD5E1"
+          );
+        } else if (/motorway|trunk/.test(idLow)) {
+          map.setPaintProperty(l.id, "line-color", "#CBD5E1");
+        } else if (/primary/.test(idLow)) {
+          map.setPaintProperty(l.id, "line-color", "#D5DCE6");
+        } else if (/secondary|tertiary/.test(idLow)) {
+          map.setPaintProperty(l.id, "line-color", "#E2E8F0");
+        } else {
+          map.setPaintProperty(l.id, "line-color", "#EAEFF5");
+        }
+      } catch {
+        // ignore immutable paint expressions
       }
     }
   }
@@ -320,13 +369,17 @@ function ensure3DBuildingsLayer(
   isDark: boolean
 ) {
   const layerId = "jabotran-3d-buildings";
+  const roofLayerId = "jabotran-3d-roofs";
+  const resLayerId = "jabotran-3d-res-walls";
+  const resRoofLayerId = "jabotran-3d-res-roofs";
+  const managedIds = new Set([layerId, roofLayerId, resLayerId, resRoofLayerId]);
   const style = map.getStyle();
   if (!style || !style.sources) return;
 
   // Hide any built-in style fill-extrusion layer & flat 2D building fills during 3D
-  // so 2D stays crisp flat 2D and 3D renders solid opaque buildings with zero bleed-through.
+  // so 2D stays crisp flat 2D and 3D renders solid two-tone buildings with pastel rooftops.
   for (const l of style.layers ?? []) {
-    if (l.type === "fill-extrusion" && l.id !== layerId) {
+    if (l.type === "fill-extrusion" && !managedIds.has(l.id)) {
       try {
         map.setLayoutProperty(l.id, "visibility", "none");
       } catch {
@@ -350,9 +403,9 @@ function ensure3DBuildingsLayer(
       enabled
         ? {
             anchor: "viewport",
-            color: isDark ? "#cbd5e1" : "#fff9f0",
-            intensity: isDark ? 0.35 : 0.48,
-            position: [1.35, 200, 38],
+            color: isDark ? "#cbd5e1" : "#fffbf5",
+            intensity: isDark ? 0.35 : 0.42,
+            position: [1.35, 200, 40],
           }
         : {
             anchor: "viewport",
@@ -366,13 +419,15 @@ function ensure3DBuildingsLayer(
   }
 
   if (!enabled) {
-    // Fully detach 3D buildings layer & auxiliary OpenFreeMap vector source in 2D mode
+    // Fully detach 3D walls, 3D pastel roofs & auxiliary OpenFreeMap source in 2D mode
     // so 2D browsing downloads ZERO extra planet tiles and uses minimum GPU/RAM!
-    if (map.getLayer(layerId)) {
-      try {
-        map.removeLayer(layerId);
-      } catch {
-        // ignore
+    for (const lid of [resRoofLayerId, resLayerId, roofLayerId, layerId]) {
+      if (map.getLayer(lid)) {
+        try {
+          map.removeLayer(lid);
+        } catch {
+          // ignore
+        }
       }
     }
     if (map.getSource("jabotran-ofm-3d")) {
@@ -386,7 +441,11 @@ function ensure3DBuildingsLayer(
   }
 
   if (map.getLayer(layerId)) {
-    map.setLayoutProperty(layerId, "visibility", "visible");
+    for (const lid of [layerId, roofLayerId, resLayerId, resRoofLayerId]) {
+      if (map.getLayer(lid)) {
+        map.setLayoutProperty(lid, "visibility", "visible");
+      }
+    }
     return;
   }
 
@@ -442,18 +501,44 @@ function ensure3DBuildingsLayer(
         : null) || "building";
   }
 
-  const firstSymbolId = style.layers?.find(
-    (l) => l.type === "symbol" && l.layout && "text-field" in l.layout
-  )?.id;
+  // Place 3D buildings & pastel roofs ABOVE all basemap road/bridge layers (so roads NEVER cut across skyscrapers!)
+  // while keeping station labels & our 3D WebGL fleet cleanly visible on top.
+  const insertBeforeId = map.getLayer("jabotran-3d-fleet")
+    ? "jabotran-3d-fleet"
+    : map.getLayer("stations-hub-labels")
+    ? "stations-hub-labels"
+    : style.layers?.find(
+        (l) => l.type === "symbol" && l.layout && "text-field" in l.layout
+      )?.id;
 
   const idBucket6: maplibregl.ExpressionSpecification = [
     "%",
-    ["abs", ["floor", ["to-number", ["coalesce", ["id"], 0], 0]]],
+    [
+      "abs",
+      [
+        "floor",
+        [
+          "+",
+          ["to-number", ["coalesce", ["id"], 0], 0],
+          ["*", ["to-number", ["coalesce", ["get", "render_height"], 7], 7], 3],
+        ],
+      ],
+    ],
     6,
   ];
   const idBucket4: maplibregl.ExpressionSpecification = [
     "%",
-    ["abs", ["floor", ["to-number", ["coalesce", ["id"], 0], 0]]],
+    [
+      "abs",
+      [
+        "floor",
+        [
+          "+",
+          ["to-number", ["coalesce", ["id"], 0], 0],
+          ["*", ["to-number", ["coalesce", ["get", "render_height"], 15], 15], 3],
+        ],
+      ],
+    ],
     4,
   ];
   const fallbackResidentialHeight: maplibregl.ExpressionSpecification = [
@@ -480,7 +565,135 @@ function ensure3DBuildingsLayer(
     fallbackResidentialHeight,
   ];
 
+  const baseHeightExpr: maplibregl.ExpressionSpecification = [
+    "coalesce",
+    ["get", "render_min_height"],
+    ["get", "min_height"],
+    0,
+  ];
+  const wallTopExpr: maplibregl.ExpressionSpecification = [
+    "max",
+    baseHeightExpr,
+    ["-", heightExpr, 0.55],
+  ];
+
+  const useSplitHybrid = hasProtomaps && bldSource === "jabotran-ofm-3d";
+  const protomapsBucket6: maplibregl.ExpressionSpecification = [
+    "%",
+    ["abs", ["floor", ["to-number", ["coalesce", ["id"], 0], 0]]],
+    6,
+  ];
+  const protomapsResH: maplibregl.ExpressionSpecification = [
+    "coalesce",
+    ["get", "height"],
+    [
+      "match",
+      protomapsBucket6,
+      0,
+      5.4,
+      1,
+      6.8,
+      2,
+      8.2,
+      3,
+      6.0,
+      4,
+      9.0,
+      5,
+      7.4,
+      6.6,
+    ],
+  ];
+  const protomapsWallTop: maplibregl.ExpressionSpecification = [
+    "max",
+    0,
+    ["-", protomapsResH, 0.55],
+  ];
+
   try {
+    // 0. Hybrid residential pastel houses from Protomaps (every house has unique OSM id -> true 6-color pastel roof mix!)
+    if (useSplitHybrid) {
+      map.addLayer(
+        {
+          id: resLayerId,
+          type: "fill-extrusion",
+          source: "protomaps",
+          "source-layer": "buildings",
+          minzoom: 14.2,
+          filter: ["<", ["coalesce", ["get", "height"], 6], 11],
+          paint: {
+            "fill-extrusion-color": isDark ? "#1e293b" : "#F3F0E8",
+            "fill-extrusion-height": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              13.2,
+              0,
+              14.2,
+              protomapsWallTop,
+            ],
+            "fill-extrusion-base": 0,
+            "fill-extrusion-vertical-gradient": true,
+            "fill-extrusion-opacity": 1,
+          },
+        },
+        insertBeforeId
+      );
+      map.addLayer(
+        {
+          id: resRoofLayerId,
+          type: "fill-extrusion",
+          source: "protomaps",
+          "source-layer": "buildings",
+          minzoom: 14.2,
+          filter: ["<", ["coalesce", ["get", "height"], 6], 11],
+          paint: {
+            "fill-extrusion-color": isDark
+              ? "#334155"
+              : [
+                  "match",
+                  protomapsBucket6,
+                  0,
+                  "#F28B72",
+                  1,
+                  "#98D8AA",
+                  2,
+                  "#FCE1A6",
+                  3,
+                  "#F7B787",
+                  4,
+                  "#C7CEEA",
+                  5,
+                  "#B8D8EE",
+                  "#F28B72",
+                ],
+            "fill-extrusion-height": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              13.2,
+              0,
+              14.2,
+              protomapsResH,
+            ],
+            "fill-extrusion-base": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              13.2,
+              0,
+              14.2,
+              protomapsWallTop,
+            ],
+            "fill-extrusion-vertical-gradient": false,
+            "fill-extrusion-opacity": 1,
+          },
+        },
+        insertBeforeId
+      );
+    }
+
+    // 1. Mid-rise & tall Jakarta skyscrapers from OpenFreeMap (real 11–260m heights!)
     map.addLayer(
       {
         id: layerId,
@@ -488,7 +701,13 @@ function ensure3DBuildingsLayer(
         source: bldSource,
         "source-layer": bldSourceLayer,
         minzoom: 14.2,
-        filter: [">=", ["coalesce", ["get", "layer"], 0], 0],
+        filter: useSplitHybrid
+          ? [
+              "all",
+              [">=", ["coalesce", ["get", "layer"], 0], 0],
+              [">=", ["coalesce", ["get", "render_height"], ["get", "height"], 0], 11],
+            ]
+          : [">=", ["coalesce", ["get", "layer"], 0], 0],
         paint: {
           "fill-extrusion-color": isDark
             ? [
@@ -497,79 +716,145 @@ function ensure3DBuildingsLayer(
                 heightExpr,
                 0,
                 "#1e293b",
-                24,
+                26,
                 "#334155",
-                70,
+                80,
                 "#475569",
-                130,
-                "#64748b",
               ]
             : [
                 "case",
-                ["<", heightExpr, 11],
-                [
-                  "match",
-                  idBucket6,
-                  0,
-                  "#E68A6E",
-                  1,
-                  "#F3B085",
-                  2,
-                  "#F6D5A7",
-                  3,
-                  "#E89F88",
-                  4,
-                  "#DCE7F0",
-                  5,
-                  "#F2C49B",
-                  "#F3B085",
-                ],
-                ["<", heightExpr, 28],
+                ["<", heightExpr, 18],
                 [
                   "match",
                   idBucket4,
                   0,
-                  "#F2DFCA",
+                  "#F4F1EA",
                   1,
-                  "#E6C2A3",
+                  "#EFECE4",
                   2,
-                  "#D5E4EE",
+                  "#EDF1F5",
                   3,
-                  "#E7E5E4",
-                  "#E8D5C1",
+                  "#F5EFE6",
+                  "#F4F1EA",
                 ],
+                ["<", heightExpr, 34],
+                "#E5EAF0",
                 [
                   "interpolate",
                   ["linear"],
                   heightExpr,
-                  28,
-                  "#CBD5E1",
-                  65,
-                  "#A5C8E4",
-                  125,
-                  "#86B5DC",
+                  34,
+                  "#D5E1EC",
+                  75,
+                  "#B4CFE6",
+                  130,
+                  "#8DB9DE",
                 ],
               ],
           "fill-extrusion-height": [
             "interpolate",
             ["linear"],
             ["zoom"],
-            13.0,
+            13.2,
             0,
-            14.0,
-            heightExpr,
+            14.2,
+            wallTopExpr,
           ],
-          "fill-extrusion-base": [
-            "coalesce",
-            ["get", "render_min_height"],
-            ["get", "min_height"],
-            0,
-          ],
+          "fill-extrusion-base": baseHeightExpr,
           "fill-extrusion-vertical-gradient": true,
           "fill-extrusion-opacity": 1,
         },
       },
-      firstSymbolId
+      insertBeforeId
+    );
+
+    // 2. Crisp contrasting pastel rooftop caps for mid-rise & skyscrapers
+    map.addLayer(
+      {
+        id: roofLayerId,
+        type: "fill-extrusion",
+        source: bldSource,
+        "source-layer": bldSourceLayer,
+        minzoom: 14.2,
+        filter: useSplitHybrid
+          ? [
+              "all",
+              [">=", ["coalesce", ["get", "layer"], 0], 0],
+              [">=", ["coalesce", ["get", "render_height"], ["get", "height"], 0], 11],
+            ]
+          : [">=", ["coalesce", ["get", "layer"], 0], 0],
+        paint: {
+          "fill-extrusion-color": isDark
+            ? [
+                "interpolate",
+                ["linear"],
+                heightExpr,
+                0,
+                "#334155",
+                26,
+                "#475569",
+                80,
+                "#64748b",
+              ]
+            : [
+                "case",
+                ["<", heightExpr, 22],
+                [
+                  "match",
+                  idBucket6,
+                  0,
+                  "#F28B72",
+                  1,
+                  "#98D8AA",
+                  2,
+                  "#FCE1A6",
+                  3,
+                  "#F7B787",
+                  4,
+                  "#C7CEEA",
+                  5,
+                  "#B8D8EE",
+                  "#F28B72",
+                ],
+                ["<", heightExpr, 38],
+                [
+                  "match",
+                  idBucket4,
+                  0,
+                  "#E6C7A8",
+                  1,
+                  "#B5DEC1",
+                  2,
+                  "#C5D7EA",
+                  3,
+                  "#E2D4C5",
+                  "#C5D7EA",
+                ],
+                "#94BFE0",
+              ],
+          "fill-extrusion-height": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            13.2,
+            0,
+            14.2,
+            heightExpr,
+          ],
+          "fill-extrusion-base": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            13.2,
+            0,
+            14.2,
+            wallTopExpr,
+          ],
+          "fill-extrusion-vertical-gradient": false,
+          "fill-extrusion-opacity": 1,
+        },
+      },
+      insertBeforeId
     );
   } catch {
     // Gracefully skip if style lacks a building source-layer
@@ -699,6 +984,9 @@ function TransitMap({
   );
   const [showAllGtfs, setShowAllGtfs] = useState(false);
   const [showWeatherAnim, setShowWeatherAnim] = useState(true);
+  const [showWorld3D, setShowWorld3D] = useState(true);
+  const showWorld3DRef = useRef(true);
+  showWorld3DRef.current = showWorld3D;
   const activeWeatherEffect = getWeatherEffectKind(weatherCode);
   const [analysisMode, setAnalysisMode] = useState<"off" | "density" | "walk">(
     "off"
@@ -710,7 +998,12 @@ function TransitMap({
   const zoomTextRef = useRef<HTMLSpanElement | null>(null);
   const isMapInteractingRef = useRef(false);
   const [showVehicles, setShowVehicles] = useState(false);
-  const [simSpeed, setSimSpeed] = useState<1 | 5 | 10>(1);
+  const [simSpeed, setSimSpeed] = useState<1 | 5 | 10 | 15>(1);
+  const [audioMuted, setAudioMuted] = useState(false);
+  const [voicePersona, setVoicePersona] = useState<VoicePersona>("wanita");
+  const [paBannerText, setPaBannerText] = useState<string | null>(null);
+  const paBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audioEngineRef = useRef<TransitAudioEngine | null>(null);
   const [selectedVehicle, setSelectedVehicle] =
     useState<SimulatedVehicle | null>(null);
   const [mobileVehicleExpanded, setMobileVehicleExpanded] = useState(true);
@@ -782,10 +1075,17 @@ function TransitMap({
     if (openLayersNonce === lastOpenLayersRef.current) return;
     lastOpenLayersRef.current = openLayersNonce;
     setAnalysisMode("off");
-    closeVehiclePanel();
+    // Keep active vehicle follow running when opening/closing the Layer sheet!
     setShowLayerMenu((v) => !v);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openLayersNonce]);
+
+  useEffect(() => {
+    return () => {
+      audioEngineRef.current?.stop();
+      if (paBannerTimerRef.current) clearTimeout(paBannerTimerRef.current);
+    };
+  }, []);
 
   const lastClearOverlaysRef = useRef(clearOverlaysNonce);
   useEffect(() => {
@@ -800,6 +1100,12 @@ function TransitMap({
     followingIdRef.current = null;
     chaseBearingRef.current = null;
     setFollowingVehicleId(null);
+    audioEngineRef.current?.stop();
+    setPaBannerText(null);
+    if (paBannerTimerRef.current) {
+      clearTimeout(paBannerTimerRef.current);
+      paBannerTimerRef.current = null;
+    }
 
     const prev = preFollowStateRef.current;
     preFollowStateRef.current = null;
@@ -949,6 +1255,7 @@ function TransitMap({
           code: line.code,
           name: line.name,
           mode: line.mode,
+          isRail: isRail ? 1 : 0,
           headway: line.headwayMinutes,
           color: line.color,
           offset: hasHighlight && isFocused ? 0 : line.mapOffset ?? 0,
@@ -1435,7 +1742,7 @@ function TransitMap({
       ? "rgba(15,23,42,0.9)"
       : "rgba(255,255,255,0.94)";
 
-    declutterOverviewBasemap(map);
+    declutterOverviewBasemap(map, data.isDark);
     registerVehicleSprites(map);
     ensure3DBuildingsLayer(map, data.is3D, data.isDark);
     applySkyAtmosphere(map, data.is3D, data.isDark);
@@ -1581,6 +1888,88 @@ function TransitMap({
         type: "geojson",
         data: data.networkLines.solid,
       });
+
+      // Authentic Surface Differentiation at close zoom (>= 14.3):
+      // (a) Railway corridors -> Gravel ballast bed + cross-tie sleepers + twin steel rails (NOT asphalt!)
+      // (b) Bus corridors -> Let clean vector basemap asphalt & street names shine cleanly with sleek centerline + chevrons!
+      map.addLayer({
+        id: "network-rail-ballast",
+        type: "line",
+        source: "network-lines",
+        minzoom: 14.3,
+        filter: ["==", ["get", "isRail"], 1],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": data.isDark ? "#334155" : "#DCD8D0",
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            14.3,
+            8.5,
+            16.5,
+            14,
+            18,
+            19,
+          ],
+          "line-offset": ["get", "offset"],
+          "line-opacity": ["*", ["get", "opacity"], 0.88],
+        },
+      });
+      map.addLayer({
+        id: "network-rail-sleepers",
+        type: "line",
+        source: "network-lines",
+        minzoom: 14.5,
+        filter: ["==", ["get", "isRail"], 1],
+        layout: { "line-join": "miter", "line-cap": "butt" },
+        paint: {
+          "line-color": data.isDark ? "#64748B" : "#78716C",
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            14.5,
+            6.8,
+            16.5,
+            11.5,
+            18,
+            15.5,
+          ],
+          "line-dasharray": [0.3, 0.9],
+          "line-offset": ["get", "offset"],
+          "line-opacity": ["*", ["get", "opacity"], 0.92],
+        },
+      });
+      map.addLayer({
+        id: "network-rail-steel-l",
+        type: "line",
+        source: "network-lines",
+        minzoom: 14.8,
+        filter: ["==", ["get", "isRail"], 1],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": data.isDark ? "#CBD5E1" : "#64748B",
+          "line-width": 1.25,
+          "line-offset": ["+", ["get", "offset"], -2.8],
+          "line-opacity": ["*", ["get", "opacity"], 0.9],
+        },
+      });
+      map.addLayer({
+        id: "network-rail-steel-r",
+        type: "line",
+        source: "network-lines",
+        minzoom: 14.8,
+        filter: ["==", ["get", "isRail"], 1],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": data.isDark ? "#CBD5E1" : "#64748B",
+          "line-width": 1.25,
+          "line-offset": ["+", ["get", "offset"], 2.8],
+          "line-opacity": ["*", ["get", "opacity"], 0.9],
+        },
+      });
+
       map.addLayer({
         id: "network-lines-casing",
         type: "line",
@@ -1595,10 +1984,30 @@ function TransitMap({
             9.5,
             ["+", ["get", "width"], 1.8],
             14,
-            ["+", ["get", "width"], 3.4],
+            ["+", ["get", "width"], 3.0],
+            15.5,
+            [
+              "case",
+              ["==", ["get", "isRail"], 1],
+              0,
+              ["+", ["get", "width"], 2.0],
+            ],
           ],
           "line-offset": ["get", "offset"],
-          "line-opacity": ["*", ["get", "opacity"], 0.9],
+          "line-opacity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            14.2,
+            ["*", ["get", "opacity"], 0.9],
+            15.4,
+            [
+              "case",
+              ["==", ["get", "isRail"], 1],
+              0,
+              ["*", ["get", "opacity"], 0.72],
+            ],
+          ],
         },
       });
       map.addLayer({
@@ -1615,10 +2024,53 @@ function TransitMap({
             9.5,
             ["*", ["get", "width"], 0.85],
             14,
-            ["*", ["get", "width"], 1.25],
+            ["*", ["get", "width"], 1.2],
+            16,
+            [
+              "case",
+              ["==", ["get", "isRail"], 1],
+              2.2,
+              4.2,
+            ],
           ],
           "line-offset": ["get", "offset"],
-          "line-opacity": ["get", "opacity"],
+          "line-opacity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            14.4,
+            ["get", "opacity"],
+            15.6,
+            [
+              "case",
+              ["==", ["get", "isRail"], 1],
+              ["*", ["get", "opacity"], 0.72],
+              ["*", ["get", "opacity"], 0.88],
+            ],
+          ],
+        },
+      });
+      // Clean white directional chevrons along bus corridors on real basemap asphalt
+      map.addLayer({
+        id: "network-lines-arrows",
+        type: "symbol",
+        source: "network-lines",
+        minzoom: 14.6,
+        filter: ["==", ["get", "isRail"], 0],
+        layout: {
+          "symbol-placement": "line",
+          "symbol-spacing": 95,
+          "text-field": "▸",
+          "text-font": fontBold,
+          "text-size": 11,
+          "text-keep-upright": false,
+          "text-rotation-alignment": "map",
+          "text-pitch-alignment": "map",
+          "text-allow-overlap": true,
+        },
+        paint: {
+          "text-color": "#FFFFFF",
+          "text-opacity": ["*", ["get", "opacity"], 0.9],
         },
       });
       // Inline corridor code badges along transit lines (like KRL C, MRT M, TJ 1)
@@ -2039,7 +2491,7 @@ function TransitMap({
       style: MAP_STYLES.voyager.url,
       center: QUICK_AREAS[0].center,
       zoom: QUICK_AREAS[0].zoom,
-      maxPitch: 74,
+      maxPitch: 78,
       attributionControl: false,
     });
 
@@ -2304,6 +2756,8 @@ function TransitMap({
         chaseBearingRef.current = null;
         preFollowStateRef.current = null;
         setFollowingVehicleId(null);
+        audioEngineRef.current?.stop();
+        setPaBannerText(null);
       }
     });
 
@@ -2622,7 +3076,8 @@ function TransitMap({
     });
   }, [focusTarget, mapReady]);
 
-  // Toggle native 3D buildings, elevated viaducts, sky fog & perspective pitch
+  // Toggle native 3D buildings, elevated viaducts, living 3D world, sky fog & perspective pitch
+  const prevIs3DForCameraRef = useRef<boolean>(false);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -2640,9 +3095,16 @@ function TransitMap({
       Array.from(vehiclesMapRef.current.values()),
       showVehicles && is3D,
       is3D,
-      isDark
+      isDark,
+      showWorld3D,
+      STATIONS
     );
     map.triggerRepaint();
+
+    const is3DChanged = prevIs3DForCameraRef.current !== is3D;
+    prevIs3DForCameraRef.current = is3D;
+    if (!is3DChanged) return;
+
     if (skipNext3DCameraEaseRef.current) {
       skipNext3DCameraEaseRef.current = false;
       return;
@@ -2650,9 +3112,9 @@ function TransitMap({
     if (is3D) {
       if (followingIdRef.current) return;
       map.easeTo({
-        pitch: 58,
+        pitch: 60,
         bearing: map.getBearing() === 0 ? -16 : map.getBearing(),
-        zoom: Math.max(map.getZoom(), 14.8),
+        zoom: Math.max(map.getZoom(), 15.5),
         duration: 750,
       });
     } else {
@@ -2663,7 +3125,33 @@ function TransitMap({
         duration: 550,
       });
     }
-  }, [is3D, mapReady, isDark, showVehicles, simulationTracks]);
+  }, [is3D, mapReady, isDark, showVehicles, showWorld3D, simulationTracks]);
+
+  // Keep living 3D world (ambient cars, pedestrians, soaring birds) animated smoothly even if transit fleet is OFF
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || showVehicles || !is3D || !showWorld3D) return;
+    let rafId = 0;
+    let active = true;
+    let lastTick = 0;
+    const tickWorld = (nowPerf: number) => {
+      if (!active) return;
+      if (
+        !document.hidden &&
+        map.getZoom() >= 15.1 &&
+        nowPerf - lastTick >= 33
+      ) {
+        lastTick = nowPerf;
+        map.triggerRepaint();
+      }
+      rafId = requestAnimationFrame(tickWorld);
+    };
+    rafId = requestAnimationFrame(tickWorld);
+    return () => {
+      active = false;
+      cancelAnimationFrame(rafId);
+    };
+  }, [mapReady, showVehicles, is3D, showWorld3D]);
 
   // Silky 60 FPS requestAnimationFrame vehicle animation loop (pure WebGL 3D low-poly + auto-pause)
   useEffect(() => {
@@ -2687,7 +3175,9 @@ function TransitMap({
         [],
         false,
         is3DRef.current,
-        isDarkRef.current
+        isDarkRef.current,
+        showWorld3DRef.current,
+        STATIONS
       );
       map.triggerRepaint();
       vehiclesMapRef.current.clear();
@@ -2791,7 +3281,9 @@ function TransitMap({
           vehicles,
           true,
           true,
-          isDarkRef.current
+          isDarkRef.current,
+          showWorld3DRef.current,
+          STATIONS
         );
         map.triggerRepaint();
       } else if (!in3DModelRange) {
@@ -2800,7 +3292,9 @@ function TransitMap({
           vehicles,
           false,
           is3DRef.current,
-          isDarkRef.current
+          isDarkRef.current,
+          showWorld3DRef.current,
+          STATIONS
         );
       }
 
@@ -2814,32 +3308,53 @@ function TransitMap({
         }
       }
 
-      // Cinematic third-person Chase Camera follow (locks behind & rotates smoothly with heading!)
-      if (folId && nowPerf >= followGraceUntilRef.current) {
+      // Cinematic close-up forward-looking Chase Camera + Live Ambient Soundscape & Station PA Voice
+      if (folId) {
         const target = mapLookup.get(folId);
         if (target) {
-          chaseBearingRef.current = lerpBearingDeg(
-            chaseBearingRef.current ?? target.bearing,
-            target.bearing,
-            0.09
-          );
-          const aheadCenter = projectAheadLngLat(
-            target.lng,
-            target.lat,
-            chaseBearingRef.current,
-            target.isRail ? 34 : 20
-          );
-          const mapW = map.getCanvas().clientWidth;
-          const isWide = typeof window !== "undefined" && window.innerWidth >= 768;
-          const panelW = typeof window !== "undefined" && window.innerWidth >= 1280 ? 304 : 262;
-          const chasePadding = isWide
-            ? { top: 45, bottom: 25, left: 0, right: Math.min(panelW + 16, Math.floor(mapW * 0.56)) }
-            : { top: 20, bottom: mobileVehicleExpandedRef.current ? 260 : 120, left: 0, right: 0 };
-          map.jumpTo({
-            center: aheadCenter,
-            bearing: chaseBearingRef.current,
-            padding: chasePadding,
-          });
+          const announced = audioEngineRef.current?.update(target, simSpeed);
+          if (announced) {
+            setPaBannerText(announced);
+            if (paBannerTimerRef.current) clearTimeout(paBannerTimerRef.current);
+            paBannerTimerRef.current = setTimeout(() => {
+              setPaBannerText(null);
+            }, 6200);
+          }
+          if (nowPerf >= followGraceUntilRef.current) {
+            chaseBearingRef.current = lerpBearingDeg(
+              chaseBearingRef.current ?? target.bearing,
+              target.bearing,
+              0.075
+            );
+            const aheadCenter = projectAheadLngLat(
+              target.lng,
+              target.lat,
+              chaseBearingRef.current,
+              target.isRail ? 56 : 38
+            );
+            const mapW = map.getCanvas().clientWidth;
+            const mapH = map.getCanvas().clientHeight;
+            const isWide = typeof window !== "undefined" && window.innerWidth >= 768;
+            const panelW = typeof window !== "undefined" && window.innerWidth >= 1280 ? 304 : 262;
+            const chasePadding = isWide
+              ? {
+                  top: Math.floor(mapH * 0.34),
+                  bottom: 24,
+                  left: 0,
+                  right: Math.min(panelW + 16, Math.floor(mapW * 0.56)),
+                }
+              : {
+                  top: Math.floor(mapH * 0.28),
+                  bottom: mobileVehicleExpandedRef.current ? 245 : 115,
+                  left: 0,
+                  right: 0,
+                };
+            map.jumpTo({
+              center: aheadCenter,
+              bearing: chaseBearingRef.current,
+              padding: chasePadding,
+            });
+          }
         }
       }
 
@@ -2930,7 +3445,7 @@ function TransitMap({
           type="button"
           onClick={() => {
             setAnalysisMode("off");
-            closeVehiclePanel();
+            // Keep active vehicle follow & chase view running when opening/closing Layer!
             setShowLayerMenu((v) => !v);
           }}
           title="Tampilan, Layer, Armada & Filter Moda"
@@ -3122,7 +3637,7 @@ function TransitMap({
                   type="button"
                   onClick={() =>
                     setSimSpeed((prev) =>
-                      prev === 1 ? 5 : prev === 5 ? 10 : 1
+                      prev === 1 ? 5 : prev === 5 ? 10 : prev === 10 ? 15 : 1
                     )
                   }
                   className="p-2.5 rounded-xl border bg-[#FAF9F7] border-zinc-200 text-zinc-800 text-left transition"
@@ -3137,7 +3652,7 @@ function TransitMap({
                     </span>
                   </div>
                   <div className="text-[10px] text-zinc-500 mt-0.5">
-                    Ketuk: 1× / 5× / 10×
+                    Ketuk: 1× / 5× / 10× / 15×
                   </div>
                 </button>
               ) : (
@@ -3202,6 +3717,40 @@ function TransitMap({
                   Kepadatan &amp; Jarak Jalan
                 </div>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowWorld3D((v) => !v)}
+                className={`col-span-2 p-2.5 rounded-xl border text-left transition ${
+                  showWorld3D
+                    ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Trees className="w-3.5 h-3.5 text-emerald-700" />
+                    Detail Dunia 3D (Pohon, Lampu &amp; Ambient)
+                  </span>
+                  <span className="text-[10px]">
+                    {showWorld3D ? "ON" : "OFF"}
+                  </span>
+                </div>
+              </button>
+
+              <Link
+                href="/showroom-3d"
+                onClick={() => setShowLayerMenu(false)}
+                className="col-span-2 p-2.5 rounded-xl border bg-sky-50 border-sky-200 hover:border-sky-600 text-sky-950 text-left transition flex items-center justify-between gap-2"
+              >
+                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold">
+                  <Box className="w-3.5 h-3.5 text-sky-700" />
+                  Showroom Armada 3D (18 Model)
+                </span>
+                <span className="text-[10px] font-extrabold text-sky-700">
+                  Buka →
+                </span>
+              </Link>
 
               <button
                 type="button"
@@ -3443,10 +3992,10 @@ function TransitMap({
                     type="button"
                     onClick={() =>
                       setSimSpeed((prev) =>
-                        prev === 1 ? 5 : prev === 5 ? 10 : 1
+                        prev === 1 ? 5 : prev === 5 ? 10 : prev === 10 ? 15 : 1
                       )
                     }
-                    title="Kecepatan simulasi jadwal (1× / 5× / 10×)"
+                    title="Kecepatan simulasi jadwal (1× / 5× / 10× / 15×)"
                     className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#FAF9F7] border border-zinc-200 hover:border-zinc-900 text-[11px] font-extrabold text-zinc-800 tabular-nums transition"
                   >
                     <Gauge className="w-3.5 h-3.5 text-zinc-500" />
@@ -3480,6 +4029,42 @@ function TransitMap({
                     : "OFF"}
                 </span>
               </button>
+
+              <button
+                type="button"
+                onClick={() => setShowWorld3D((v) => !v)}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
+                  showWorld3D
+                    ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700 hover:border-zinc-400"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Trees className="w-3.5 h-3.5 text-emerald-700" />
+                  Dunia 3D (Pohon, Lampu &amp; Ambient)
+                </span>
+                <span
+                  className={`text-[10px] font-extrabold ${
+                    showWorld3D ? "text-emerald-700" : "text-zinc-400"
+                  }`}
+                >
+                  {showWorld3D ? "ON" : "OFF"}
+                </span>
+              </button>
+
+              <Link
+                href="/showroom-3d"
+                onClick={() => setShowLayerMenu(false)}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border bg-sky-50 border-sky-200 hover:border-sky-600 text-sky-950 text-[11px] font-bold transition"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Box className="w-3.5 h-3.5 text-sky-700" />
+                  Showroom Armada 3D
+                </span>
+                <span className="text-[10px] font-extrabold text-sky-700">
+                  Buka →
+                </span>
+              </Link>
 
               <button
                 type="button"
@@ -3566,6 +4151,20 @@ function TransitMap({
         )}
       </div>
 
+      {/* Live Indonesian Station/Halte PA Announcement Banner while Following an Armada */}
+      {paBannerText && followingVehicleId && (
+        <div className="pointer-events-none fixed md:absolute top-[104px] md:top-[64px] left-1/2 -translate-x-1/2 z-40 max-w-[90vw] md:max-w-[440px]">
+          <div className="flex items-center gap-2 rounded-2xl bg-zinc-950/92 text-white px-3.5 py-2 shadow-2xl border border-emerald-400/40 backdrop-blur-sm">
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 shrink-0">
+              <Volume2 className="w-3.5 h-3.5" />
+            </span>
+            <div className="text-[11.5px] font-semibold leading-snug">
+              {paBannerText}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Selected Simulated Vehicle Info, Chase Camera & Live Stops Timeline Panel (Swipeable on Mobile!) */}
       {selectedVehicle && (
         <div
@@ -3576,7 +4175,9 @@ function TransitMap({
           }
           className={`fixed md:absolute bottom-[56px] md:top-[106px] md:bottom-[130px] left-0 right-0 md:left-auto md:right-3 md:w-[254px] xl:w-[296px] ${
             mobileVehicleExpanded ? "max-h-[56dvh]" : "max-h-none"
-          } md:max-h-none z-40 md:z-30 bg-white border-t md:border border-zinc-200 rounded-t-3xl md:rounded-2xl shadow-2xl md:shadow-xl p-3 flex flex-col gap-2 overflow-hidden ${
+          } md:max-h-none z-40 md:z-30 bg-white border-t md:border border-zinc-200 rounded-t-3xl md:rounded-2xl shadow-2xl md:shadow-xl p-3 ${
+            showLayerMenu ? "hidden md:flex" : "flex"
+          } flex-col gap-2 overflow-hidden ${
             vehicleDragY === 0 ? "transition-transform duration-200 ease-out" : ""
           }`}
         >
@@ -3612,14 +4213,21 @@ function TransitMap({
 
               if (mobileVehicleExpanded) {
                 if (dy > 145 || velocity > 0.72) {
-                  closeVehiclePanel();
+                  if (followingVehicleId === selectedVehicle.id) {
+                    setMobileVehicleExpanded(false);
+                  } else {
+                    closeVehiclePanel();
+                  }
                 } else if (dy > 38 || velocity > 0.28) {
                   setMobileVehicleExpanded(false);
                 }
               } else {
                 if (dy < -32 || velocity < -0.28) {
                   setMobileVehicleExpanded(true);
-                } else if (dy > 44 || velocity > 0.3) {
+                } else if (
+                  (dy > 44 || velocity > 0.3) &&
+                  followingVehicleId !== selectedVehicle.id
+                ) {
                   closeVehiclePanel();
                 }
               }
@@ -3738,25 +4346,37 @@ function TransitMap({
                     selectedVehicle.lng,
                     selectedVehicle.lat,
                     selectedVehicle.bearing,
-                    selectedVehicle.isRail ? 34 : 20
+                    selectedVehicle.isRail ? 56 : 38
                   );
                   const mapW = mapRef.current?.getCanvas().clientWidth ?? 800;
+                  const mapH = mapRef.current?.getCanvas().clientHeight ?? 720;
                   const panelW =
                     typeof window !== "undefined" && window.innerWidth >= 1280
                       ? 304
                       : 262;
                   const chasePadding = isWide
                     ? {
-                        top: 45,
-                        bottom: 25,
+                        top: Math.floor(mapH * 0.34),
+                        bottom: 24,
                         left: 0,
                         right: Math.min(panelW + 16, Math.floor(mapW * 0.56)),
                       }
-                    : { top: 20, bottom: 120, left: 0, right: 0 };
+                    : {
+                        top: Math.floor(mapH * 0.28),
+                        bottom: 115,
+                        left: 0,
+                        right: 0,
+                      };
+                  if (!audioEngineRef.current) {
+                    audioEngineRef.current = new TransitAudioEngine();
+                  }
+                  audioEngineRef.current.setVoicePersona(voicePersona);
+                  audioEngineRef.current.setMuted(audioMuted);
+                  audioEngineRef.current.start(selectedVehicle);
                   mapRef.current?.easeTo({
                     center: aheadCenter,
-                    zoom: 17.8,
-                    pitch: 66,
+                    zoom: selectedVehicle.isRail ? 18.25 : 18.55,
+                    pitch: 73,
                     bearing: selectedVehicle.bearing,
                     padding: chasePadding,
                     duration: 680,
@@ -3774,6 +4394,64 @@ function TransitMap({
                 ? "Mengikuti · Berhenti"
                 : "Ikuti Armada 3D"}
             </button>
+            {followingVehicleId === selectedVehicle.id && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextMuted = !audioMuted;
+                    setAudioMuted(nextMuted);
+                    audioEngineRef.current?.setMuted(nextMuted);
+                  }}
+                  title={audioMuted ? "Aktifkan suara armada & PA stasiun" : "Bisukan suara armada & PA"}
+                  aria-label={audioMuted ? "Aktifkan suara armada" : "Bisukan suara armada"}
+                  className={`p-2 md:p-1.5 rounded-lg border transition shrink-0 ${
+                    audioMuted
+                      ? "bg-[#F6F5F1] border-zinc-200 text-zinc-400"
+                      : "bg-emerald-50 border-emerald-300 text-emerald-800"
+                  }`}
+                >
+                  {audioMuted ? (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextPersona: VoicePersona =
+                      voicePersona === "wanita"
+                        ? "pria"
+                        : voicePersona === "pria"
+                        ? "chime"
+                        : "wanita";
+                    setVoicePersona(nextPersona);
+                    audioEngineRef.current?.setVoicePersona(nextPersona);
+                  }}
+                  title="Ganti gaya pengumuman stasiun: Wanita / Pria / Chime Saja"
+                  className="px-2 py-2 md:py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[10.5px] font-bold text-zinc-700 transition shrink-0"
+                >
+                  {voicePersona === "wanita"
+                    ? "PA: Wanita"
+                    : voicePersona === "pria"
+                    ? "PA: Pria"
+                    : "PA: Chime"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSimSpeed((prev) =>
+                      prev === 1 ? 5 : prev === 5 ? 10 : prev === 10 ? 15 : 1
+                    )
+                  }
+                  title="Ubah kecepatan simulasi (1× / 5× / 10× / 15×)"
+                  className="px-2 py-2 md:py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-extrabold text-zinc-800 tabular-nums transition shrink-0"
+                >
+                  {simSpeed}×
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -3787,17 +4465,42 @@ function TransitMap({
             </button>
           </div>
 
-          {/* Next Stop Highlight Pill */}
-          <div className="rounded-lg bg-emerald-50/80 border border-emerald-200 px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2 shrink-0">
-            <span className="text-emerald-950 truncate">
-              Berikutnya:{" "}
-              <strong className="font-extrabold">
-                {selectedVehicle.nextStopName}
-              </strong>
-            </span>
-            <span className="font-extrabold text-emerald-700 tabular-nums shrink-0">
-              ±{selectedVehicle.etaNextStopMin} mnt
-            </span>
+          {/* Next Stop / Station Dwell Highlight Pill */}
+          <div
+            className={`rounded-lg border px-2.5 py-1.5 text-[11px] flex items-center justify-between gap-2 shrink-0 ${
+              selectedVehicle.isDwelling
+                ? "bg-emerald-700 border-emerald-800 text-white"
+                : "bg-emerald-50/80 border-emerald-200 text-emerald-950"
+            }`}
+          >
+            {selectedVehicle.isDwelling && selectedVehicle.currentStopName ? (
+              <>
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <span className="w-2 h-2 rounded-full bg-amber-300 animate-pulse shrink-0" />
+                  <span className="truncate">
+                    Berhenti di{" "}
+                    <strong className="font-extrabold">
+                      {selectedVehicle.currentStopName}
+                    </strong>
+                  </span>
+                </span>
+                <span className="text-[10px] font-extrabold text-emerald-100 shrink-0">
+                  Naik/Turun
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="truncate">
+                  Berikutnya:{" "}
+                  <strong className="font-extrabold">
+                    {selectedVehicle.nextStopName}
+                  </strong>
+                </span>
+                <span className="font-extrabold text-emerald-700 tabular-nums shrink-0">
+                  ±{selectedVehicle.etaNextStopMin} mnt
+                </span>
+              </>
+            )}
           </div>
 
           {/* Schedule, Fare & Payment Methods + Vertical Live Stops Timeline */}

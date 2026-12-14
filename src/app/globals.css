@@ -72,11 +72,11 @@ body {
   height: 34px !important;
 }
 
-/* Lift MapLibre zoom & attribution above mobile bottom sheet + bottom nav */
+/* Lift MapLibre zoom & attribution cleanly above mobile peek sheet + bottom nav */
 @media (max-width: 767px) {
   .maplibregl-ctrl-bottom-right,
   .maplibregl-ctrl-bottom-left {
-    bottom: 114px !important;
+    bottom: 162px !important;
   }
 }
 

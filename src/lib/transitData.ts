@@ -4344,9 +4344,138 @@ function turnAngleDeg(
   return (Math.acos(cos) * 180) / Math.PI;
 }
 
+function coordBearingDeg(a: [number, number], b: [number, number]): number {
+  const dx = (b[0] - a[0]) * 110500;
+  const dy = (b[1] - a[1]) * 111320;
+  return ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+}
+
+function headingTurnDeg(
+  a: [number, number],
+  b: [number, number],
+  c: [number, number]
+): number {
+  const b1 = coordBearingDeg(a, b);
+  const b2 = coordBearingDeg(b, c);
+  return Math.abs(((b2 - b1 + 540) % 360) - 180);
+}
+
 /**
- * Prevents bus/Mikrotrans corridors from jutting sideways off a continuous highway
- * toward a shared hub pin (e.g. TJ Koridor 10 past Cempaka Mas or T31 past Pluit).
+ * Eliminates off-axis station-pin backtracking spikes, tiny perpendicular terminal stubs,
+ * and 2-vertex sideways Z-jogs (such as carriageway jumps at MRT Istora Mandiri) across
+ * every rail and bus corridor so both rendered tracks and articulated 3D trains glide smoothly.
+ */
+function sanitizeCorridorPolyline(
+  raw: [number, number][],
+  isRail: boolean
+): [number, number][] {
+  let pts: [number, number][] = [];
+  for (const p of raw) {
+    if (pts.length === 0 || coordDistM(pts[pts.length - 1], p) >= 1.2) {
+      pts.push(p);
+    }
+  }
+  if (pts.length < 3) return pts;
+
+  for (let pass = 0; pass < 6; pass++) {
+    let changed = false;
+
+    // Pass A: Remove single-vertex backtracking / sideways spikes & tiny perpendicular stubs
+    const out: [number, number][] = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = out[out.length - 1];
+      const b = pts[i];
+      const c = pts[i + 1];
+      const d1 = coordDistM(a, b);
+      const d2 = coordDistM(b, c);
+      if (d1 < 0.8 || d2 < 0.8) {
+        changed = true;
+        continue;
+      }
+      const dDirect = coordDistM(a, c);
+      const turn = headingTurnDeg(a, b, c);
+      const minLeg = Math.min(d1, d2);
+
+      const isBacktrack =
+        turn > (isRail ? 95 : 130) &&
+        minLeg < (isRail ? 235 : 100) &&
+        dDirect < Math.max(d1, d2) * 1.18;
+
+      const isShortDetour =
+        turn > (isRail ? 45 : 115) &&
+        minLeg < (isRail ? 120 : 60) &&
+        dDirect < (d1 + d2) * 0.97;
+
+      const isTinyStub =
+        turn > (isRail ? 48 : 85) && minLeg < (isRail ? 32 : 18);
+
+      if (isBacktrack || isShortDetour || isTinyStub) {
+        changed = true;
+        continue;
+      }
+      out.push(b);
+    }
+    out.push(pts[pts.length - 1]);
+    pts = out;
+
+    // Pass B: Smooth 2-vertex sideways Z-jogs (e.g. abrupt lateral lane jump at a station)
+    if (pts.length >= 4) {
+      const out2: [number, number][] = [pts[0]];
+      let idx = 1;
+      while (idx < pts.length - 2) {
+        const a = out2[out2.length - 1];
+        const b = pts[idx];
+        const c = pts[idx + 1];
+        const d = pts[idx + 2];
+        const dBC = coordDistM(b, c);
+        const dAB = coordDistM(a, b);
+        const dCD = coordDistM(c, d);
+        if (dBC < (isRail ? 95 : 42) && dAB > 12 && dCD > 12) {
+          const t1 = headingTurnDeg(a, b, c);
+          const t2 = headingTurnDeg(b, c, d);
+          const overallAlign = Math.abs(
+            ((coordBearingDeg(c, d) - coordBearingDeg(a, b) + 540) % 360) - 180
+          );
+          if (
+            t1 > (isRail ? 36 : 75) &&
+            t2 > (isRail ? 36 : 75) &&
+            overallAlign < 42
+          ) {
+            const pull = Math.min(95, dAB * 0.45);
+            const push = Math.min(95, dCD * 0.45);
+            const nb: [number, number] = [
+              b[0] + ((a[0] - b[0]) * pull) / dAB,
+              b[1] + ((a[1] - b[1]) * pull) / dAB,
+            ];
+            const nc: [number, number] = [
+              c[0] + ((d[0] - c[0]) * push) / dCD,
+              c[1] + ((d[1] - c[1]) * push) / dCD,
+            ];
+            out2.push(nb, nc);
+            idx += 2;
+            changed = true;
+            continue;
+          }
+        }
+        out2.push(b);
+        idx++;
+      }
+      while (idx < pts.length) {
+        out2.push(pts[idx]);
+        idx++;
+      }
+      pts = out2;
+    }
+
+    if (!changed) break;
+  }
+
+  return pts;
+}
+
+/**
+ * Prevents bus/Mikrotrans/rail corridors from jutting sideways off a continuous
+ * highway or rail centerline toward a slightly offset station/hub pin.
  */
 function shouldSkipSidewaysHubPin(
   isRail: boolean,
@@ -4354,13 +4483,20 @@ function shouldSkipSidewaysHubPin(
   stPt: [number, number],
   outPt: [number, number] | undefined
 ): boolean {
-  if (isRail || !inPt || !outPt) return false;
+  if (!inPt || !outPt) return false;
   const d1 = coordDistM(inPt, stPt);
   const d2 = coordDistM(stPt, outPt);
-  if (Math.min(d1, d2) < 75) return false;
+  const dDirect = coordDistM(inPt, outPt);
+  if (isRail) {
+    const turn = headingTurnDeg(inPt, stPt, outPt);
+    return turn > 38 && Math.min(d1, d2) < 180 && dDirect < (d1 + d2) * 0.985;
+  }
+  if (Math.min(d1, d2) < 75) {
+    const turn = headingTurnDeg(inPt, stPt, outPt);
+    return turn > 85 && dDirect < (d1 + d2) * 0.96;
+  }
   const ang = turnAngleDeg(inPt, stPt, outPt);
-  const bridgeD = coordDistM(inPt, outPt);
-  return ang < 48 && bridgeD < Math.max(d1, d2) * 1.15;
+  return ang < 48 && dDirect < Math.max(d1, d2) * 1.15;
 }
 
 export function buildLineCoordinates(line: TransitLine): [number, number][] {
@@ -4394,7 +4530,7 @@ export function buildLineCoordinates(line: TransitLine): [number, number][] {
       coords.push(stPt);
     }
   }
-  return coords;
+  return sanitizeCorridorPolyline(coords, isRail);
 }
 
 export function buildSegmentCoordinates(
@@ -4478,7 +4614,7 @@ export function buildSegmentCoordinates(
       }
     }
   }
-  return coords;
+  return sanitizeCorridorPolyline(coords, isRail);
 }
 
 export function getLinesForStation(stationId: string): TransitLine[] {

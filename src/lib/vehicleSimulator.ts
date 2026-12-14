@@ -165,6 +165,15 @@ export interface SimulatedVehicle {
   destinationName: string;
   nextStopName: string;
   etaNextStopMin: number;
+  /** True when stopped briefly at a station/halte for boarding & alighting */
+  isDwelling: boolean;
+  /** Station/halte ID & name while dwelling (null while cruising) */
+  currentStopId: string | null;
+  currentStopName: string | null;
+  /** Following station/halte after the current dwell stop (for PA voice announcement) */
+  afterNextStopName: string | null;
+  /** Live normalized speed 0.0 (full stop at station) → 1.0 (cruising speed) */
+  speedRatio: number;
   /** Track reference & exact meter position for multi-car 3D curve placement */
   trackIndex: number;
   headDistMeters: number;
@@ -177,7 +186,14 @@ export interface IndexedLineTrack {
   cumDistMeters: number[];
   totalMeters: number;
   totalMinutes: number;
-  stopFractions: Array<{ stationId: string; name: string; frac: number }>;
+  stopFractions: Array<{
+    stationId: string;
+    name: string;
+    /** Exact geometric position along polyline (0..1) */
+    frac: number;
+    /** Scheduled cumulative time ratio (0..1) */
+    timeFrac: number;
+  }>;
   isRail: boolean;
 }
 
@@ -198,6 +214,53 @@ function calcBearingDeg(a: [number, number], b: [number, number]): number {
 }
 
 /**
+ * Gentle Chaikin corner-rounding pass so railway & road turns become silky mathematical
+ * splines without drifting off real OSM tracks/streets (caps cut distance to <= 22m).
+ */
+function smoothPolylineCorners(
+  pts: [number, number][],
+  passes = 2
+): [number, number][] {
+  if (pts.length < 3) return pts;
+  let current = pts;
+  for (let p = 0; p < passes; p++) {
+    const next: [number, number][] = [current[0]];
+    for (let i = 1; i < current.length - 1; i++) {
+      const a = current[i - 1];
+      const b = current[i];
+      const c = current[i + 1];
+      const lenAB = segmentMeters(a, b);
+      const lenBC = segmentMeters(b, c);
+      if (lenAB < 2 || lenBC < 2) {
+        next.push(b);
+        continue;
+      }
+      // Check turn angle; skip nearly-collinear points to keep vertex count lightweight
+      const b1 = calcBearingDeg(a, b);
+      const b2 = calcBearingDeg(b, c);
+      const turn = Math.abs((((b2 - b1 + 540) % 360) - 180));
+      if (turn < 4.5) {
+        next.push(b);
+        continue;
+      }
+      const cutAB = Math.min(0.28, 20 / lenAB);
+      const cutBC = Math.min(0.28, 20 / lenBC);
+      next.push([
+        b[0] + (a[0] - b[0]) * cutAB,
+        b[1] + (a[1] - b[1]) * cutAB,
+      ]);
+      next.push([
+        b[0] + (c[0] - b[0]) * cutBC,
+        b[1] + (c[1] - b[1]) * cutBC,
+      ]);
+    }
+    next.push(current[current.length - 1]);
+    current = next;
+  }
+  return current;
+}
+
+/**
  * Pre-indexes every transit corridor in exact meters for O(log N) 60fps multi-car interpolation.
  */
 export function buildSimulationTracks(
@@ -206,8 +269,9 @@ export function buildSimulationTracks(
   const tracks: IndexedLineTrack[] = [];
 
   for (const line of TRANSIT_LINES) {
-    const coords = precomputedCoords?.[line.id] ?? buildLineCoordinates(line);
-    if (coords.length < 2) continue;
+    const rawCoords = precomputedCoords?.[line.id] ?? buildLineCoordinates(line);
+    if (rawCoords.length < 2) continue;
+    const coords = smoothPolylineCorners(rawCoords, 2);
 
     const cumDistMeters: number[] = [0];
     let acc = 0;
@@ -227,15 +291,63 @@ export function buildSimulationTracks(
       stationId: string;
       name: string;
       frac: number;
+      timeFrac: number;
     }> = [];
+    let searchStartSeg = 0;
+    let lastDistM = 0;
     for (let i = 0; i < line.stops.length; i++) {
       if (i > 0) minCursor += line.stops[i].minutesFromPrev;
       const st = STATION_MAP[line.stops[i].stationId];
       if (!st) continue;
+      const timeFrac = Math.min(1, Math.max(0, minCursor / totalMinutes));
+
+      let geomDistM: number;
+      if (i === 0) {
+        geomDistM = 0;
+      } else if (i === line.stops.length - 1) {
+        geomDistM = acc;
+      } else {
+        // Project station coordinates monotonically onto the sanitized track polyline
+        let bestDistSq = Infinity;
+        let bestAlongM = lastDistM;
+        let bestSeg = searchStartSeg;
+        for (let s = searchStartSeg; s < coords.length - 1; s++) {
+          const ax = coords[s][0];
+          const ay = coords[s][1];
+          const bx = coords[s + 1][0];
+          const by = coords[s + 1][1];
+          const abx = (bx - ax) * METERS_PER_DEG_LNG;
+          const aby = (by - ay) * METERS_PER_DEG_LAT;
+          const lenSq = abx * abx + aby * aby;
+          const apx = (st.lng - ax) * METERS_PER_DEG_LNG;
+          const apy = (st.lat - ay) * METERS_PER_DEG_LAT;
+          const t =
+            lenSq > 1e-4 ? Math.max(0, Math.min(1, (apx * abx + apy * aby) / lenSq)) : 0;
+          const dx = apx - abx * t;
+          const dy = apy - aby * t;
+          const dSq = dx * dx + dy * dy;
+          const candAlong = cumDistMeters[s] + Math.sqrt(lenSq) * t;
+          if (candAlong >= lastDistM - 5 && dSq < bestDistSq) {
+            bestDistSq = dSq;
+            bestAlongM = Math.max(lastDistM, candAlong);
+            bestSeg = s;
+          }
+        }
+        // Fallback smoothly if station pin was unusually far (> 450m)
+        if (bestDistSq > 450 * 450) {
+          geomDistM = Math.max(lastDistM + 5, timeFrac * acc);
+        } else {
+          geomDistM = Math.min(acc, bestAlongM);
+          searchStartSeg = bestSeg;
+        }
+      }
+      lastDistM = geomDistM;
+
       stopFractions.push({
         stationId: st.id,
         name: st.name,
-        frac: Math.min(1, Math.max(0, minCursor / totalMinutes)),
+        frac: Math.min(1, Math.max(0, geomDistM / acc)),
+        timeFrac,
       });
     }
 
@@ -253,13 +365,11 @@ export function buildSimulationTracks(
   return tracks;
 }
 
-export function sampleTrackAtMeters(
+export function sampleTrackPointAtMeters(
   track: IndexedLineTrack,
-  distMeters: number,
-  reverse: boolean
-): { lng: number; lat: number; bearing: number } {
+  distMeters: number
+): [number, number] {
   const clamped = Math.min(track.totalMeters, Math.max(0, distMeters));
-
   let lo = 0;
   let hi = track.cumDistMeters.length - 1;
   while (lo < hi - 1) {
@@ -267,20 +377,58 @@ export function sampleTrackAtMeters(
     if (track.cumDistMeters[mid] <= clamped) lo = mid;
     else hi = mid;
   }
-
   const d0 = track.cumDistMeters[lo];
   const d1 = track.cumDistMeters[hi];
   const segLen = Math.max(1e-6, d1 - d0);
   const t = Math.min(1, Math.max(0, (clamped - d0) / segLen));
-
   const p0 = track.coords[lo];
   const p1 = track.coords[hi];
-  const lng = p0[0] + (p1[0] - p0[0]) * t;
-  const lat = p0[1] + (p1[1] - p0[1]) * t;
+  return [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t];
+}
 
-  // Slightly smooth bearing across sharp polyline joints using lookahead ~18m
-  const bearing = reverse ? calcBearingDeg(p1, p0) : calcBearingDeg(p0, p1);
+/**
+ * True two-bogie articulated vehicle placement along a smoothed track spline:
+ * Samples front & rear bogie positions at (center ± halfSpan) so multi-car trains
+ * and buses bend smoothly degree-by-degree through curves with ZERO sudden snapping!
+ */
+export function sampleArticulatedSpan(
+  track: IndexedLineTrack,
+  centerDistMeters: number,
+  halfSpanMeters: number,
+  reverse: boolean
+): { lng: number; lat: number; bearing: number } {
+  const frontDist = reverse
+    ? centerDistMeters - halfSpanMeters
+    : centerDistMeters + halfSpanMeters;
+  const rearDist = reverse
+    ? centerDistMeters + halfSpanMeters
+    : centerDistMeters - halfSpanMeters;
+
+  const front = sampleTrackPointAtMeters(track, frontDist);
+  const rear = sampleTrackPointAtMeters(track, rearDist);
+  const lng = (front[0] + rear[0]) * 0.5;
+  const lat = (front[1] + rear[1]) * 0.5;
+  const bearing = calcBearingDeg(rear, front);
   return { lng, lat, bearing };
+}
+
+export function sampleTrackAtMeters(
+  track: IndexedLineTrack,
+  distMeters: number,
+  reverse: boolean
+): { lng: number; lat: number; bearing: number } {
+  const center = sampleTrackPointAtMeters(track, distMeters);
+  const span = track.isRail ? 14 : 9;
+  const front = sampleTrackPointAtMeters(
+    track,
+    reverse ? distMeters - span : distMeters + span
+  );
+  const rear = sampleTrackPointAtMeters(
+    track,
+    reverse ? distMeters + span : distMeters - span
+  );
+  const bearing = calcBearingDeg(rear, front);
+  return { lng: center[0], lat: center[1], bearing };
 }
 
 /**
@@ -340,46 +488,92 @@ export function computeSimulatedVehicles(
             tripSeconds) +
             tripSeconds) %
           tripSeconds;
-        const rawFrac = elapsed / tripSeconds;
-        const frac = reverse ? 1 - rawFrac : rawFrac;
-        const headDistMeters = frac * track.totalMeters;
+        const rawTimeFrac = elapsed / tripSeconds;
 
+        // Build ordered stop sequence for this direction and evaluate realistic
+        // station dwell (full stop) + smooth accel/cruise/decel curve between stops!
+        const nStops = track.stopFractions.length;
+        let frac = reverse ? 1 - rawTimeFrac : rawTimeFrac;
+        let isDwelling = false;
+        let currentStopId: string | null = null;
+        let currentStopName: string | null = null;
+        let nextStopName = reverse ? firstStop.name : lastStop.name;
+        let afterNextStopName: string | null = null;
+        let etaNextStopMin = 1;
+        let speedRatio = 1;
+
+        if (nStops >= 2) {
+          // Find active segment in direction order using timeFrac
+          const getStop = (k: number) =>
+            reverse ? track.stopFractions[nStops - 1 - k] : track.stopFractions[k];
+          const getT = (k: number) =>
+            reverse ? 1 - getStop(k).timeFrac : getStop(k).timeFrac;
+
+          let segIdx = 0;
+          for (let k = 0; k < nStops - 1; k++) {
+            if (rawTimeFrac <= getT(k + 1) + 1e-6 || k === nStops - 2) {
+              segIdx = k;
+              break;
+            }
+          }
+
+          const stopA = getStop(segIdx);
+          const stopB = getStop(segIdx + 1);
+          const tA = getT(segIdx);
+          const tB = getT(segIdx + 1);
+          const spanT = Math.max(1e-4, tB - tA);
+          const segProgress = Math.max(0, Math.min(1, (rawTimeFrac - tA) / spanT));
+
+          // Dwell window (~22% of leg, capped to 18-32s at 1× so even at 15× it pauses ~1.6-2.2s cleanly!)
+          const legRealSec = spanT * tripSeconds;
+          const targetDwellSec = Math.min(28, Math.max(16, legRealSec * 0.22));
+          const dwellShare = Math.min(0.32, Math.max(0.14, targetDwellSec / Math.max(20, legRealSec)));
+
+          if (segProgress < dwellShare) {
+            // Stopped cleanly at Stop A!
+            frac = stopA.frac;
+            isDwelling = true;
+            currentStopId = stopA.stationId;
+            currentStopName = stopA.name;
+            nextStopName = stopB.name;
+            afterNextStopName = stopB.name;
+            etaNextStopMin = Math.max(1, Math.round((tB - rawTimeFrac) * track.totalMinutes));
+            speedRatio = 0;
+          } else {
+            // Smooth accel (first 15%) -> cruise (middle 70%) -> smooth decel (last 15%)!
+            const u = Math.max(0, Math.min(1, (segProgress - dwellShare) / (1 - dwellShare)));
+            const ramp = 0.15;
+            const norm = 1 - ramp; // area of trapezoid with ramps of width `ramp`
+            let posT: number;
+            if (u < ramp) {
+              const r = u / ramp;
+              posT = (0.5 * ramp * r * r) / norm;
+              speedRatio = r;
+            } else if (u > 1 - ramp) {
+              const r = (1 - u) / ramp;
+              posT = 1 - (0.5 * ramp * r * r) / norm;
+              speedRatio = r;
+            } else {
+              posT = (0.5 * ramp + (u - ramp)) / norm;
+              speedRatio = 1;
+            }
+            frac = stopA.frac + (stopB.frac - stopA.frac) * posT;
+            nextStopName = stopB.name;
+            afterNextStopName =
+              segIdx + 2 < nStops ? getStop(segIdx + 2).name : null;
+            etaNextStopMin = Math.max(
+              1,
+              Math.round((tB - rawTimeFrac) * track.totalMinutes)
+            );
+          }
+        }
+
+        const headDistMeters = frac * track.totalMeters;
         const { lng, lat, bearing } = sampleTrackAtMeters(
           track,
           headDistMeters,
           reverse
         );
-
-        let nextStopName = reverse ? firstStop.name : lastStop.name;
-        let etaNextStopMin = 1;
-
-        if (!reverse) {
-          for (let s = 0; s < track.stopFractions.length; s++) {
-            if (track.stopFractions[s].frac >= frac - 0.002) {
-              nextStopName = track.stopFractions[s].name;
-              etaNextStopMin = Math.max(
-                1,
-                Math.round(
-                  (track.stopFractions[s].frac - frac) * track.totalMinutes
-                )
-              );
-              break;
-            }
-          }
-        } else {
-          for (let s = track.stopFractions.length - 1; s >= 0; s--) {
-            if (track.stopFractions[s].frac <= frac + 0.002) {
-              nextStopName = track.stopFractions[s].name;
-              etaNextStopMin = Math.max(
-                1,
-                Math.round(
-                  (frac - track.stopFractions[s].frac) * track.totalMinutes
-                )
-              );
-              break;
-            }
-          }
-        }
 
         vehicles.push({
           id: `${line.id}-${direction}-${v}`,
@@ -398,6 +592,11 @@ export function computeSimulatedVehicles(
           destinationName: reverse ? firstStop.name : lastStop.name,
           nextStopName,
           etaNextStopMin,
+          isDwelling,
+          currentStopId,
+          currentStopName,
+          afterNextStopName,
+          speedRatio,
           trackIndex: tIdx,
           headDistMeters,
           variantIndex: (tIdx + v + dirIdx) % 3,

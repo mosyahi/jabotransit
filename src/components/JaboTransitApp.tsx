@@ -2789,6 +2789,13 @@ export default function JaboTransitApp() {
             <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-70" />
           </a>
           <div className="flex items-center gap-1 shrink-0">
+            <Link
+              href="/showroom-3d"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 hover:border-sky-600 text-sky-900 font-bold text-[10.5px] shrink-0 transition"
+              title="Buka Showroom 3D interaktif 18 armada Jabodetabek"
+            >
+              <span>3D</span>
+            </Link>
             <a
               href={SAWERIA_URL}
               target="_blank"

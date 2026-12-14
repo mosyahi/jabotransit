@@ -1,586 +1,75 @@
 import maplibregl from "maplibre-gl";
-import { TransitMode } from "./types";
+import { Station } from "./types";
 import {
   IndexedLineTrack,
   METERS_PER_DEG_LAT,
   METERS_PER_DEG_LNG,
   REAL_FLEET_SPECS,
-  sampleTrackAtMeters,
+  sampleArticulatedSpan,
   SimulatedVehicle,
 } from "./vehicleSimulator";
+import {
+  BirdSpecies,
+  buildAuthenticJaklingkoMesh,
+  buildCurvedStreetLampMesh,
+  buildJakartaCityCarMesh,
+  buildJakartaScooterMesh,
+  buildKaiLocalCoachMesh,
+  buildKaiLocomotiveMesh,
+  buildKetapangKencanaMesh,
+  buildLuxuryLrtOrAirportCarMesh,
+  buildLuxuryMrtCarMesh,
+  buildModernHalteMesh,
+  buildRailCatenaryMastMesh,
+  buildRealJakartaBusMesh,
+  buildRealKrlCarMesh,
+  buildRealisticBirdMesh,
+  buildRealisticPalmMesh,
+  buildRealisticShadyTreeMesh,
+  buildRealisticWalkingHumanMesh,
+  buildTrafficLightMesh,
+  buildTrafficSignMesh,
+  buildZebraCrossingMesh,
+  CommuterPersona,
+  MeshBuffers,
+  MeshBuilder,
+} from "./jakarta3dModels";
+import { buildWorld3DSceneIndex, World3DSceneIndex } from "./world3dProps";
 
 /**
- * Pure WebGL procedural low-poly 3D renderer integrated natively into MapLibre v5
- * via CustomLayerInterface — ZERO Three.js dependency, ZERO .glb downloads,
- * ZERO per-frame GeoJSON Worker serialization!
+ * Pure WebGL procedural 3D renderer integrated natively into MapLibre v5
+ * via CustomLayerInterface — ZERO Three.js, ZERO .glb downloads!
  *
- * Renders:
- * - Sloped aerodynamic train cabs, separated windows, gangways, 3D scissor pantographs,
- *   roof HVAC pods, bogie wheels, LED headlights/taillights for KRL (10 cars), MRT (6),
- *   LRT Jabodebek (6), LRT Jakarta (2), KA Bandara (6).
- * - Realistic 12m Transjakarta / Transjabodetabek city buses with 4 wheels, roof AC,
- *   livery stripes, sloped windshields, and compact sloped-hood Mikrotrans minivans.
- * - Elevated 3D concrete viaduct decks + hexagonal support pillars for elevated lines
- *   (LRT Jakarta, LRT Jabodebek, MRT South Lebak Bulus–ASEAN, TJ Koridor 13).
+ * Uses the exact Fase 1 (v2) authentic Jakarta 3D geometry library (`jakarta3dModels.ts`):
+ * - Flat-front Merah-Putih KRL Commuter Line + 3D pantographs
+ * - KAI Diesel CC206 Locomotive + K3 Coaches for Commuter Line Merak (LM) & Walahar (LW)
+ * - Luxury Whoosh-style aerodynamic MRT Ratangga
+ * - Luxury streamlined LRT Jabodebek, LRT Jakarta & KA Bandara Railink
+ * - Authentic Blue Transjakarta Single (2-door) & Articulated Gandeng (18m, 2 sections) + BYD EV
+ * - Metrotrans/Transjabodetabek Orange, Royaltrans, Bus Wisata 2-Deck, BisKita, Tayo, BSD Link, DAMRI, JakLingko
+ * - Realistic branching Trembesi, Ketapang Kencana & Palem Raja trees, curved street lamps, LAA poles,
+ *   3D halte canopies, 6 animated walking Jakarta commuters, and 3 high-altitude realistic bird species —
+ *   ALL guarded by cached building-footprint collision detection so ZERO props clip walls!
  */
-
-interface MeshBuffers {
-  posBuf: WebGLBuffer;
-  normBuf: WebGLBuffer;
-  colBuf: WebGLBuffer;
-  vertexCount: number;
-}
-
-class MeshBuilder {
-  positions: number[] = [];
-  normals: number[] = [];
-  colors: number[] = [];
-
-  private parseHex(hex: string): [number, number, number] {
-    const clean = hex.startsWith("#") ? hex.slice(1) : hex;
-    const n = parseInt(clean, 16);
-    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-  }
-
-  addTri(
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bz: number,
-    cx: number,
-    cy: number,
-    cz: number,
-    nx: number,
-    ny: number,
-    nz: number,
-    r: number,
-    g: number,
-    b: number
-  ) {
-    this.positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
-    this.normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-    this.colors.push(r, g, b, r, g, b, r, g, b);
-  }
-
-  addQuad(
-    a: [number, number, number],
-    b: [number, number, number],
-    c: [number, number, number],
-    d: [number, number, number],
-    hex: string,
-    explicitNormal?: [number, number, number]
-  ) {
-    const [r, g, bl] = this.parseHex(hex);
-    let nx: number, ny: number, nz: number;
-    if (explicitNormal) {
-      [nx, ny, nz] = explicitNormal;
-    } else {
-      const ux = b[0] - a[0],
-        uy = b[1] - a[1],
-        uz = b[2] - a[2];
-      const vx = c[0] - a[0],
-        vy = c[1] - a[1],
-        vz = c[2] - a[2];
-      nx = uy * vz - uz * vy;
-      ny = uz * vx - ux * vz;
-      nz = ux * vy - uy * vx;
-      const len = Math.hypot(nx, ny, nz) || 1;
-      nx /= len;
-      ny /= len;
-      nz /= len;
-    }
-    this.addTri(
-      a[0],
-      a[1],
-      a[2],
-      b[0],
-      b[1],
-      b[2],
-      c[0],
-      c[1],
-      c[2],
-      nx,
-      ny,
-      nz,
-      r,
-      g,
-      bl
-    );
-    this.addTri(
-      a[0],
-      a[1],
-      a[2],
-      c[0],
-      c[1],
-      c[2],
-      d[0],
-      d[1],
-      d[2],
-      nx,
-      ny,
-      nz,
-      r,
-      g,
-      bl
-    );
-  }
-
-  /**
-   * Axis-aligned box centered at (cx, cy, cz) with full dimensions (sx = width/right, sy = length/fwd, sz = height/up).
-   */
-  addBox(
-    cx: number,
-    cy: number,
-    cz: number,
-    sx: number,
-    sy: number,
-    sz: number,
-    hex: string
-  ) {
-    const hx = sx / 2,
-      hy = sy / 2,
-      hz = sz / 2;
-    const x0 = cx - hx,
-      x1 = cx + hx;
-    const y0 = cy - hy,
-      y1 = cy + hy;
-    const z0 = cz - hz,
-      z1 = cz + hz;
-
-    this.addQuad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], hex, [0, 0, 1]);
-    this.addQuad([x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0], hex, [0, 0, -1]);
-    this.addQuad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], hex, [0, 1, 0]);
-    this.addQuad([x1, y0, z0], [x0, y0, z0], [x0, y0, z1], [x1, y0, z1], hex, [0, -1, 0]);
-    this.addQuad([x1, y1, z0], [x1, y0, z0], [x1, y0, z1], [x1, y1, z1], hex, [1, 0, 0]);
-    this.addQuad([x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1], hex, [-1, 0, 0]);
-  }
-
-  /**
-   * Trapezoidal prism with independent top-front & top-back Y coordinates — builds realistic
-   * sloped train noses, aerodynamic cab windshields, and angled Mikrotrans van hoods!
-   */
-  addSlopedPrism(
-    width: number,
-    yBackBot: number,
-    yFrontBot: number,
-    yBackTop: number,
-    yFrontTop: number,
-    zBot: number,
-    zTop: number,
-    hex: string,
-    cx = 0
-  ) {
-    const x0 = cx - width / 2;
-    const x1 = cx + width / 2;
-
-    const flb: [number, number, number] = [x0, yFrontBot, zBot];
-    const frb: [number, number, number] = [x1, yFrontBot, zBot];
-    const blb: [number, number, number] = [x0, yBackBot, zBot];
-    const brb: [number, number, number] = [x1, yBackBot, zBot];
-
-    const flt: [number, number, number] = [x0, yFrontTop, zTop];
-    const frt: [number, number, number] = [x1, yFrontTop, zTop];
-    const blt: [number, number, number] = [x0, yBackTop, zTop];
-    const brt: [number, number, number] = [x1, yBackTop, zTop];
-
-    const fdy = yFrontTop - yFrontBot;
-    const fdz = zTop - zBot;
-    const flen = Math.hypot(fdz, -fdy) || 1;
-    const fn: [number, number, number] = [0, fdz / flen, -fdy / flen];
-
-    const bdy = yBackTop - yBackBot;
-    const blen = Math.hypot(fdz, bdy) || 1;
-    const bn: [number, number, number] = [0, -fdz / blen, bdy / blen];
-
-    this.addQuad(blt, brt, frt, flt, hex, [0, 0, 1]);
-    this.addQuad(flb, frb, brb, blb, hex, [0, 0, -1]);
-    this.addQuad(flb, frb, frt, flt, hex, fn);
-    this.addQuad(brb, blb, blt, brt, hex, bn);
-    this.addQuad(frb, brb, brt, frt, hex, [1, 0, 0]);
-    this.addQuad(blb, flb, flt, blt, hex, [-1, 0, 0]);
-  }
-
-  /**
-   * 8-sided horizontal wheel cylinder along the X axle (used for bus, van & train bogie wheels).
-   */
-  addWheelX(
-    cx: number,
-    cy: number,
-    cz: number,
-    radius: number,
-    thickness: number,
-    tireHex = "#18181B",
-    hubHex = "#94A3B8"
-  ) {
-    const segs = 8;
-    const x0 = cx - thickness / 2;
-    const x1 = cx + thickness / 2;
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI * 2;
-      const a1 = ((i + 1) / segs) * Math.PI * 2;
-      const c0 = Math.cos(a0),
-        s0 = Math.sin(a0);
-      const c1 = Math.cos(a1),
-        s1 = Math.sin(a1);
-      const y0 = cy + c0 * radius,
-        z0 = cz + s0 * radius;
-      const y1 = cy + c1 * radius,
-        z1 = cz + s1 * radius;
-
-      const nmY = (c0 + c1) * 0.5;
-      const nmZ = (s0 + s1) * 0.5;
-      const nLen = Math.hypot(nmY, nmZ) || 1;
-      this.addQuad(
-        [x0, y0, z0],
-        [x1, y0, z0],
-        [x1, y1, z1],
-        [x0, y1, z1],
-        tireHex,
-        [0, nmY / nLen, nmZ / nLen]
-      );
-
-      const [tr, tg, tb] = this.parseHex(i % 2 === 0 ? tireHex : hubHex);
-      this.addTri(x1, cy, cz, x1, y0, z0, x1, y1, z1, 1, 0, 0, tr, tg, tb);
-      this.addTri(x0, cy, cz, x0, y1, z1, x0, y0, z0, -1, 0, 0, tr, tg, tb);
-    }
-  }
-
-  /**
-   * Iconic 3D scissor pantograph (<) mounted on KRL & LRT roofs.
-   */
-  addPantograph(cy: number, roofZ: number, width: number) {
-    this.addBox(0, cy, roofZ + 0.08, width * 0.52, 1.35, 0.14, "#475569");
-    this.addSlopedPrism(
-      0.16,
-      cy - 0.55,
-      cy - 0.35,
-      cy + 0.45,
-      cy + 0.65,
-      roofZ + 0.14,
-      roofZ + 0.72,
-      "#334155",
-      -0.32
-    );
-    this.addSlopedPrism(
-      0.16,
-      cy - 0.55,
-      cy - 0.35,
-      cy + 0.45,
-      cy + 0.65,
-      roofZ + 0.14,
-      roofZ + 0.72,
-      "#334155",
-      0.32
-    );
-    this.addSlopedPrism(
-      0.14,
-      cy + 0.4,
-      cy + 0.6,
-      cy - 0.15,
-      cy + 0.05,
-      roofZ + 0.7,
-      roofZ + 1.24,
-      "#1E293B",
-      0
-    );
-    this.addBox(0, cy - 0.05, roofZ + 1.28, width * 0.78, 0.28, 0.1, "#0F172A");
-    this.addBox(0, cy - 0.05, roofZ + 1.33, width * 0.64, 0.14, 0.06, "#94A3B8");
-  }
-
-  upload(gl: WebGLRenderingContext | WebGL2RenderingContext): MeshBuffers {
-    const posBuf = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.positions), gl.STATIC_DRAW);
-
-    const normBuf = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.normals), gl.STATIC_DRAW);
-
-    const colBuf = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, colBuf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.colors), gl.STATIC_DRAW);
-
-    return {
-      posBuf,
-      normBuf,
-      colBuf,
-      vertexCount: this.positions.length / 3,
-    };
-  }
-}
-
-/**
- * Builds an authentic low-poly rail carriage (lead, middle, pantograph, or tail).
- */
-function buildRailCarMesh(
-  mode: TransitMode,
-  role: "lead" | "mid" | "panto" | "tail"
-): MeshBuilder {
-  const b = new MeshBuilder();
-  const spec = REAL_FLEET_SPECS[mode];
-  const len = spec.carLengthM * 0.96;
-  const w = spec.carWidthM * 1.18;
-  const h = spec.carHeightM * 1.12;
-  const halfL = len / 2;
-  const isEnd = role === "lead" || role === "tail";
-  const noseLen = isEnd ? 2.4 : 0;
-  const bodyLen = len - noseLen;
-  const bodyCenterY =
-    role === "lead" ? -noseLen / 2 : role === "tail" ? noseLen / 2 : 0;
-
-  // Ground contact shadow pad
-  b.addBox(0, 0, 0.04, w * 1.06, len * 0.96, 0.05, "#334155");
-
-  // Dark undercarriage chassis + 4 bogie wheels
-  b.addBox(0, bodyCenterY, 0.52, w * 0.86, bodyLen * 0.94, 0.56, "#1E293B");
-  const bogieOff = len * 0.31;
-  for (const by of [bogieOff, -bogieOff]) {
-    b.addBox(0, by, 0.42, w * 0.96, 2.3, 0.38, "#0F172A");
-    b.addWheelX(-w * 0.44, by + 0.65, 0.42, 0.42, 0.24);
-    b.addWheelX(w * 0.44, by + 0.65, 0.42, 0.42, 0.24);
-    b.addWheelX(-w * 0.44, by - 0.65, 0.42, 0.42, 0.24);
-    b.addWheelX(w * 0.44, by - 0.65, 0.42, 0.42, 0.24);
-  }
-
-  // Main lower body + iconic livery waist stripe
-  b.addBox(0, bodyCenterY, 0.8 + (h * 0.34) / 2, w, bodyLen, h * 0.34, spec.lowerColor);
-  b.addBox(
-    0,
-    bodyCenterY,
-    0.8 + h * 0.34 + 0.16,
-    w * 1.025,
-    bodyLen * 1.004,
-    0.34,
-    spec.stripeColor
-  );
-
-  // Dark window recess band + crisp separated side door pillars
-  const winBot = 0.8 + h * 0.34 + 0.32;
-  const winH = h * 0.29;
-  b.addBox(0, bodyCenterY, winBot + winH / 2, w * 0.96, bodyLen * 0.98, winH, spec.glassColor);
-
-  const pillarCount = 5;
-  for (let p = 0; p < pillarCount; p++) {
-    const frac = (p + 0.5) / pillarCount - 0.5;
-    const py = bodyCenterY + frac * (bodyLen * 0.86);
-    b.addBox(0, py, winBot + winH / 2, w * 1.005, 0.68, winH * 1.02, spec.lowerColor);
-  }
-
-  // Upper body + roof-edge livery trim + chamfered roof shell
-  const upperBot = winBot + winH;
-  const upperH = h - upperBot;
-  b.addBox(0, bodyCenterY, upperBot + upperH * 0.35, w * 1.01, bodyLen, upperH * 0.55, spec.stripeColor);
-  b.addSlopedPrism(
-    w * 0.92,
-    bodyCenterY - bodyLen / 2,
-    bodyCenterY + bodyLen / 2,
-    bodyCenterY - bodyLen / 2 + 0.15,
-    bodyCenterY + bodyLen / 2 - 0.15,
-    upperBot + upperH * 0.58,
-    h + 0.18,
-    spec.roofColor
-  );
-
-  // Roof HVAC / AC pods + 3D Pantograph
-  const roofZ = h + 0.18;
-  if (role === "panto" || (mode === "lrt_jakarta" && role === "lead")) {
-    b.addPantograph(bodyCenterY + bodyLen * 0.18, roofZ, w);
-    b.addBox(0, bodyCenterY - bodyLen * 0.25, roofZ + 0.22, w * 0.54, 2.8, 0.42, spec.acColor);
-  } else {
-    b.addBox(0, bodyCenterY + bodyLen * 0.24, roofZ + 0.22, w * 0.54, 2.6, 0.42, spec.acColor);
-    b.addBox(0, bodyCenterY - bodyLen * 0.24, roofZ + 0.22, w * 0.54, 2.6, 0.42, spec.acColor);
-  }
-
-  // Inter-car dark accordion gangway diaphragm
-  if (role !== "lead") {
-    b.addBox(0, halfL + 0.28, h * 0.56, w * 0.72, 0.65, h * 0.62, "#1E293B");
-  }
-  if (role !== "tail") {
-    b.addBox(0, -halfL - 0.28, h * 0.56, w * 0.72, 0.65, h * 0.62, "#1E293B");
-  }
-
-  // Aerodynamic sloped front / tail cab nose
-  if (isEnd) {
-    const dir = role === "lead" ? 1 : -1;
-    const baseEdge = dir * (halfL - noseLen);
-    const tipBot = dir * (halfL + 0.25);
-    const tipMid = dir * (halfL - 0.15);
-    const tipTop = dir * (halfL - 1.15);
-
-    const yB0 = Math.min(baseEdge, tipBot);
-    const yB1 = Math.max(baseEdge, tipBot);
-    const yM0 = Math.min(baseEdge, tipMid);
-    const yM1 = Math.max(baseEdge, tipMid);
-    const yT0 = Math.min(baseEdge, tipTop);
-    const yT1 = Math.max(baseEdge, tipTop);
-
-    b.addSlopedPrism(w * 0.96, yB0, yB1, yM0, yM1, 0.55, winBot + 0.08, spec.noseColor);
-    b.addSlopedPrism(
-      w * 0.9,
-      role === "lead" ? baseEdge : tipMid,
-      role === "lead" ? tipMid : baseEdge,
-      role === "lead" ? baseEdge : tipTop,
-      role === "lead" ? tipTop : baseEdge,
-      winBot + 0.06,
-      h - 0.05,
-      "#0B1120"
-    );
-    b.addSlopedPrism(
-      w * 0.92,
-      yT0,
-      yT1,
-      role === "lead" ? baseEdge : baseEdge - 0.4,
-      role === "lead" ? baseEdge + 0.4 : baseEdge,
-      h - 0.12,
-      roofZ,
-      spec.noseColor
-    );
-
-    const lampColor = role === "lead" ? "#FEF08A" : "#EF4444";
-    const lampY = tipBot + dir * 0.02;
-    b.addBox(-w * 0.3, lampY, 1.18, 0.48, 0.18, 0.28, lampColor);
-    b.addBox(w * 0.3, lampY, 1.18, 0.48, 0.18, 0.28, lampColor);
-    b.addBox(0, tipBot + dir * 0.1, 0.52, w * 0.52, 0.34, 0.32, "#0F172A");
-  }
-
-  return b;
-}
-
-/**
- * Builds an authentic low-poly 12m Transjakarta / Transjabodetabek city bus.
- */
-function buildCityBusMesh(
-  lowerHex: string,
-  stripeHex: string,
-  roofHex: string,
-  acHex: string
-): MeshBuilder {
-  const b = new MeshBuilder();
-  const len = 13.8;
-  const w = 3.1;
-  const h = 3.8;
-  const halfL = len / 2;
-
-  b.addBox(0, 0, 0.04, w * 1.08, len * 0.98, 0.05, "#334155");
-  b.addBox(0, 0, 0.52, w * 0.92, len * 0.98, 0.42, "#1E293B");
-  b.addBox(0, halfL - 0.18, 0.65, w * 1.02, 0.45, 0.48, "#0F172A");
-  b.addBox(0, -halfL + 0.18, 0.65, w * 1.02, 0.45, 0.48, "#0F172A");
-
-  const wheelY = len * 0.3;
-  b.addWheelX(-w * 0.46, wheelY, 0.58, 0.58, 0.36);
-  b.addWheelX(w * 0.46, wheelY, 0.58, 0.58, 0.36);
-  b.addWheelX(-w * 0.46, -wheelY, 0.58, 0.58, 0.36);
-  b.addWheelX(w * 0.46, -wheelY, 0.58, 0.58, 0.36);
-
-  b.addBox(0, -0.2, 1.32, w, len - 0.6, 1.24, lowerHex);
-  b.addSlopedPrism(w, halfL - 0.7, halfL, halfL - 0.7, halfL - 0.25, 0.72, 1.94, lowerHex);
-
-  const winBot = 1.92;
-  const winH = 1.24;
-  b.addSlopedPrism(
-    w * 0.96,
-    -halfL + 0.25,
-    halfL - 0.02,
-    -halfL + 0.28,
-    halfL - 0.45,
-    winBot,
-    winBot + winH,
-    "#0B1120"
-  );
-
-  for (const frac of [-0.34, -0.1, 0.14, 0.36]) {
-    b.addBox(0, frac * len, winBot + winH / 2, w * 1.005, 0.38, winH * 1.01, roofHex);
-  }
-
-  b.addSlopedPrism(
-    w * 0.98,
-    -halfL + 0.15,
-    halfL - 0.42,
-    -halfL + 0.3,
-    halfL - 0.65,
-    winBot + winH,
-    h,
-    roofHex
-  );
-  b.addBox(0, -0.2, h + 0.08, w * 0.26, len * 0.76, 0.14, stripeHex);
-  b.addBox(0, -0.8, h + 0.32, w * 0.62, 3.6, 0.46, acHex);
-
-  b.addBox(0, halfL - 0.42, winBot + winH + 0.18, w * 0.58, 0.18, 0.28, "#F59E0B");
-  b.addBox(-w * 0.34, halfL + 0.02, 1.02, 0.46, 0.16, 0.24, "#FEF08A");
-  b.addBox(w * 0.34, halfL + 0.02, 1.02, 0.46, 0.16, 0.24, "#FEF08A");
-  b.addBox(-w * 0.34, -halfL - 0.02, 1.15, 0.46, 0.16, 0.28, "#EF4444");
-  b.addBox(w * 0.34, -halfL - 0.02, 1.15, 0.46, 0.16, 0.28, "#EF4444");
-
-  return b;
-}
-
-/**
- * Builds an authentic compact Mikrotrans JakLingko AC minivan with sloped front hood.
- */
-function buildMikrotransVanMesh(): MeshBuilder {
-  const b = new MeshBuilder();
-  const len = 6.2;
-  const w = 2.35;
-  const h = 2.55;
-  const halfL = len / 2;
-
-  b.addBox(0, 0, 0.04, w * 1.1, len * 0.96, 0.05, "#334155");
-
-  const wheelY = len * 0.29;
-  b.addWheelX(-w * 0.45, wheelY, 0.44, 0.44, 0.28);
-  b.addWheelX(w * 0.45, wheelY, 0.44, 0.44, 0.28);
-  b.addWheelX(-w * 0.45, -wheelY, 0.44, 0.44, 0.28);
-  b.addWheelX(w * 0.45, -wheelY, 0.44, 0.44, 0.28);
-
-  b.addBox(0, -0.55, 0.95, w, len - 1.3, 1.02, "#2563EB");
-  b.addBox(0, -0.55, 1.38, w * 1.02, len - 1.28, 0.22, "#0F766E");
-  b.addSlopedPrism(w * 0.96, halfL - 1.3, halfL, halfL - 1.3, halfL - 0.45, 0.48, 1.44, "#1D4ED8");
-
-  b.addSlopedPrism(
-    w * 0.92,
-    -halfL + 0.2,
-    halfL - 0.5,
-    -halfL + 0.26,
-    halfL - 1.35,
-    1.44,
-    2.25,
-    "#0B1120"
-  );
-
-  b.addSlopedPrism(
-    w * 0.94,
-    -halfL + 0.2,
-    halfL - 1.3,
-    -halfL + 0.35,
-    halfL - 1.5,
-    2.25,
-    h,
-    "#F8FAFC"
-  );
-  b.addBox(0, -0.6, h + 0.14, w * 0.48, 1.4, 0.24, "#94A3B8");
-
-  b.addBox(-w * 0.32, halfL + 0.02, 0.88, 0.38, 0.14, 0.22, "#FEF08A");
-  b.addBox(w * 0.32, halfL + 0.02, 0.88, 0.38, 0.14, 0.22, "#FEF08A");
-  b.addBox(-w * 0.32, -halfL - 0.02, 0.98, 0.36, 0.14, 0.24, "#EF4444");
-  b.addBox(w * 0.32, -halfL - 0.02, 0.98, 0.36, 0.14, 0.24, "#EF4444");
-
-  return b;
-}
 
 const VIADUCT_ANCHOR_LNG = 106.845;
 const VIADUCT_ANCHOR_LAT = -6.22;
 
-export const ELEVATED_LINE_HEIGHTS: Record<string, { heightM: number; maxFraction?: number }> = {
+export const ELEVATED_LINE_HEIGHTS: Record<
+  string,
+  { heightM: number; maxFraction?: number }
+> = {
   "lrtjkt-1": { heightM: 9.6 },
   "lrtjbd-cibubur": { heightM: 9.8 },
   "lrtjbd-bekasi": { heightM: 9.8 },
-  "mrt-ns": { heightM: 9.2, maxFraction: 0.56 },
+  "mrt-ns": { heightM: 9.2, maxFraction: 0.49 },
   "tj-kor13": { heightM: 8.6 },
 };
 
-export function getVehicleElevationM(lineId: string, progressFraction: number): number {
+export function getVehicleElevationM(
+  lineId: string,
+  progressFraction: number
+): number {
   const cfg = ELEVATED_LINE_HEIGHTS[lineId];
   if (!cfg) return 0;
   if (cfg.maxFraction !== undefined) {
@@ -603,7 +92,10 @@ function buildElevatedViaductMesh(tracks: IndexedLineTrack[]): MeshBuilder {
 
   const toLocal = (lng: number, lat: number): [number, number] => {
     const mc = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], 0);
-    return [(mc.x - anchorMerc.x) / meterScale, (mc.y - anchorMerc.y) / meterScale];
+    return [
+      (mc.x - anchorMerc.x) / meterScale,
+      (mc.y - anchorMerc.y) / meterScale,
+    ];
   };
 
   for (const track of tracks) {
@@ -612,16 +104,25 @@ function buildElevatedViaductMesh(tracks: IndexedLineTrack[]): MeshBuilder {
 
     const deckZ = cfg.heightM;
     const deckThick = 1.65;
-    const halfW = track.isRail ? 6.0 : 5.2;
+    const halfW = track.isRail ? 5.6 : 4.9;
     const maxDist =
       cfg.maxFraction !== undefined
         ? track.totalMeters * cfg.maxFraction
         : track.totalMeters;
+    // Deduplicate shared Dukuh Atas -> Cawang viaduct deck between LRT Bekasi & LRT Cibubur!
+    let minDist = 0;
+    if (track.line.id === "lrtjbd-cibubur") {
+      const cawangStop = track.stopFractions.find((s) => s.stationId === "lrt-cawang");
+      if (cawangStop) {
+        minDist = cawangStop.frac * track.totalMeters;
+      }
+    }
 
     let pillarAccum = 24;
 
     for (let i = 1; i < track.coords.length; i++) {
       const segEndDist = track.cumDistMeters[i];
+      if (segEndDist < minDist) continue;
       if (segEndDist > maxDist) break;
 
       const [x0, y0] = toLocal(track.coords[i - 1][0], track.coords[i - 1][1]);
@@ -673,11 +174,11 @@ function buildElevatedViaductMesh(tracks: IndexedLineTrack[]): MeshBuilder {
         [-lnX, -lnY, 0]
       );
 
-      const rOff = halfW * 0.45;
+      const rOff = halfW * 0.44;
       const rx = (-dy / segLen) * rOff;
       const ry = (dx / segLen) * rOff;
-      const rw = (-dy / segLen) * 0.42;
-      const rwy = (dx / segLen) * 0.42;
+      const rw = (-dy / segLen) * 0.4;
+      const rwy = (dx / segLen) * 0.4;
       for (const sgn of [-1, 1]) {
         const ox = rx * sgn;
         const oy = ry * sgn;
@@ -696,7 +197,7 @@ function buildElevatedViaductMesh(tracks: IndexedLineTrack[]): MeshBuilder {
         const t = cursor / segLen;
         const cx = x0 + dx * t;
         const cy = y0 + dy * t;
-        const rad = 1.55;
+        const rad = 1.45;
         const sides = 6;
         for (let s = 0; s < sides; s++) {
           const a0 = (s / sides) * Math.PI * 2;
@@ -726,9 +227,6 @@ function buildElevatedViaductMesh(tracks: IndexedLineTrack[]): MeshBuilder {
   return b;
 }
 
-/**
- * 64-bit JS 4×4 column-major matrix multiply: out = A * B.
- */
 function multiplyMat4ToFloat32(
   a: ArrayLike<number>,
   b: ArrayLike<number>,
@@ -758,10 +256,12 @@ uniform float u_isViaduct;
 
 varying vec3 v_col;
 varying vec3 v_worldNorm;
+varying vec2 v_viaductXY;
 
 void main() {
   gl_Position = u_mvp * vec4(a_pos, 1.0);
   v_col = a_col;
+  v_viaductXY = a_pos.xy;
   if (u_isViaduct > 0.5) {
     v_worldNorm = a_norm;
   } else {
@@ -777,19 +277,26 @@ void main() {
 `;
 
 const FRAG_SRC = `
-precision mediump float;
+precision highp float;
 varying vec3 v_col;
 varying vec3 v_worldNorm;
+varying vec2 v_viaductXY;
 
 uniform float u_dark;
+uniform float u_isViaduct;
+uniform vec2 u_camLocal;
+uniform float u_viaductRadius;
 
 void main() {
+  if (u_isViaduct > 0.5 && length(v_viaductXY - u_camLocal) > u_viaductRadius) {
+    discard;
+  }
   vec3 n = normalize(v_worldNorm);
-  vec3 sunDir = normalize(vec3(0.42, 0.36, 0.83));
+  vec3 sunDir = normalize(vec3(0.45, 0.36, 0.82));
   float ndotl = max(dot(n, sunDir), 0.0);
-  float fill = max(dot(n, normalize(vec3(-0.4, -0.3, 0.5))), 0.0) * 0.16;
-  float ambient = u_dark > 0.5 ? 0.50 : 0.62;
-  float shade = min(1.06, ambient + ndotl * 0.42 + fill);
+  float fill = max(dot(n, normalize(vec3(-0.42, -0.32, 0.52))), 0.0) * 0.18;
+  float ambient = u_dark > 0.5 ? 0.48 : 0.61;
+  float shade = min(1.07, ambient + ndotl * 0.43 + fill);
   gl_FragColor = vec4(v_col * shade, 1.0);
 }
 `;
@@ -810,6 +317,23 @@ function compileShader(
   return sh;
 }
 
+const PERSONAS: CommuterPersona[] = [
+  "kantoran-pria",
+  "wanita-hijab",
+  "mahasiswa",
+  "ojol-santai",
+  "ibu-mall",
+  "pelajar",
+];
+const BIRD_SPECIES: BirdSpecies[] = ["merpati", "kuntul", "walet"];
+const MAP_ANIM_FRAMES = 4; // Crisp 4-frame stride/wingbeat cycle (ultra-low VRAM!)
+const ARTICULATED_TJ_LINES = new Set([
+  "tj-kor1",
+  "tj-kor5",
+  "tj-kor6",
+  "tj-kor9",
+]);
+
 export interface Fleet3DLayerController {
   layer: maplibregl.CustomLayerInterface;
   setState: (
@@ -817,7 +341,9 @@ export interface Fleet3DLayerController {
     vehicles: SimulatedVehicle[],
     showVehicles: boolean,
     showViaducts: boolean,
-    isDark: boolean
+    isDark: boolean,
+    showWorld3D?: boolean,
+    stations?: Station[]
   ) => void;
   rebuildViaducts: (tracks: IndexedLineTrack[]) => void;
 }
@@ -836,16 +362,27 @@ export function createWebGL3DFleetLayer(
   let uRot: WebGLUniformLocation | null = null;
   let uIsViaduct: WebGLUniformLocation | null = null;
   let uDark: WebGLUniformLocation | null = null;
+  let uCamLocal: WebGLUniformLocation | null = null;
+  let uViaductRadius: WebGLUniformLocation | null = null;
 
   const meshes = new Map<string, MeshBuffers>();
   let viaductMesh: MeshBuffers | null = null;
   let viaductNeedsRebuild = false;
 
   let curTracks: IndexedLineTrack[] = [];
+  let curStations: Station[] = [];
   let curVehicles: SimulatedVehicle[] = [];
   let curShowVehicles = false;
   let curShowViaducts = false;
   let curIsDark = false;
+  let curShowWorld3D = true;
+  let worldIndex: World3DSceneIndex | null = null;
+  let worldIndexDirty = true;
+
+  // Cached anti-collision lookup: uid -> true (safe open space) | false (touches 3D building!)
+  // Re-evaluated lazily only when entering viewport; cleared on zoom integer jump or style reload.
+  const propSafeCache = new Map<number, boolean>();
+  let lastCacheZoomBucket = -1;
 
   const modelMat = new Float64Array(16);
   const mvpFloat = new Float32Array(16);
@@ -892,6 +429,7 @@ export function createWebGL3DFleetLayer(
     onAdd(map, gl) {
       mapInstance = map;
       glCtx = gl;
+      propSafeCache.clear();
 
       const vs = compileShader(gl, gl.VERTEX_SHADER, VERT_SRC);
       const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAG_SRC);
@@ -920,38 +458,93 @@ export function createWebGL3DFleetLayer(
       uRot = gl.getUniformLocation(prog, "u_rot");
       uIsViaduct = gl.getUniformLocation(prog, "u_isViaduct");
       uDark = gl.getUniformLocation(prog, "u_dark");
+      uCamLocal = gl.getUniformLocation(prog, "u_camLocal");
+      uViaductRadius = gl.getUniformLocation(prog, "u_viaductRadius");
 
-      const railModes: TransitMode[] = [
-        "krl",
-        "mrt",
-        "lrt_jabodebek",
-        "lrt_jakarta",
-        "ka_bandara",
-      ];
-      for (const m of railModes) {
-        meshes.set(`${m}:lead`, buildRailCarMesh(m, "lead").upload(gl));
-        meshes.set(`${m}:mid`, buildRailCarMesh(m, "mid").upload(gl));
-        meshes.set(`${m}:panto`, buildRailCarMesh(m, "panto").upload(gl));
-        meshes.set(`${m}:tail`, buildRailCarMesh(m, "tail").upload(gl));
+      // 1. Authentic Real-Jakarta Rail Models (Shared with /showroom-3d!)
+      meshes.set("krl:lead", buildRealKrlCarMesh("lead", "merah-putih").upload(gl));
+      meshes.set("krl:mid", buildRealKrlCarMesh("mid", "merah-putih").upload(gl));
+      meshes.set("krl:panto", buildRealKrlCarMesh("panto", "merah-putih", true).upload(gl));
+      meshes.set("krl:tail", buildRealKrlCarMesh("tail", "merah-putih").upload(gl));
+
+      meshes.set("merak:loco", buildKaiLocomotiveMesh("merak").upload(gl));
+      meshes.set("merak:k3", buildKaiLocalCoachMesh("merak").upload(gl));
+      meshes.set("walahar:loco", buildKaiLocomotiveMesh("walahar").upload(gl));
+      meshes.set("walahar:k3", buildKaiLocalCoachMesh("walahar").upload(gl));
+
+      meshes.set("mrt:lead", buildLuxuryMrtCarMesh("lead").upload(gl));
+      meshes.set("mrt:mid", buildLuxuryMrtCarMesh("mid").upload(gl));
+      meshes.set("mrt:tail", buildLuxuryMrtCarMesh("tail").upload(gl));
+
+      meshes.set("lrt_jabodebek:lead", buildLuxuryLrtOrAirportCarMesh("lrt-jabodebek", "lead").upload(gl));
+      meshes.set("lrt_jabodebek:mid", buildLuxuryLrtOrAirportCarMesh("lrt-jabodebek", "mid").upload(gl));
+      meshes.set("lrt_jabodebek:tail", buildLuxuryLrtOrAirportCarMesh("lrt-jabodebek", "tail").upload(gl));
+
+      meshes.set("lrt_jakarta:lead", buildLuxuryLrtOrAirportCarMesh("lrt-jakarta", "lead").upload(gl));
+      meshes.set("lrt_jakarta:mid", buildLuxuryLrtOrAirportCarMesh("lrt-jakarta", "mid").upload(gl));
+      meshes.set("lrt_jakarta:tail", buildLuxuryLrtOrAirportCarMesh("lrt-jakarta", "tail").upload(gl));
+
+      meshes.set("ka_bandara:lead", buildLuxuryLrtOrAirportCarMesh("ka-bandara", "lead").upload(gl));
+      meshes.set("ka_bandara:mid", buildLuxuryLrtOrAirportCarMesh("ka-bandara", "mid").upload(gl));
+      meshes.set("ka_bandara:tail", buildLuxuryLrtOrAirportCarMesh("ka-bandara", "tail").upload(gl));
+
+      // 2. Authentic Real-Jakarta & Regional Bus Fleet
+      meshes.set("bus:tj-single", buildRealJakartaBusMesh("tj-single-blue").upload(gl));
+      meshes.set("bus:tj-gandeng", buildRealJakartaBusMesh("tj-articulated-blue").upload(gl));
+      meshes.set("bus:tj-ev", buildRealJakartaBusMesh("tj-ev").upload(gl));
+      meshes.set("bus:tj-orange", buildRealJakartaBusMesh("tj-orange").upload(gl));
+      meshes.set("bus:royaltrans", buildRealJakartaBusMesh("royaltrans").upload(gl));
+      meshes.set("bus:wisata", buildRealJakartaBusMesh("wisata-doubledecker").upload(gl));
+      meshes.set("bus:biskita", buildRealJakartaBusMesh("biskita").upload(gl));
+      meshes.set("bus:tayo", buildRealJakartaBusMesh("tayo").upload(gl));
+      meshes.set("bus:bsd-link", buildRealJakartaBusMesh("bsd-link").upload(gl));
+      meshes.set("bus:damri", buildRealJakartaBusMesh("damri").upload(gl));
+      meshes.set("bus:mikro", buildAuthenticJaklingkoMesh().upload(gl));
+
+      // Ambient Road-Only Jakarta City Cars, Bluebird Taxi & Ojol Scooters
+      meshes.set("amb:car-white", buildJakartaCityCarMesh("#F8FAFC", "#FFFFFF").upload(gl));
+      meshes.set("amb:car-taxi", buildJakartaCityCarMesh("#2563EB", "#2563EB", true).upload(gl));
+      meshes.set("amb:car-silver", buildJakartaCityCarMesh("#94A3B8", "#CBD5E1").upload(gl));
+      meshes.set("amb:car-red", buildJakartaCityCarMesh("#DC2626", "#DC2626").upload(gl));
+      meshes.set("amb:moto-ojol", buildJakartaScooterMesh("#16A34A").upload(gl));
+      meshes.set("amb:moto-dark", buildJakartaScooterMesh("#334155").upload(gl));
+
+      // 3. Realistic Trees, Curved Street Lamps, LAA Poles, Halte Canopies, Zebra Crossings & Traffic Signs
+      meshes.set("prop:tree-shady", buildRealisticShadyTreeMesh().upload(gl));
+      meshes.set("prop:tree-ketapang", buildKetapangKencanaMesh().upload(gl));
+      meshes.set("prop:tree-palm", buildRealisticPalmMesh().upload(gl));
+      meshes.set("prop:lamp-road", buildCurvedStreetLampMesh().upload(gl));
+      meshes.set("prop:pole-catenary", buildRailCatenaryMastMesh().upload(gl));
+      meshes.set("prop:shelter-brt", buildModernHalteMesh(false).upload(gl));
+      meshes.set("prop:shelter-rail", buildModernHalteMesh(true).upload(gl));
+      meshes.set("prop:zebra-crossing", buildZebraCrossingMesh(7.6).upload(gl));
+      meshes.set("prop:traffic-red", buildTrafficLightMesh("red").upload(gl));
+      meshes.set("prop:traffic-yellow", buildTrafficLightMesh("yellow").upload(gl));
+      meshes.set("prop:traffic-green", buildTrafficLightMesh("green").upload(gl));
+      meshes.set("prop:sign-crosswalk", buildTrafficSignMesh("crosswalk").upload(gl));
+      meshes.set("prop:sign-busway", buildTrafficSignMesh("busway").upload(gl));
+
+      // 4. 6 Varied Walking Humans (4 crisp stride frames each!)
+      for (const p of PERSONAS) {
+        for (let f = 0; f < MAP_ANIM_FRAMES; f++) {
+          const phase = (f / MAP_ANIM_FRAMES) * Math.PI * 2;
+          meshes.set(
+            `human:${p}:${f}`,
+            buildRealisticWalkingHumanMesh(p, phase).upload(gl)
+          );
+        }
       }
 
-      meshes.set(
-        "bus:tj-green",
-        buildCityBusMesh("#15803D", "#22C55E", "#F8FAFC", "#CBD5E1").upload(gl)
-      );
-      meshes.set(
-        "bus:tj-blue",
-        buildCityBusMesh("#0284C7", "#38BDF8", "#F8FAFC", "#CBD5E1").upload(gl)
-      );
-      meshes.set(
-        "bus:tj-teal",
-        buildCityBusMesh("#0F766E", "#2DD4BF", "#F8FAFC", "#CBD5E1").upload(gl)
-      );
-      meshes.set(
-        "bus:tjabo",
-        buildCityBusMesh("#C2410C", "#FB923C", "#FFF7ED", "#D6D3D1").upload(gl)
-      );
-      meshes.set("bus:mikro", buildMikrotransVanMesh().upload(gl));
+      // 5. 3 Realistic Bird Species (4 crisp wingbeat frames each!)
+      for (const sp of BIRD_SPECIES) {
+        for (let f = 0; f < MAP_ANIM_FRAMES; f++) {
+          const phase = (f / MAP_ANIM_FRAMES) * Math.PI * 2;
+          meshes.set(
+            `bird:${sp}:${f}`,
+            buildRealisticBirdMesh(sp, phase).upload(gl)
+          );
+        }
+      }
 
       if (curTracks.length > 0) {
         uploadViaductIfReady();
@@ -965,6 +558,7 @@ export function createWebGL3DFleetLayer(
         gl.deleteBuffer(m.colBuf);
       }
       meshes.clear();
+      propSafeCache.clear();
       if (viaductMesh) {
         gl.deleteBuffer(viaductMesh.posBuf);
         gl.deleteBuffer(viaductMesh.normBuf);
@@ -1006,23 +600,28 @@ export function createWebGL3DFleetLayer(
       gl.depthMask(true);
       gl.depthFunc(gl.LEQUAL);
       gl.depthRange(0.0, 1.0);
-      // Clear MapLibre's 2D sublayer depth buffer so 3D trains, buses & elevated viaducts
-      // ALWAYS stand cleanly ABOVE 2D corridor lines/casings while still depth-testing
-      // accurately against each other (trains on top of viaducts, roofs above wheels)!
-      gl.clearDepth(1.0);
-      gl.clear(gl.DEPTH_BUFFER_BIT);
+      // Preserve MapLibre's 3D fill-extrusion depth buffer so real skyscrapers cleanly
+      // occlude distant elevated viaducts behind them (ZERO tracks piercing through walls!)
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
 
       gl.uniform1f(uDark, curIsDark ? 1.0 : 0.0);
 
-      // 1. Draw Elevated Concrete Viaducts & Pillars (3D mode at close zoom >= 14.3)
+      // 1. Draw Elevated Concrete Viaducts & Pillars (3D mode at close zoom >= 14.3, radius-culled around camera!)
       if (curShowViaducts && zoom >= 14.3 && viaductMesh) {
         const anchorMerc = maplibregl.MercatorCoordinate.fromLngLat(
           [VIADUCT_ANCHOR_LNG, VIADUCT_ANCHOR_LAT],
           0
         );
         const s = anchorMerc.meterInMercatorCoordinateUnits();
+        const camCenter = mapInstance.getCenter();
+        const camMerc = maplibregl.MercatorCoordinate.fromLngLat(
+          [camCenter.lng, camCenter.lat],
+          0
+        );
+        const camLocalX = (camMerc.x - anchorMerc.x) / s;
+        const camLocalY = (camMerc.y - anchorMerc.y) / s;
+
         modelMat[0] = s;
         modelMat[1] = 0;
         modelMat[2] = 0;
@@ -1044,7 +643,518 @@ export function createWebGL3DFleetLayer(
         gl.uniformMatrix4fv(uMvp, false, mvpFloat);
         gl.uniform2f(uRot, 0, -1);
         gl.uniform1f(uIsViaduct, 1.0);
+        gl.uniform2f(uCamLocal, camLocalX, camLocalY);
+        gl.uniform1f(uViaductRadius, zoom >= 17.0 ? 440.0 : 580.0);
         drawMesh(gl, viaductMesh);
+      }
+
+      const drawInstance = (
+        meshKey: string,
+        lng: number,
+        lat: number,
+        elevM: number,
+        bearingDeg: number,
+        scaleFactor: number
+      ) => {
+        const mesh = meshes.get(meshKey);
+        if (!mesh) return;
+        const rad = (bearingDeg * Math.PI) / 180;
+        const sinB = Math.sin(rad);
+        const cosB = Math.cos(rad);
+        const merc = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], elevM);
+        const s = merc.meterInMercatorCoordinateUnits() * scaleFactor;
+
+        modelMat[0] = cosB * s;
+        modelMat[1] = sinB * s;
+        modelMat[2] = 0;
+        modelMat[3] = 0;
+        modelMat[4] = sinB * s;
+        modelMat[5] = -cosB * s;
+        modelMat[6] = 0;
+        modelMat[7] = 0;
+        modelMat[8] = 0;
+        modelMat[9] = 0;
+        modelMat[10] = s;
+        modelMat[11] = 0;
+        modelMat[12] = merc.x;
+        modelMat[13] = merc.y;
+        modelMat[14] = merc.z;
+        modelMat[15] = 1;
+
+        multiplyMat4ToFloat32(projMat, modelMat, mvpFloat);
+        gl.uniformMatrix4fv(uMvp, false, mvpFloat);
+        gl.uniform2f(uRot, sinB, cosB);
+        drawMesh(gl, mesh);
+      };
+
+      // 2. Anti-Collision Living 3D World Props (ONLY in 3D mode at close zoom >= 15.2)
+      if (
+        curShowViaducts &&
+        curShowWorld3D &&
+        zoom >= 15.2 &&
+        curTracks.length > 0
+      ) {
+        if (worldIndexDirty || !worldIndex) {
+          worldIndex = buildWorld3DSceneIndex(
+            curTracks,
+            curStations,
+            ELEVATED_LINE_HEIGHTS
+          );
+          worldIndexDirty = false;
+          propSafeCache.clear();
+        }
+
+        const zoomBucket = Math.floor(zoom);
+        if (zoomBucket !== lastCacheZoomBucket) {
+          lastCacheZoomBucket = zoomBucket;
+          propSafeCache.clear();
+        }
+
+        const center = mapInstance.getCenter();
+        const canvasW = mapInstance.getCanvas().clientWidth;
+        const canvasH = mapInstance.getCanvas().clientHeight;
+        const isSmallViewport = canvasW < 768;
+        const rDeg = isSmallViewport ? 0.0028 : 0.0036;
+        const wMin = center.lng - rDeg;
+        const wMax = center.lng + rDeg;
+        const sMin = center.lat - rDeg;
+        const sMax = center.lat + rDeg;
+        const nowSec = performance.now() * 0.001;
+        const walkFrame = Math.floor(nowSec * 6.5) % MAP_ANIM_FRAMES;
+        const wingFrame = Math.floor(nowSec * 7.5) % MAP_ANIM_FRAMES;
+        const propZoomScale = zoom < 16.4 ? 1.05 : 1.0;
+
+        // Cached ground-footprint guard:
+        // - Checks 3D buildings, railway ballast/lines, AND basemap road lanes so:
+        //   * Trees, lamps, traffic signs & sidewalk walkers NEVER stand on a yellow road lane or rail track!
+        //   * Pedestrians cross roads STRICTLY on top of painted Zebra Crossings when traffic lights turn RED!
+        const checkLayersBld = [
+          "jabotran-3d-res-walls",
+          "jabotran-3d-res-roofs",
+          "jabotran-3d-buildings",
+          "jabotran-3d-roofs",
+        ].filter((id) => Boolean(mapInstance?.getLayer(id)));
+        const checkLayersTrack = [
+          "network-rail-ballast",
+          "network-rail-sleepers",
+          "network-lines-main",
+        ].filter((id) => Boolean(mapInstance?.getLayer(id)));
+        const styleLayers = mapInstance.getStyle()?.layers ?? [];
+        const checkLayersRoad: string[] = [];
+        for (let li = 0; li < styleLayers.length; li++) {
+          const sl = styleLayers[li];
+          if (sl.type !== "line") continue;
+          if (sl.id.startsWith("network-") || sl.id.startsWith("jabotran-")) continue;
+          const srcLayer =
+            "source-layer" in sl && typeof sl["source-layer"] === "string"
+              ? sl["source-layer"]
+              : "";
+          if (
+            /road|street|highway|transport|motorway|trunk|primary|secondary|tertiary|bridge/i.test(
+              `${sl.id} ${srcLayer}`
+            )
+          ) {
+            checkLayersRoad.push(sl.id);
+          }
+        }
+        let budgetChecksThisFrame = 28;
+
+        const isSafeSpot = (
+          uid: number,
+          lng: number,
+          lat: number,
+          avoidTracks: boolean,
+          padPx = 3,
+          avoidRoads = false
+        ): boolean => {
+          const cached = propSafeCache.get(uid);
+          if (cached !== undefined) return cached;
+          if (
+            checkLayersBld.length === 0 &&
+            !avoidTracks &&
+            (!avoidRoads || checkLayersRoad.length === 0)
+          ) {
+            return true;
+          }
+          if (budgetChecksThisFrame <= 0) return false;
+
+          const pt = mapInstance!.project([lng, lat]);
+          if (pt.x < 8 || pt.x > canvasW - 8 || pt.y < 8 || pt.y > canvasH - 8) {
+            return false;
+          }
+          budgetChecksThisFrame--;
+          const bbox: [maplibregl.PointLike, maplibregl.PointLike] = [
+            [pt.x - padPx, pt.y - padPx],
+            [pt.x + padPx, pt.y + padPx],
+          ];
+          if (checkLayersBld.length > 0) {
+            const bldHits = mapInstance!.queryRenderedFeatures(bbox, {
+              layers: checkLayersBld,
+            });
+            if (bldHits.length > 0) {
+              propSafeCache.set(uid, false);
+              return false;
+            }
+          }
+          if (avoidTracks && checkLayersTrack.length > 0) {
+            const trackHits = mapInstance!.queryRenderedFeatures(bbox, {
+              layers: checkLayersTrack,
+            });
+            if (trackHits.length > 0) {
+              propSafeCache.set(uid, false);
+              return false;
+            }
+          }
+          if (avoidRoads && checkLayersRoad.length > 0) {
+            const roadHits = mapInstance!.queryRenderedFeatures(bbox, {
+              layers: checkLayersRoad,
+            });
+            if (roadHits.length > 0) {
+              propSafeCache.set(uid, false);
+              return false;
+            }
+          }
+          propSafeCache.set(uid, true);
+          return true;
+        };
+
+        gl.uniform1f(uIsViaduct, 0.0);
+
+        // (a) Realistic Trees, Curved Street Lamps, Rail LAA Masts & Busway Signs (0 wall, track, or yellow-road collisions!)
+        let drawnProps = 0;
+        const maxProps = isSmallViewport ? 64 : 96;
+        for (
+          let i = 0;
+          i < worldIndex.props.length && drawnProps < maxProps;
+          i++
+        ) {
+          const p = worldIndex.props[i];
+          if (p.lng < wMin || p.lng > wMax || p.lat < sMin || p.lat > sMax) {
+            continue;
+          }
+          if (!isSafeSpot(p.uid, p.lng, p.lat, true, 3, true)) continue;
+
+          drawInstance(
+            `prop:${p.kind}`,
+            p.lng,
+            p.lat,
+            0.05,
+            p.bearing,
+            p.scale * propZoomScale
+          );
+          drawnProps++;
+        }
+
+        // (a2) Authentic Zebra Crossings + Live-Cycling 3-Aspect Traffic Lights + Rambu Penyeberangan + Crossing Pedestrians!
+        const activeRedCrossings: Array<{ lng: number; lat: number }> = [];
+        let drawnCrossings = 0;
+        const maxCrossings = isSmallViewport ? 8 : 14;
+        for (
+          let i = 0;
+          i < worldIndex.crossings.length && drawnCrossings < maxCrossings;
+          i++
+        ) {
+          const cr = worldIndex.crossings[i];
+          if (cr.lng < wMin || cr.lng > wMax || cr.lat < sMin || cr.lat > sMax) {
+            continue;
+          }
+          // Zebra cross sits on road (not inside a building or rail track)
+          if (!isSafeSpot(cr.uid, cr.lng, cr.lat, false, 4, false)) continue;
+
+          // Real traffic signal cycle: 26s total -> 0..10s RED (pedestrians cross!), 10..13s YELLOW, 13..26s GREEN (cars flow!)
+          const cycle = (nowSec + cr.phaseOffsetSec) % 26;
+          const signal: "red" | "yellow" | "green" =
+            cycle < 10 ? "red" : cycle < 13 ? "yellow" : "green";
+          if (signal === "red") {
+            activeRedCrossings.push({ lng: cr.lng, lat: cr.lat });
+          }
+
+          // 1. Painted white Zebra Crossing stripes flat across road
+          drawInstance(
+            "prop:zebra-crossing",
+            cr.lng,
+            cr.lat,
+            0.03,
+            cr.bearing,
+            propZoomScale
+          );
+
+          // 2. Cantilevered Traffic Light (Lampu Lalu Lintas) on sidewalk edge
+          if (isSafeSpot(cr.uid + 60_000, cr.poleLng, cr.poleLat, true, 3, false)) {
+            drawInstance(
+              `prop:traffic-${signal}`,
+              cr.poleLng,
+              cr.poleLat,
+              0.05,
+              cr.poleBearing,
+              propZoomScale
+            );
+          }
+
+          // 3. Indonesian Yellow Crosswalk Sign on opposite sidewalk edge
+          if (isSafeSpot(cr.uid + 70_000, cr.signLng, cr.signLat, true, 3, false)) {
+            drawInstance(
+              "prop:sign-crosswalk",
+              cr.signLng,
+              cr.signLat,
+              0.05,
+              cr.bearing,
+              propZoomScale
+            );
+          }
+
+          // 4. Pedestrians crossing STRICTLY ON TOP OF THE ZEBRA CROSSING when light is RED!
+          const rad = (cr.bearing * Math.PI) / 180;
+          const sinB = Math.sin(rad);
+          const cosB = Math.cos(rad);
+          const persona = PERSONAS[cr.personaIndex % PERSONAS.length];
+          if (signal === "red") {
+            // Walk smoothly from left curb (-3.8m) to right curb (+3.8m) across zebra stripes
+            const tCross = Math.min(1, cycle / 9.0);
+            const crossOffM = -3.8 + tCross * 7.6;
+            const pxLng = cr.lng + (crossOffM * cosB) / METERS_PER_DEG_LNG;
+            const pxLat = cr.lat - (crossOffM * sinB) / METERS_PER_DEG_LAT;
+            drawInstance(
+              `human:${persona}:${(walkFrame + i) % MAP_ANIM_FRAMES}`,
+              pxLng,
+              pxLat,
+              0.08,
+              (cr.bearing + 90) % 360,
+              1.44 * propZoomScale
+            );
+          } else {
+            // Wait politely on the sidewalk curb beside the zebra crossing while light is green for cars!
+            const waitLng = cr.lng + (-4.4 * cosB) / METERS_PER_DEG_LNG;
+            const waitLat = cr.lat - (-4.4 * sinB) / METERS_PER_DEG_LAT;
+            drawInstance(
+              `human:${persona}:0`,
+              waitLng,
+              waitLat,
+              0.05,
+              (cr.bearing + 90) % 360,
+              1.42 * propZoomScale
+            );
+          }
+
+          drawnCrossings++;
+        }
+
+        // (b) 3D Halte & Station Canopies — STRICTLY aligned parallel to track & NEVER overlapping rail/road!
+        let drawnCanopies = 0;
+        const maxCanopies = 10;
+        for (
+          let i = 0;
+          i < worldIndex.canopies.length && drawnCanopies < maxCanopies;
+          i++
+        ) {
+          const st = worldIndex.canopies[i];
+          if (st.lng < wMin || st.lng > wMax || st.lat < sMin || st.lat > sMax) {
+            continue;
+          }
+
+          const rad = (st.bearing * Math.PI) / 180;
+          const sinB = Math.sin(rad);
+          const cosB = Math.cos(rad);
+          const sideM = st.elevM > 0 ? 7.6 : st.isRail ? 8.2 : 5.6;
+
+          let chosenLng: number | null = null;
+          let chosenLat: number | null = null;
+          for (const sgn of [1, -1]) {
+            const cLng = st.lng + (sgn * sideM * cosB) / METERS_PER_DEG_LNG;
+            const cLat = st.lat - (sgn * sideM * sinB) / METERS_PER_DEG_LAT;
+            const cacheId = sgn > 0 ? st.uid : st.uid + 50_000;
+            if (st.elevM > 0) {
+              // Elevated side-platform parallel to viaduct outer edge (NEVER across tracks!)
+              if (isSafeSpot(cacheId, cLng, cLat, false, 4, false)) {
+                chosenLng = cLng;
+                chosenLat = cLat;
+                break;
+              }
+              continue;
+            }
+            const endFwdLng = cLng + (8.0 * sinB) / METERS_PER_DEG_LNG;
+            const endFwdLat = cLat + (8.0 * cosB) / METERS_PER_DEG_LAT;
+            const endBackLng = cLng - (8.0 * sinB) / METERS_PER_DEG_LNG;
+            const endBackLat = cLat - (8.0 * cosB) / METERS_PER_DEG_LAT;
+            if (
+              isSafeSpot(cacheId, cLng, cLat, true, 7, false) &&
+              isSafeSpot(cacheId + 25_000, endFwdLng, endFwdLat, true, 6, false) &&
+              isSafeSpot(cacheId + 35_000, endBackLng, endBackLat, true, 6, false)
+            ) {
+              chosenLng = cLng;
+              chosenLat = cLat;
+              break;
+            }
+          }
+
+          if (chosenLng !== null && chosenLat !== null) {
+            drawInstance(
+              st.isRail ? "prop:shelter-rail" : "prop:shelter-brt",
+              chosenLng,
+              chosenLat,
+              st.elevM,
+              st.bearing,
+              propZoomScale * 0.88
+            );
+            drawnCanopies++;
+          }
+        }
+
+        // (c) Sidewalk Pedestrians — STRICTLY validated OFF all road lanes, rail tracks & buildings!
+        let drawnPeds = 0;
+        const maxPeds = isSmallViewport ? 14 : 22;
+        for (
+          let i = 0;
+          i < worldIndex.walkers.length && drawnPeds < maxPeds;
+          i++
+        ) {
+          const wk = worldIndex.walkers[i];
+          if (wk.lng < wMin || wk.lng > wMax || wk.lat < sMin || wk.lat > sMax) {
+            continue;
+          }
+          // avoidTracks=true AND avoidRoads=true so NO walker ever strolls in the middle of a yellow road!
+          if (!isSafeSpot(wk.uid, wk.lng, wk.lat, true, 5, true)) continue;
+
+          const rad = (wk.bearing * Math.PI) / 180;
+          const sinB = Math.sin(rad);
+          const cosB = Math.cos(rad);
+          const phase = nowSec * (0.45 + (i % 3) * 0.1) + wk.seed * 14;
+          const walkOffsetAlong = Math.sin(phase) * 4.5;
+          const walkDir =
+            Math.cos(phase) >= 0 ? wk.bearing : (wk.bearing + 180) % 360;
+          const pedLng = wk.lng + (walkOffsetAlong * sinB) / METERS_PER_DEG_LNG;
+          const pedLat = wk.lat + (walkOffsetAlong * cosB) / METERS_PER_DEG_LAT;
+
+          const persona = PERSONAS[wk.personaIndex % PERSONAS.length];
+          const frameIdx = (walkFrame + i) % MAP_ANIM_FRAMES;
+          drawInstance(
+            `human:${persona}:${frameIdx}`,
+            pedLng,
+            pedLat,
+            0.05,
+            walkDir,
+            1.42 * propZoomScale
+          );
+          drawnPeds++;
+        }
+
+        // (d) Lane-Locked Ambient Jakarta City Cars, Bluebird Taxis & Ojol Scooters
+        //     (STRICTLY on ROAD corridors, NEVER inside buildings/off-lane, and pause cleanly at RED zebra crossings!)
+        const ambKeys = [
+          "amb:car-white",
+          "amb:car-taxi",
+          "amb:moto-ojol",
+          "amb:car-silver",
+          "amb:moto-dark",
+          "amb:car-red",
+        ];
+        let drawnCars = 0;
+        const maxCars = isSmallViewport ? 14 : 22;
+        for (
+          let r = 0;
+          r < worldIndex.roadTracks.length && drawnCars < maxCars;
+          r++
+        ) {
+          const rt = worldIndex.roadTracks[r];
+          const track = curTracks[rt.trackIndex];
+          if (!track) continue;
+
+          const speedMps = 7.4 + (r % 4) * 1.3;
+          const spacingM = 150;
+          const slots = Math.min(34, Math.max(3, Math.floor(rt.totalMeters / spacingM)));
+          for (let sIdx = 0; sIdx < slots && drawnCars < maxCars; sIdx++) {
+            const reverse = sIdx % 2 === 1;
+            const rawDist =
+              (nowSec * speedMps + sIdx * spacingM + rt.seed * 29) % rt.totalMeters;
+            const distM = reverse ? rt.totalMeters - rawDist : rawDist;
+            const sample = sampleArticulatedSpan(track, distM, 2.2, reverse);
+            if (
+              sample.lng < wMin ||
+              sample.lng > wMax ||
+              sample.lat < sMin ||
+              sample.lat > sMax
+            ) {
+              continue;
+            }
+            const rad = (sample.bearing * Math.PI) / 180;
+            const sinB = Math.sin(rad);
+            const cosB = Math.cos(rad);
+            // Tight centerline road lane (±1.55m) so cars stay strictly inside the asphalt carriageway!
+            const laneShiftM = 1.55;
+            const cLng = sample.lng + (laneShiftM * cosB) / METERS_PER_DEG_LNG;
+            const cLat = sample.lat - (laneShiftM * sinB) / METERS_PER_DEG_LAT;
+
+            // Skip if directly inside a 3D building footprint or overlapping a RED zebra crossing with crossing pedestrians!
+            let blocked = false;
+            for (let ri = 0; ri < activeRedCrossings.length; ri++) {
+              const rc = activeRedCrossings[ri];
+              if (
+                Math.abs(rc.lng - cLng) < 0.0001 &&
+                Math.abs(rc.lat - cLat) < 0.0001
+              ) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked) continue;
+            // Skip if directly overlapping a transit bus on the same road
+            let nearBus = false;
+            for (let vi = 0; vi < curVehicles.length; vi++) {
+              const bv = curVehicles[vi];
+              if (bv.isRail) continue;
+              if (
+                Math.abs(bv.lng - cLng) < 0.00016 &&
+                Math.abs(bv.lat - cLat) < 0.00016
+              ) {
+                nearBus = true;
+                break;
+              }
+            }
+            if (nearBus) continue;
+            if (checkLayersBld.length > 0 && budgetChecksThisFrame > 0) {
+              const cpt = mapInstance.project([cLng, cLat]);
+              if (cpt.x > 8 && cpt.x < canvasW - 8 && cpt.y > 8 && cpt.y < canvasH - 8) {
+                budgetChecksThisFrame--;
+                const bHits = mapInstance.queryRenderedFeatures(
+                  [
+                    [cpt.x - 2, cpt.y - 2],
+                    [cpt.x + 2, cpt.y + 2],
+                  ],
+                  { layers: checkLayersBld }
+                );
+                if (bHits.length > 0) continue;
+              }
+            }
+
+            drawInstance(
+              ambKeys[(r + sIdx) % ambKeys.length],
+              cLng,
+              cLat,
+              0.08,
+              sample.bearing,
+              1.18 * propZoomScale
+            );
+            drawnCars++;
+          }
+        }
+
+        // (e) High-Altitude Realistic Birds (Merpati, Kuntul Putih & Walet) at 58–86m sky altitude (NEVER clip roads/houses!)
+        const birdCount = isSmallViewport ? 3 : 5;
+        for (let bi = 0; bi < birdCount; bi++) {
+          const angle = nowSec * (0.18 + (bi % 3) * 0.045) + bi * 1.25;
+          const orbitM = 62 + (bi % 3) * 42;
+          const bxM = Math.cos(angle) * orbitM + Math.sin(angle * 0.5) * 26;
+          const byM = Math.sin(angle) * orbitM * 0.72;
+          const bLng = center.lng + bxM / METERS_PER_DEG_LNG;
+          const bLat = center.lat + byM / METERS_PER_DEG_LAT;
+          const vx = -Math.sin(angle) * orbitM + Math.cos(angle * 0.5) * 13;
+          const vy = Math.cos(angle) * orbitM * 0.72;
+          const bHeading = ((Math.atan2(vx, vy) * 180) / Math.PI + 360) % 360;
+          const bAlt = 60 + (bi % 3) * 11 + Math.sin(nowSec * 1.3 + bi) * 2.0;
+          const species = BIRD_SPECIES[bi % BIRD_SPECIES.length];
+          const fIdx = (wingFrame + bi) % MAP_ANIM_FRAMES;
+          drawInstance(`bird:${species}:${fIdx}`, bLng, bLat, bAlt, bHeading, 1.35);
+        }
       }
 
       if (!curShowVehicles || curVehicles.length === 0) {
@@ -1054,7 +1164,7 @@ export function createWebGL3DFleetLayer(
         return;
       }
 
-      // 2. Draw Viewport-Culled Low-Poly 3D Trains, Buses & Mikrotrans Vans
+      // 3. Draw Viewport-Culled Authentic Real-Jakarta 3D Fleet (Tight centerline lane precision!)
       const b = mapInstance.getBounds();
       const pad = 0.008;
       const west = b.getWest() - pad;
@@ -1076,23 +1186,38 @@ export function createWebGL3DFleetLayer(
         const spec = REAL_FLEET_SPECS[v.mode];
         const reverse = v.direction === "reverse";
         const carLen = spec.carLengthM * 0.96;
-        const lateralLaneShiftM = v.isRail ? 2.8 : 2.3;
+        // Tight lane offsets so buses & trains NEVER clip adjacent buildings or walls!
+        const lateralLaneShiftM = v.isRail ? 1.95 : 1.45;
 
         const zoomScale =
-          zoom < 16.5 ? 1.35 + ((16.5 - zoom) / 2.7) * 0.55 : 1.32;
+          zoom < 16.5 ? 1.22 + ((16.5 - zoom) / 2.7) * 0.45 : 1.18;
 
         const scaledCarLen = carLen * zoomScale;
         const scaledPitchM = (carLen + spec.gapM) * zoomScale;
         const scaledHalfLen = scaledCarLen / 2;
 
-        for (let c = 0; c < spec.carCount; c++) {
+        // Reduce visual car count slightly for local diesel trains (Locomotive + 5 K3 coaches)
+        const isMerak = v.lineId === "krl-merak";
+        const isWalahar = v.lineId === "krl-walahar";
+        const effectiveCars = isMerak || isWalahar ? Math.min(6, spec.carCount) : spec.carCount;
+
+        for (let c = 0; c < effectiveCars; c++) {
           const carCenterDist = reverse
             ? v.headDistMeters + scaledHalfLen + c * scaledPitchM
             : v.headDistMeters - scaledHalfLen - c * scaledPitchM;
 
           if (carCenterDist < 0 || carCenterDist > track.totalMeters) continue;
 
-          const sample = sampleTrackAtMeters(track, carCenterDist, reverse);
+          // True Two-Bogie Articulated Curve Placement (front & rear bogies ride the smoothed track spline!)
+          const bogieHalfSpan = v.isRail
+            ? scaledCarLen * 0.34
+            : Math.max(2.6, scaledCarLen * 0.32);
+          const sample = sampleArticulatedSpan(
+            track,
+            carCenterDist,
+            bogieHalfSpan,
+            reverse
+          );
           const rad = (sample.bearing * Math.PI) / 180;
           const sinB = Math.sin(rad);
           const cosB = Math.cos(rad);
@@ -1105,65 +1230,49 @@ export function createWebGL3DFleetLayer(
           const baseElev = curShowViaducts
             ? getVehicleElevationM(v.lineId, progressFrac)
             : 0;
-          const elevM = baseElev > 0 ? baseElev + 0.12 : 0;
-
-          const merc = maplibregl.MercatorCoordinate.fromLngLat(
-            [clng, clat],
-            elevM
-          );
-          const s = merc.meterInMercatorCoordinateUnits() * zoomScale;
-
-          modelMat[0] = cosB * s;
-          modelMat[1] = sinB * s;
-          modelMat[2] = 0;
-          modelMat[3] = 0;
-          modelMat[4] = sinB * s;
-          modelMat[5] = -cosB * s;
-          modelMat[6] = 0;
-          modelMat[7] = 0;
-          modelMat[8] = 0;
-          modelMat[9] = 0;
-          modelMat[10] = s;
-          modelMat[11] = 0;
-          modelMat[12] = merc.x;
-          modelMat[13] = merc.y;
-          modelMat[14] = merc.z;
-          modelMat[15] = 1;
-
-          multiplyMat4ToFloat32(projMat, modelMat, mvpFloat);
-          gl.uniformMatrix4fv(uMvp, false, mvpFloat);
-          gl.uniform2f(uRot, sinB, cosB);
+          const elevM = baseElev > 0 ? baseElev + 0.14 : 0.08;
 
           let meshKey: string;
-          if (v.isRail) {
+          if (isMerak) {
+            meshKey = c === 0 ? "merak:loco" : "merak:k3";
+          } else if (isWalahar) {
+            meshKey = c === 0 ? "walahar:loco" : "walahar:k3";
+          } else if (v.isRail) {
             if (c === 0) {
               meshKey = `${v.mode}:lead`;
-            } else if (c === spec.carCount - 1) {
+            } else if (c === effectiveCars - 1) {
               meshKey = `${v.mode}:tail`;
-            } else if (
-              (v.mode === "krl" && (c === 2 || c === 5 || c === 8)) ||
-              (v.mode === "lrt_jakarta" && c === 1)
-            ) {
-              meshKey = `${v.mode}:panto`;
+            } else if (v.mode === "krl" && (c === 2 || c === 5 || c === 8)) {
+              meshKey = "krl:panto";
             } else {
               meshKey = `${v.mode}:mid`;
             }
           } else if (v.mode === "jaklingko") {
             meshKey = "bus:mikro";
           } else if (v.mode === "transjabodetabek") {
-            meshKey = "bus:tjabo";
-          } else {
-            if (v.lineId === "tj-kor9") {
-              meshKey = "bus:tj-teal";
+            if (v.lineId.startsWith("bk-")) {
+              meshKey = "bus:biskita";
+            } else if (v.lineId.startsWith("tayo-")) {
+              meshKey = "bus:tayo";
+            } else if (v.lineId === "bsd-link") {
+              meshKey = "bus:bsd-link";
+            } else if (v.lineId.startsWith("damri-")) {
+              meshKey = "bus:damri";
             } else {
-              meshKey = v.variantIndex === 0 ? "bus:tj-green" : "bus:tj-blue";
+              meshKey = "bus:tj-orange";
+            }
+          } else {
+            // Transjakarta BRT: iconic Blue Articulated Gandeng on heavy corridors, Blue 2-door Single & EV!
+            if (ARTICULATED_TJ_LINES.has(v.lineId) && v.variantIndex === 0) {
+              meshKey = "bus:tj-gandeng";
+            } else if (v.lineId === "tj-kor1" && v.variantIndex === 1) {
+              meshKey = "bus:tj-ev";
+            } else {
+              meshKey = "bus:tj-single";
             }
           }
 
-          const mesh = meshes.get(meshKey);
-          if (mesh) {
-            drawMesh(gl, mesh);
-          }
+          drawInstance(meshKey, clng, clat, elevM, sample.bearing, zoomScale);
         }
       }
 
@@ -1175,19 +1284,35 @@ export function createWebGL3DFleetLayer(
 
   return {
     layer,
-    setState(tracks, vehicles, showVehicles, showViaducts, isDark) {
+    setState(
+      tracks,
+      vehicles,
+      showVehicles,
+      showViaducts,
+      isDark,
+      showWorld3D = true,
+      stations
+    ) {
       if (tracks !== curTracks) {
         curTracks = tracks;
         viaductNeedsRebuild = true;
+        worldIndexDirty = true;
+      }
+      if (stations && stations !== curStations) {
+        curStations = stations;
+        worldIndexDirty = true;
       }
       curVehicles = vehicles;
       curShowVehicles = showVehicles;
       curShowViaducts = showViaducts;
       curIsDark = isDark;
+      curShowWorld3D = showWorld3D;
     },
     rebuildViaducts(tracks) {
       curTracks = tracks;
       viaductNeedsRebuild = true;
+      worldIndexDirty = true;
+      propSafeCache.clear();
     },
   };
 }
