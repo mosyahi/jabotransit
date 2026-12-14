@@ -227,6 +227,9 @@ export interface RecentTrip {
 export interface LiveWeatherCity {
   city: string;
   tempC: number;
+  feelsLikeC?: number;
+  humidityPct?: number;
+  rainMm?: number;
   weatherCode: number;
   conditionLabel: string;
   isRain: boolean;
@@ -240,14 +243,18 @@ export interface LiveUpdateItem {
   summary: string;
   dateLabel: string;
   affectedModes: TransitMode[];
+  focusStationId?: string;
 }
 
 export interface LiveStatusPayload {
   updatedAt: string;
   wibTime: string;
+  wibHour?: number;
   servicePeriod: "pagi_promo" | "sibuk_pagi" | "normal" | "sibuk_sore" | "malam_amari";
   servicePeriodLabel: string;
   servicePeriodDetail: string;
+  crowdLevel?: "rendah" | "sedang" | "padat";
+  activeTariffHint?: string;
   isTjMorningPromo: boolean;
   weather: LiveWeatherCity[];
   rainWarning?: string;

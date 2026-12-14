@@ -129,7 +129,7 @@ function formatCompactId(num: number): string {
 
 interface LiveVisitorBadgeProps {
   compact?: boolean;
-  variant?: "pill" | "card";
+  variant?: "pill" | "card" | "strip";
 }
 
 export default function LiveVisitorBadge({
@@ -147,6 +147,41 @@ export default function LiveVisitorBadge({
       listeners.delete(handler);
     };
   }, []);
+
+  if (variant === "strip") {
+    return (
+      <div className="grid grid-cols-3 gap-1.5 pt-2.5 border-t border-zinc-100 tabular-nums">
+        <div className="rounded-lg bg-emerald-50/80 border border-emerald-200/80 px-2 py-1.5">
+          <div className="flex items-center gap-1 text-[9.5px] font-bold text-emerald-800">
+            <span className="relative flex h-1.5 w-1.5 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500" />
+            </span>
+            <span className="truncate">Online</span>
+          </div>
+          <div className="text-sm font-extrabold text-emerald-950 leading-tight mt-0.5">
+            {data ? formatCompactId(data.onlineNow) : "—"}
+          </div>
+        </div>
+        <div className="rounded-lg bg-[#F6F5F1] border border-zinc-200/90 px-2 py-1.5">
+          <div className="text-[9.5px] font-semibold text-zinc-500 truncate">
+            Total Akses
+          </div>
+          <div className="text-sm font-extrabold text-zinc-900 leading-tight mt-0.5">
+            {data ? formatCompactId(data.totalVisits) : "—"}
+          </div>
+        </div>
+        <div className="rounded-lg bg-[#F6F5F1] border border-zinc-200/90 px-2 py-1.5">
+          <div className="text-[9.5px] font-semibold text-zinc-500 truncate">
+            Pengguna Unik
+          </div>
+          <div className="text-sm font-extrabold text-zinc-900 leading-tight mt-0.5">
+            {data ? formatCompactId(data.uniqueVisitors) : "—"}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (variant === "card") {
     return (

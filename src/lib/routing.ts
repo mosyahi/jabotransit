@@ -412,7 +412,24 @@ function calculateRouteFare(
   };
 
   for (const leg of rideLegs) {
-    if (leg.mode === "krl") {
+    if (leg.lineId === "krl-merak" || leg.lineId === "krl-walahar") {
+      // KA Lokal Merak / Walahar: separate flat ticket via Access by KAI (NOT merged into KRL KMT distance fare)
+      flushKrl();
+      flushLrtJbd();
+      tjPaid = false;
+      const localFare = leg.lineId === "krl-merak" ? 3000 : 4000;
+      leg.fare = localFare;
+      modeTotals.krl = (modeTotals.krl ?? 0) + localFare;
+      items.push({
+        mode: "krl",
+        label:
+          leg.lineId === "krl-merak"
+            ? "Commuter Line Merak (KA Lokal)"
+            : "Commuter Line Walahar (KA Lokal)",
+        amount: localFare,
+        note: "Wajib pesan tiket di aplikasi Access by KAI (tidak bisa tap KMT/e-Money)",
+      });
+    } else if (leg.mode === "krl") {
       flushLrtJbd();
       tjPaid = false;
       krlActive = true;
@@ -521,7 +538,15 @@ function calculateRouteFare(
   const finalTotal = transitFinalTotal + accessEstimatedTotal;
 
   const modesSet = new Set(rideLegs.map((l) => l.mode));
+  const hasLocalRail = rideLegs.some(
+    (l) => l.lineId === "krl-merak" || l.lineId === "krl-walahar"
+  );
   const cardsRecommended: string[] = [];
+  if (hasLocalRail) {
+    cardsRecommended.push(
+      "Tiket KA Lokal via Access by KAI (pesan H-7, tidak bisa tap KMT)"
+    );
+  }
   if (modesSet.has("ka_bandara")) {
     cardsRecommended.push("Tiket Access by KAI / QRIS (KA Bandara)");
   }
@@ -642,7 +667,10 @@ function buildGraph(
     if (enforceOperatingHours && !isLineOperatingAt(line, ctx)) continue;
 
     const effHeadway = getEffectiveHeadway(line, ctx);
-    const waitMin = Math.max(2, Math.round(effHeadway * 0.5));
+    const waitMin = Math.max(
+      2,
+      effHeadway > 60 ? 20 : Math.round(effHeadway * 0.5)
+    );
     const fareCost =
       priority === "cheapest" ? getModeFarePenalty(line.mode) * 2.8 : 0;
 

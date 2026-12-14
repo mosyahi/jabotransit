@@ -319,7 +319,7 @@ export function computeSimulatedVehicles(
       1,
       Math.round(track.totalMinutes / Math.max(4, effectiveHeadwayMin))
     );
-    const perDirection = Math.min(track.isRail ? 4 : 3, rawCount);
+    const perDirection = Math.min(track.isRail ? 3 : 2, rawCount);
 
     const tripSeconds = track.totalMinutes * 60;
     const phaseOffsetSec = (tIdx * 137) % tripSeconds;
