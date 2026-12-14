@@ -90,6 +90,8 @@ import {
   destinationToLocationPoint,
 } from "@/lib/popularDestinations";
 import { getParkAndRideInfo } from "@/lib/parkAndRide";
+import { APP_VERSION, APP_VERSION_SHORT } from "@/lib/appVersion";
+import { getNextDeparturesForStation } from "@/lib/departureBoard";
 
 const LiveTripNavigator = dynamic(() => import("./LiveTripNavigator"), {
   ssr: false,
@@ -957,6 +959,13 @@ export default function JaboTransitApp() {
     () => getParkAndRideInfo(selectedStationId),
     [selectedStationId]
   );
+  const selectedStationDepartures = useMemo(
+    () =>
+      selectedStationId && now
+        ? getNextDeparturesForStation(selectedStationId, now, 6)
+        : [],
+    [selectedStationId, now]
+  );
 
   const filteredLines = useMemo(() => {
     if (lineModeFilter === "all") return TRANSIT_LINES;
@@ -1084,7 +1093,7 @@ export default function JaboTransitApp() {
               <span className="truncate">
                 {mobileSheet === "peek"
                   ? "Ketuk / geser atas untuk cari rute"
-                  : "JaboTransit Jabodetabek"}
+                  : `JaboTransit ${APP_VERSION_SHORT}`}
               </span>
             </button>
 
@@ -1134,9 +1143,13 @@ export default function JaboTransitApp() {
                 <h1 className="text-[14.5px] font-extrabold tracking-tight text-zinc-900 leading-none truncate">
                   JaboTransit
                 </h1>
-                <span className="text-[9.5px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[#F6F5F1] text-zinc-700 border border-zinc-200 shrink-0">
-                  2026
-                </span>
+                <Link
+                  href="/bantuan"
+                  title={`JaboTransit v${APP_VERSION} — Lihat panduan & riwayat pembaruan`}
+                  className="text-[9.5px] font-extrabold tracking-wide px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 shrink-0 transition"
+                >
+                  {APP_VERSION_SHORT}
+                </Link>
               </div>
               <p className="text-[10.5px] text-zinc-500 mt-0.5 whitespace-nowrap truncate">
                 8 Moda · {STATIONS.length} Stasiun · {TRANSIT_LINES.length} Koridor
@@ -2740,7 +2753,9 @@ export default function JaboTransitApp() {
             className="inline-flex items-center gap-1 font-semibold text-zinc-700 hover:text-zinc-950 hover:underline truncate transition"
             title="Buka profil GitHub Moch Syarif Hidayat"
           >
-            <span className="truncate">© 2026 Moch Syarif Hidayat</span>
+            <span className="truncate">
+              © 2026 Moch Syarif Hidayat · v{APP_VERSION}
+            </span>
             <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-70" />
           </a>
           <div className="flex items-center gap-1 shrink-0">
@@ -2952,6 +2967,59 @@ export default function JaboTransitApp() {
             </div>
 
             <div className="p-3 space-y-2.5 flex-1 min-h-0 md:max-h-[42vh] overflow-y-auto overscroll-contain">
+              {selectedStationDepartures.length > 0 && (
+                <div className="rounded-xl bg-zinc-950 text-white p-2.5 space-y-1.5 border border-zinc-800">
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="font-bold uppercase tracking-wider text-zinc-400 inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-emerald-400" />
+                      Keberangkatan Berikutnya
+                    </span>
+                    <span className="text-zinc-400 font-semibold tabular-nums">
+                      Jadwal WIB
+                    </span>
+                  </div>
+                  <div className="divide-y divide-zinc-800/80">
+                    {selectedStationDepartures.map((dep, idx) => (
+                      <button
+                        key={`${dep.lineId}-${dep.destination}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab("lines");
+                          setSelectedLineId(dep.lineId);
+                          setMobileSheet("half");
+                        }}
+                        className="w-full py-1.5 first:pt-0.5 last:pb-0 flex items-center justify-between gap-2 text-left hover:bg-zinc-900/80 rounded px-1 -mx-1 transition"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[10px] font-extrabold text-white shrink-0 min-w-[42px] text-center"
+                            style={{ backgroundColor: dep.color }}
+                          >
+                            {dep.lineCode}
+                          </span>
+                          <span className="text-[11.5px] font-semibold text-zinc-100 truncate">
+                            {dep.destination}
+                          </span>
+                          {dep.isNightAmari && (
+                            <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+                              AMARI
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                          <span className="text-[11.5px] font-extrabold text-emerald-400">
+                            {dep.etaMinutes} mnt
+                          </span>
+                          <span className="text-[10px] text-zinc-500">
+                            {dep.departureClock}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
                   Koridor yang Melayani

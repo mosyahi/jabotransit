@@ -1149,8 +1149,8 @@ export const STATIONS: Station[] = [
   {
     id: "lrtjbd-cikunir-2",
     name: "LRT Cikunir 2",
-    lat: -6.2557,
-    lng: 106.9689,
+    lat: -6.25295,
+    lng: 106.9668,
     modes: ["lrt_jabodebek"],
     area: "Kota Bekasi",
     facilities: DEFAULT_RAIL_FACILITIES,
@@ -2337,6 +2337,130 @@ export const STATIONS: Station[] = [
     area: "Kemayoran, Jakarta Pusat",
     aliases: ["Landas Pacu", "JIExpo", "PRJ", "Kemayoran", "Koridor 14"],
   },
+
+  // ===================== FEEDER DAERAH PENYANGGA (BISKITA, TAYO, BSD LINK, DAMRI) =====================
+  {
+    id: "reg-bubulak",
+    name: "Terminal Bubulak Bogor",
+    lat: -6.56735,
+    lng: 106.75245,
+    modes: ["transjabodetabek"],
+    area: "Bogor Barat",
+    aliases: ["Bubulak", "BisKita Bogor", "Trans Pakuan", "Dramaga"],
+    facilities: ["Toilet", "Mushola", "Parkir Motor"],
+  },
+  {
+    id: "reg-cidangiang",
+    name: "Halte Cidangiang / Botani Square",
+    lat: -6.60152,
+    lng: 106.80716,
+    modes: ["transjabodetabek"],
+    area: "Bogor Tengah",
+    aliases: ["Botani Square", "Cidangiang", "Kebun Raya Bogor", "DAMRI Bogor", "Trans Pakuan"],
+    facilities: ["Akses Mall", "Toilet", "Mushola"],
+  },
+  {
+    id: "reg-summarecon-bekasi",
+    name: "Halte Summarecon Mall Bekasi",
+    lat: -6.22618,
+    lng: 107.00072,
+    modes: ["transjabodetabek"],
+    area: "Bekasi Utara",
+    aliases: ["SMB", "Summarecon Bekasi", "BisKita Bekasi", "Trans Bekasi Patriot"],
+    facilities: ["Akses Mall", "Toilet", "Parkir Motor", "Parkir Mobil"],
+  },
+  {
+    id: "reg-sgc-cikarang",
+    name: "Halte SGC (Sentra Grosir Cikarang)",
+    lat: -6.25915,
+    lng: 107.14742,
+    modes: ["transjabodetabek"],
+    area: "Cikarang Utara, Kab. Bekasi",
+    aliases: ["SGC", "Sentra Grosir Cikarang", "BisKita Wibawa Mukti", "Trans Wibawa Mukti"],
+  },
+  {
+    id: "reg-jababeka",
+    name: "Halte Hollywood Junction / Jababeka",
+    lat: -6.29238,
+    lng: 107.16954,
+    modes: ["transjabodetabek"],
+    area: "Cikarang, Kab. Bekasi",
+    aliases: ["Jababeka", "President University", "Hollywood Junction", "BisKita Wibawa Mukti"],
+    isHub: true,
+    hubName: "Hub Jababeka Cikarang",
+  },
+  {
+    id: "reg-juanda-depok",
+    name: "Halte Pesona Square / Jl. Juanda Depok",
+    lat: -6.37782,
+    lng: 106.84276,
+    modes: ["transjabodetabek"],
+    area: "Sukmajaya, Depok",
+    aliases: ["Juanda Depok", "Pesona Square", "BisKita Depok", "Margonda"],
+  },
+  {
+    id: "reg-poris-plawad",
+    name: "Terminal Poris Plawad",
+    lat: -6.17315,
+    lng: 106.66608,
+    modes: ["transjabodetabek"],
+    area: "Cipondoh, Kota Tangerang",
+    aliases: ["Poris Plawad", "Tayo", "Trans Tangerang Ayo", "Terminal Poris"],
+    isHub: true,
+    hubName: "Hub Poris Plawad – Batu Ceper",
+  },
+  {
+    id: "reg-tangcity",
+    name: "Halte Tangcity Mall / Cikokol",
+    lat: -6.19294,
+    lng: 106.63358,
+    modes: ["transjabodetabek"],
+    area: "Tangerang",
+    aliases: ["Tangcity", "Cikokol", "Tayo", "Trans Tangerang Ayo"],
+    facilities: ["Akses Mall", "Toilet"],
+  },
+  {
+    id: "reg-aeon-bsd",
+    name: "Halte AEON Mall BSD City",
+    lat: -6.30468,
+    lng: 106.64352,
+    modes: ["jaklingko"],
+    area: "BSD City, Kab. Tangerang",
+    aliases: ["AEON BSD", "BSD Link", "Prasetiya Mulya"],
+    facilities: ["Akses Mall", "Toilet", "Mushola"],
+  },
+  {
+    id: "reg-ice-bsd",
+    name: "Halte ICE BSD City",
+    lat: -6.30072,
+    lng: 106.63638,
+    modes: ["jaklingko"],
+    area: "BSD City, Kab. Tangerang",
+    aliases: ["ICE BSD", "Konser BSD", "BSD Link", "QBig"],
+    isHub: true,
+    hubName: "Kawasan ICE BSD City",
+  },
+  {
+    id: "reg-the-breeze",
+    name: "Halte The Breeze / Digital Hub BSD",
+    lat: -6.30164,
+    lng: 106.65402,
+    modes: ["jaklingko"],
+    area: "BSD City, Kab. Tangerang",
+    aliases: ["The Breeze", "GOP", "Green Office Park", "BSD Link", "Unilever"],
+  },
+  {
+    id: "reg-gambir",
+    name: "Pool DAMRI Stasiun Gambir",
+    lat: -6.17665,
+    lng: 106.83062,
+    modes: ["transjabodetabek"],
+    area: "Gambir, Jakarta Pusat",
+    aliases: ["Gambir", "Stasiun Gambir", "DAMRI Gambir", "DAMRI Bandara", "Monas"],
+    isHub: true,
+    hubName: "Stasiun Gambir – Monas",
+    facilities: ["Toilet", "Mushola", "Lift / Eskalator", "Minimarket"],
+  },
 ];
 
 export const TRANSIT_LINES: TransitLine[] = [
@@ -3337,6 +3461,166 @@ export const TRANSIT_LINES: TransitLine[] = [
       { stationId: "jak-plumpang", minutesFromPrev: 12 },
     ],
   },
+
+  // ===================== FEEDER DAERAH PENYANGGA (BISKITA, TAYO, BSD LINK, DAMRI) =====================
+  {
+    id: "biskita-bogor-k1",
+    code: "BK BGR",
+    name: "BisKita Trans Pakuan K1 (Bubulak – Stasiun Bogor – Cidangiang)",
+    mode: "transjabodetabek",
+    color: "#EA580C",
+    headwayMinutes: 10,
+    peakHeadwayMinutes: 8,
+    firstDeparture: "05:00",
+    lastDeparture: "21:00",
+    operatingHours: "05:00 – 21:00 WIB",
+    description: "Feeder Kota Bogor: Terminal Bubulak ↔ Stasiun Bogor ↔ Botani Square / Cidangiang",
+    fareNote: "Rp 4.000 flat (tap e-Money / Flazz / TapCash / Brizzi)",
+    isUpdated2026: true,
+    stops: [
+      { stationId: "reg-bubulak", minutesFromPrev: 0 },
+      { stationId: "krl-bogor", minutesFromPrev: 20 },
+      { stationId: "reg-cidangiang", minutesFromPrev: 12 },
+    ],
+  },
+  {
+    id: "biskita-bekasi-k1",
+    code: "BK BKS",
+    name: "BisKita Trans Bekasi Patriot (Summarecon – St. Bekasi – Vida)",
+    mode: "transjabodetabek",
+    color: "#D97706",
+    headwayMinutes: 12,
+    peakHeadwayMinutes: 10,
+    firstDeparture: "05:00",
+    lastDeparture: "21:00",
+    operatingHours: "05:00 – 21:00 WIB",
+    description: "Feeder Kota Bekasi: Summarecon Mall Bekasi ↔ Stasiun Bekasi ↔ LRT Bekasi Barat ↔ Vida",
+    fareNote: "Rp 4.000 flat (tap kartu uang elektronik)",
+    isUpdated2026: true,
+    stops: [
+      { stationId: "reg-summarecon-bekasi", minutesFromPrev: 0 },
+      { stationId: "krl-bekasi", minutesFromPrev: 10 },
+      { stationId: "lrtjbd-bekasi-barat", minutesFromPrev: 14 },
+      { stationId: "tjabo-vida-bekasi", minutesFromPrev: 22 },
+    ],
+  },
+  {
+    id: "biskita-cikarang-k1",
+    code: "BK CKR",
+    name: "BisKita Trans Wibawa Mukti (St. Cikarang – SGC – Jababeka)",
+    mode: "transjabodetabek",
+    color: "#B45309",
+    headwayMinutes: 12,
+    peakHeadwayMinutes: 10,
+    firstDeparture: "05:00",
+    lastDeparture: "21:00",
+    operatingHours: "05:00 – 21:00 WIB",
+    description: "Feeder Kab. Bekasi: Stasiun Cikarang ↔ Sentra Grosir Cikarang ↔ Kawasan Jababeka",
+    fareNote: "Rp 4.500 flat (tap kartu uang elektronik)",
+    isUpdated2026: true,
+    stops: [
+      { stationId: "krl-cikarang", minutesFromPrev: 0 },
+      { stationId: "reg-sgc-cikarang", minutesFromPrev: 8 },
+      { stationId: "reg-jababeka", minutesFromPrev: 18 },
+    ],
+  },
+  {
+    id: "biskita-depok-k1",
+    code: "BK DPK",
+    name: "BisKita Trans Depok (Depok Baru – Margonda – LRT Harjamukti)",
+    mode: "transjabodetabek",
+    color: "#C2410C",
+    headwayMinutes: 10,
+    peakHeadwayMinutes: 8,
+    firstDeparture: "05:00",
+    lastDeparture: "21:00",
+    operatingHours: "05:00 – 21:00 WIB",
+    description: "Feeder Depok ↔ Cibubur: Stasiun Depok Baru ↔ Jl. Juanda / Pesona Square ↔ LRT Harjamukti",
+    fareNote: "Rp 4.000 flat (tap kartu uang elektronik)",
+    isUpdated2026: true,
+    stops: [
+      { stationId: "krl-depok-baru", minutesFromPrev: 0 },
+      { stationId: "reg-juanda-depok", minutesFromPrev: 12 },
+      { stationId: "lrtjbd-harjamukti", minutesFromPrev: 22 },
+    ],
+  },
+  {
+    id: "tayo-k1",
+    code: "TAYO 1",
+    name: "Trans Tangerang Ayo K1 (Poris Plawad – St. Tangerang – Tangcity)",
+    mode: "transjabodetabek",
+    color: "#0284C7",
+    headwayMinutes: 12,
+    peakHeadwayMinutes: 10,
+    firstDeparture: "05:30",
+    lastDeparture: "19:30",
+    operatingHours: "05:30 – 19:30 WIB",
+    description: "Feeder Kota Tangerang: Terminal Poris Plawad ↔ Stasiun Tangerang ↔ Tangcity Mall",
+    fareNote: "Rp 2.000 flat (QRIS / e-Money)",
+    isUpdated2026: true,
+    stops: [
+      { stationId: "reg-poris-plawad", minutesFromPrev: 0 },
+      { stationId: "krl-tangerang", minutesFromPrev: 15 },
+      { stationId: "reg-tangcity", minutesFromPrev: 12 },
+    ],
+  },
+  {
+    id: "bsd-link-1",
+    code: "BSD LINK",
+    name: "BSD Link Shuttle Gratis (Cisauk – AEON – ICE BSD – The Breeze)",
+    mode: "jaklingko",
+    color: "#059669",
+    headwayMinutes: 12,
+    peakHeadwayMinutes: 10,
+    firstDeparture: "06:00",
+    lastDeparture: "21:30",
+    operatingHours: "06:00 – 21:30 WIB",
+    description: "Shuttle listrik/AC gratis BSD City: Stasiun Cisauk Intermoda ↔ AEON ↔ ICE BSD ↔ The Breeze",
+    fareNote: "Rp 0 (Gratis — shuttle resmi BSD City)",
+    isUpdated2026: true,
+    stops: [
+      { stationId: "krl-cisauk", minutesFromPrev: 0 },
+      { stationId: "reg-aeon-bsd", minutesFromPrev: 8 },
+      { stationId: "reg-ice-bsd", minutesFromPrev: 6 },
+      { stationId: "reg-the-breeze", minutesFromPrev: 9 },
+    ],
+  },
+  {
+    id: "damri-gambir",
+    code: "DAMRI G",
+    name: "DAMRI Bandara Soetta (Stasiun Gambir – Bandara Soetta)",
+    mode: "transjabodetabek",
+    color: "#1D4ED8",
+    headwayMinutes: 20,
+    peakHeadwayMinutes: 15,
+    firstDeparture: "03:00",
+    lastDeparture: "23:00",
+    operatingHours: "03:00 – 23:00 WIB",
+    description: "Bus ekspres Bandara via Tol Sedyatmo: Pool DAMRI Stasiun Gambir ↔ Terminal 1/2/3 Bandara Soetta",
+    fareNote: "Rp 80.000 (DAMRI Apps / QRIS / kartu non-tunai)",
+    stops: [
+      { stationId: "reg-gambir", minutesFromPrev: 0 },
+      { stationId: "kab-soetta", minutesFromPrev: 48 },
+    ],
+  },
+  {
+    id: "damri-bekasi",
+    code: "DAMRI B",
+    name: "DAMRI Bandara Soetta (Bekasi Barat – Bandara Soetta)",
+    mode: "transjabodetabek",
+    color: "#2563EB",
+    headwayMinutes: 30,
+    peakHeadwayMinutes: 20,
+    firstDeparture: "03:00",
+    lastDeparture: "21:00",
+    operatingHours: "03:00 – 21:00 WIB",
+    description: "Bus ekspres Bandara via Tol JORR/Sedyatmo: Bekasi Barat (Kayuringin/Revo) ↔ Bandara Soetta",
+    fareNote: "Rp 95.000 (DAMRI Apps / QRIS / kartu non-tunai)",
+    stops: [
+      { stationId: "lrtjbd-bekasi-barat", minutesFromPrev: 0 },
+      { stationId: "kab-soetta", minutesFromPrev: 68 },
+    ],
+  },
 ];
 
 export const TRANSFER_LINKS: TransferLink[] = [
@@ -3693,6 +3977,24 @@ export const TRANSFER_LINKS: TransferLink[] = [
     covered: false,
     instructions: "Jalan kaki ke arah utara dari Stasiun KRL Rawa Buaya menuju Halte TJ Rawa Buaya (Koridor 3).",
   },
+  {
+    fromStationId: "reg-poris-plawad",
+    toStationId: "krl-batu-ceper",
+    walkMinutes: 4,
+    distanceMeters: 280,
+    facility: "Akses Jalan Kaki Terminal Poris Plawad – Stasiun Batu Ceper",
+    covered: false,
+    instructions: "Keluar sisi utara Terminal Poris Plawad jalan lurus 280 m menuju pintu masuk Stasiun KRL & KA Bandara Batu Ceper.",
+  },
+  {
+    fromStationId: "reg-gambir",
+    toStationId: "tj-monas",
+    walkMinutes: 6,
+    distanceMeters: 430,
+    facility: "Trotoar Medan Merdeka Timur – Selatan",
+    covered: false,
+    instructions: "Keluar pintu selatan Pool DAMRI Stasiun Gambir, berjalan ke arah barat menyusuri taman Monas menuju Halte TJ Monas.",
+  },
 ];
 
 export const STATION_MAP: Record<string, Station> = Object.fromEntries(
@@ -3728,7 +4030,49 @@ function getSegmentVia(
   return fallbackVia;
 }
 
+function coordDistM(a: [number, number], b: [number, number]): number {
+  const dy = (b[1] - a[1]) * 111320;
+  const dx = (b[0] - a[0]) * 110500;
+  return Math.hypot(dx, dy);
+}
+
+function turnAngleDeg(
+  a: [number, number],
+  b: [number, number],
+  c: [number, number]
+): number {
+  const v1x = a[0] - b[0];
+  const v1y = a[1] - b[1];
+  const v2x = c[0] - b[0];
+  const v2y = c[1] - b[1];
+  const m1 = Math.hypot(v1x, v1y);
+  const m2 = Math.hypot(v2x, v2y);
+  if (m1 < 1e-6 || m2 < 1e-6) return 180;
+  const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (m1 * m2)));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+/**
+ * Prevents bus/Mikrotrans corridors from jutting sideways off a continuous highway
+ * toward a shared hub pin (e.g. TJ Koridor 10 past Cempaka Mas or T31 past Pluit).
+ */
+function shouldSkipSidewaysHubPin(
+  isRail: boolean,
+  inPt: [number, number] | undefined,
+  stPt: [number, number],
+  outPt: [number, number] | undefined
+): boolean {
+  if (isRail || !inPt || !outPt) return false;
+  const d1 = coordDistM(inPt, stPt);
+  const d2 = coordDistM(stPt, outPt);
+  if (Math.min(d1, d2) < 75) return false;
+  const ang = turnAngleDeg(inPt, stPt, outPt);
+  const bridgeD = coordDistM(inPt, outPt);
+  return ang < 48 && bridgeD < Math.max(d1, d2) * 1.15;
+}
+
 export function buildLineCoordinates(line: TransitLine): [number, number][] {
+  const isRail = MODE_META[line.mode].isRail;
   const coords: [number, number][] = [];
   for (let i = 0; i < line.stops.length; i++) {
     const stop = line.stops[i];
@@ -3738,7 +4082,25 @@ export function buildLineCoordinates(line: TransitLine): [number, number][] {
       const via = getSegmentVia(line.id, i, stop.via);
       if (via && via.length > 0) coords.push(...via);
     }
-    coords.push([st.lng, st.lat]);
+    const stPt: [number, number] = [st.lng, st.lat];
+    const nextVia =
+      i < line.stops.length - 1
+        ? getSegmentVia(line.id, i + 1, line.stops[i + 1].via)
+        : undefined;
+    const nextSt =
+      i < line.stops.length - 1
+        ? STATION_MAP[line.stops[i + 1].stationId]
+        : undefined;
+    const outPt: [number, number] | undefined =
+      nextVia && nextVia.length > 0
+        ? nextVia[0]
+        : nextSt
+        ? [nextSt.lng, nextSt.lat]
+        : undefined;
+    const inPt = coords.length > 0 ? coords[coords.length - 1] : undefined;
+    if (!shouldSkipSidewaysHubPin(isRail, inPt, stPt, outPt)) {
+      coords.push(stPt);
+    }
   }
   return coords;
 }
@@ -3766,6 +4128,7 @@ export function buildSegmentCoordinates(
       .map((s) => [s.lng, s.lat]);
   }
 
+  const isRail = MODE_META[line.mode].isRail;
   const coords: [number, number][] = [];
   if (endIdx >= startIdx) {
     for (let i = startIdx; i <= endIdx; i++) {
@@ -3776,7 +4139,22 @@ export function buildSegmentCoordinates(
         const via = getSegmentVia(line.id, i, stop.via);
         if (via && via.length > 0) coords.push(...via);
       }
-      coords.push([st.lng, st.lat]);
+      const stPt: [number, number] = [st.lng, st.lat];
+      const isMiddle = i > startIdx && i < endIdx;
+      const nextVia = isMiddle
+        ? getSegmentVia(line.id, i + 1, line.stops[i + 1].via)
+        : undefined;
+      const nextSt = isMiddle ? STATION_MAP[line.stops[i + 1].stationId] : undefined;
+      const outPt: [number, number] | undefined =
+        nextVia && nextVia.length > 0
+          ? nextVia[0]
+          : nextSt
+          ? [nextSt.lng, nextSt.lat]
+          : undefined;
+      const inPt = coords.length > 0 ? coords[coords.length - 1] : undefined;
+      if (!isMiddle || !shouldSkipSidewaysHubPin(isRail, inPt, stPt, outPt)) {
+        coords.push(stPt);
+      }
     }
   } else {
     for (let i = startIdx; i >= endIdx; i--) {
@@ -3790,7 +4168,22 @@ export function buildSegmentCoordinates(
           coords.push(...[...via].reverse());
         }
       }
-      coords.push([st.lng, st.lat]);
+      const stPt: [number, number] = [st.lng, st.lat];
+      const isMiddle = i < startIdx && i > endIdx;
+      const nextVia = isMiddle
+        ? getSegmentVia(line.id, i, line.stops[i].via)
+        : undefined;
+      const nextSt = isMiddle ? STATION_MAP[line.stops[i - 1].stationId] : undefined;
+      const outPt: [number, number] | undefined =
+        nextVia && nextVia.length > 0
+          ? nextVia[nextVia.length - 1]
+          : nextSt
+          ? [nextSt.lng, nextSt.lat]
+          : undefined;
+      const inPt = coords.length > 0 ? coords[coords.length - 1] : undefined;
+      if (!isMiddle || !shouldSkipSidewaysHubPin(isRail, inPt, stPt, outPt)) {
+        coords.push(stPt);
+      }
     }
   }
   return coords;

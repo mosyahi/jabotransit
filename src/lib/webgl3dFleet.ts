@@ -1005,6 +1005,12 @@ export function createWebGL3DFleetLayer(
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(true);
       gl.depthFunc(gl.LEQUAL);
+      gl.depthRange(0.0, 1.0);
+      // Clear MapLibre's 2D sublayer depth buffer so 3D trains, buses & elevated viaducts
+      // ALWAYS stand cleanly ABOVE 2D corridor lines/casings while still depth-testing
+      // accurately against each other (trains on top of viaducts, roofs above wheels)!
+      gl.clearDepth(1.0);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
 
