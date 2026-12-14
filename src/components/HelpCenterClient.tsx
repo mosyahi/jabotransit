@@ -12,6 +12,7 @@ import {
   Coffee,
   ExternalLink,
   HelpCircle,
+  History,
   Lock,
   MapPin,
   MessageSquarePlus,
@@ -28,6 +29,7 @@ import {
   Umbrella,
 } from "lucide-react";
 import { moderateUserText } from "@/lib/contentModeration";
+import { APP_VERSION, CHANGELOG_RELEASES } from "@/lib/appVersion";
 
 type HelpTab = "panduan" | "faq" | "saran" | "keluhan";
 
@@ -141,7 +143,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Apakah jadwal dan posisi kereta bersifat real-time atau estimasi?",
-    a: "Perhitungan rute menggunakan data resmi jaringan stasiun/halte 2026 (192 stasiun & halte inti + 7.045 titik GTFS Transjakarta) dengan jadwal interval jam sibuk/non-sibuk (WIB). Untuk kondisi lapangan aktual seperti kepadatan atau gangguan fasilitas, cek tab Info Live yang diperbarui secara gotong royong oleh komuter.",
+    a: "Perhitungan rute menggunakan data resmi jaringan stasiun/halte 2026 (204 stasiun & halte inti — termasuk feeder BisKita, Tayo, BSD Link & DAMRI — plus 7.045 titik GTFS Transjakarta) dengan jadwal interval jam sibuk/non-sibuk (WIB). Untuk kondisi lapangan aktual seperti kepadatan atau gangguan fasilitas, cek tab Info Live yang diperbarui secara gotong royong oleh komuter.",
   },
   {
     q: "Bagaimana cara kerja tarif integrasi JakLingko dan Mikrotrans Rp 0?",
@@ -193,7 +195,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Di mana saya bisa melihat daftar lengkap semua stasiun KRL, MRT, LRT, dan halte Transjakarta?",
-    a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 43 koridor utama dan 192 stasiun/halte inti (100% KRL Lin Cikarang, Bogor, Tangerang, Rangkasbitung, Nambo, Priok, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara, serta Transjakarta) lengkap dengan jam operasional dan tarif.",
+    a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 51 koridor utama dan 204 stasiun/halte inti (100% KRL Lin Cikarang, Bogor, Tangerang, Rangkasbitung, Nambo, Priok, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara, Transjakarta, hingga feeder BisKita, Tayo, BSD Link & DAMRI) lengkap dengan jam operasional dan tarif.",
   },
 ];
 
@@ -584,6 +586,9 @@ export default function HelpCenterClient() {
             <span className="text-sm font-extrabold tracking-tight text-zinc-900 truncate">
               Pusat Bantuan JaboTransit
             </span>
+            <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
+              v{APP_VERSION}
+            </span>
           </div>
         </div>
       </header>
@@ -673,6 +678,67 @@ export default function HelpCenterClient() {
                 </article>
               );
             })}
+
+            {/* Version History / Changelog Card */}
+            <section className="bg-white rounded-2xl border border-zinc-200 p-4 sm:p-5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center shrink-0">
+                    <History className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm sm:text-[15px] font-extrabold text-zinc-950">
+                      Riwayat Pembaruan JaboTransit
+                    </h2>
+                    <p className="text-[11.5px] text-zinc-500">
+                      Versi aktif saat ini: v{APP_VERSION}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-600 text-white shrink-0">
+                  v{APP_VERSION}
+                </span>
+              </div>
+
+              <div className="space-y-3 pt-1 border-t border-zinc-100">
+                {CHANGELOG_RELEASES.map((rel, rIdx) => (
+                  <div
+                    key={rel.version}
+                    className={`rounded-xl p-3.5 space-y-1.5 border ${
+                      rIdx === 0
+                        ? "bg-emerald-50/45 border-emerald-200"
+                        : "bg-[#FAF9F7] border-zinc-200"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded ${
+                          rIdx === 0
+                            ? "bg-emerald-700 text-white"
+                            : "bg-zinc-900 text-white"
+                        }`}
+                      >
+                        {rel.version}
+                      </span>
+                      <span className="text-xs font-extrabold text-zinc-900">
+                        {rel.label}
+                      </span>
+                    </div>
+                    <ul className="space-y-1 pt-0.5">
+                      {rel.highlights.map((hl) => (
+                        <li
+                          key={hl}
+                          className="flex items-start gap-1.5 text-[12.5px] text-zinc-700 leading-relaxed"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                          <span>{hl}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </section>
 
             <div className="bg-zinc-900 text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>

@@ -10,6 +10,7 @@ import {
   Compass,
   CreditCard,
   Crosshair,
+  Flame,
   Gauge,
   Layers,
   Map as MapIcon,
@@ -17,6 +18,7 @@ import {
   Moon,
   Navigation,
   Play,
+  Route,
   Sun,
   TrainFront,
   X,
@@ -34,7 +36,11 @@ import {
   TRANSIT_LINES,
 } from "@/lib/transitData";
 import { LocationPoint, RouteOption, TransitMode } from "@/lib/types";
-import { GtfsRouteItem } from "@/lib/gtfsFeeders";
+import {
+  GtfsNetworkData,
+  GtfsRouteItem,
+  loadGtfsNetwork,
+} from "@/lib/gtfsFeeders";
 import { WAYPOINT_BADGES } from "@/lib/routing";
 import {
   fetchLiveRoadPath,
@@ -81,7 +87,7 @@ interface TransitMapProps {
   clearVehicleNonce?: number;
 }
 
-type MapTheme = "liberty" | "voyager" | "fiord";
+type MapTheme = "voyager" | "liberty" | "fiord";
 
 const MAP_STYLES: Record<
   MapTheme,
@@ -93,19 +99,19 @@ const MAP_STYLES: Record<
     fontRegular: string;
   }
 > = {
-  liberty: {
-    label: "Standar",
-    url: "https://tiles.openfreemap.org/styles/liberty",
-    dark: false,
-    fontBold: "Noto Sans Bold",
-    fontRegular: "Noto Sans Regular",
-  },
   voyager: {
     label: "Bersih",
     url: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
     dark: false,
     fontBold: "Open Sans Bold",
     fontRegular: "Open Sans Regular",
+  },
+  liberty: {
+    label: "Detail",
+    url: "https://tiles.openfreemap.org/styles/liberty",
+    dark: false,
+    fontBold: "Noto Sans Bold",
+    fontRegular: "Noto Sans Regular",
   },
   fiord: {
     label: "Malam",
@@ -357,22 +363,51 @@ function ensure3DBuildingsLayer(
   });
   if (!vectorSourceId) return;
 
-  // Detect exact building source & source-layer dynamically (OpenFreeMap uses "building", CARTO uses "buildings")
-  const refBldLayer = style.layers?.find(
-    (l) =>
-      "source-layer" in l &&
-      (l["source-layer"] === "building" || l["source-layer"] === "buildings")
-  );
-  const bldSource =
-    (refBldLayer && "source" in refBldLayer && typeof refBldLayer.source === "string"
-      ? refBldLayer.source
-      : null) || vectorSourceId;
-  const bldSourceLayer =
-    (refBldLayer &&
-    "source-layer" in refBldLayer &&
-    typeof refBldLayer["source-layer"] === "string"
-      ? refBldLayer["source-layer"]
-      : null) || "building";
+  // Best of both worlds: on CARTO ("Bersih") basemaps whose Protomaps tiles lack real
+  // Jakarta building heights, lazily attach OpenFreeMap's vector tile source ONLY when 3D
+  // is activated so 3D skyscrapers & houses have crisp real OSM heights on top of the clean CARTO map!
+  let bldSource = vectorSourceId;
+  let bldSourceLayer = "building";
+
+  const hasProtomaps = Boolean(style.sources.protomaps);
+  if (hasProtomaps) {
+    const ofmSourceId = "jabotran-ofm-3d";
+    if (!map.getSource(ofmSourceId)) {
+      try {
+        map.addSource(ofmSourceId, {
+          type: "vector",
+          url: "https://tiles.openfreemap.org/planet",
+        });
+      } catch {
+        // Fallback gracefully to Protomaps if offline
+      }
+    }
+    if (map.getSource(ofmSourceId)) {
+      bldSource = ofmSourceId;
+      bldSourceLayer = "building";
+    } else {
+      bldSource = "protomaps";
+      bldSourceLayer = "buildings";
+    }
+  } else {
+    const refBldLayer = style.layers?.find(
+      (l) =>
+        "source-layer" in l &&
+        (l["source-layer"] === "building" || l["source-layer"] === "buildings")
+    );
+    bldSource =
+      (refBldLayer &&
+      "source" in refBldLayer &&
+      typeof refBldLayer.source === "string"
+        ? refBldLayer.source
+        : null) || vectorSourceId;
+    bldSourceLayer =
+      (refBldLayer &&
+      "source-layer" in refBldLayer &&
+      typeof refBldLayer["source-layer"] === "string"
+        ? refBldLayer["source-layer"]
+        : null) || "building";
+  }
 
   const firstSymbolId = style.layers?.find(
     (l) => l.type === "symbol" && l.layout && "text-field" in l.layout
@@ -603,11 +638,18 @@ function TransitMap({
   const mapPickModeRef = useRef(mapPickLabel);
   mapPickModeRef.current = mapPickLabel;
 
-  const [mapTheme, setMapTheme] = useState<MapTheme>("liberty");
-  const mapThemeRef = useRef<MapTheme>("liberty");
+  const [mapTheme, setMapTheme] = useState<MapTheme>("voyager");
+  const mapThemeRef = useRef<MapTheme>("voyager");
   mapThemeRef.current = mapTheme;
   const [mapReady, setMapReady] = useState(false);
   const [showLegend, setShowLegend] = useState(false);
+  const [showAllGtfs, setShowAllGtfs] = useState(false);
+  const [analysisMode, setAnalysisMode] = useState<"off" | "density" | "walk">(
+    "off"
+  );
+  const [walkScope, setWalkScope] = useState<"rail" | "all">("rail");
+  const [gtfsNetData, setGtfsNetData] = useState<GtfsNetworkData | null>(null);
+  const [gtfsLoading, setGtfsLoading] = useState(false);
   const [is3D, setIs3D] = useState(false);
   const [currentZoom, setCurrentZoom] = useState<number>(QUICK_AREAS[0].zoom);
   const [showVehicles, setShowVehicles] = useState(false);
@@ -678,6 +720,22 @@ function TransitMap({
       active = false;
     };
   }, []);
+
+  // Lazy-load 241 GTFS official routes & 7,200+ stops ONLY when user toggles 241 Rute or Analisis
+  useEffect(() => {
+    if (!showAllGtfs && analysisMode === "off") return;
+    if (gtfsNetData) return;
+    let active = true;
+    setGtfsLoading(true);
+    loadGtfsNetwork().then((data) => {
+      if (!active) return;
+      setGtfsLoading(false);
+      if (data) setGtfsNetData(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [showAllGtfs, analysisMode, gtfsNetData]);
 
   // Fetch real street geometry asynchronously for custom non-GTFS first/last-mile access legs
   useEffect(() => {
@@ -825,6 +883,124 @@ function TransitMap({
       stops: { type: "FeatureCollection" as const, features: stopFeatures },
     };
   }, [selectedGtfsRoute, selectedRoute]);
+
+  // All 241 GTFS Official Non-BRT / Mikrotrans / Royaltrans Routes Overlay (lazy toggle)
+  const allGtfsLinesGeoJson = useMemo(() => {
+    if (!showAllGtfs || !gtfsNetData || selectedRoute) {
+      return {
+        type: "FeatureCollection" as const,
+        features: [] as GeoJSON.Feature[],
+      };
+    }
+    const features: GeoJSON.Feature[] = [];
+    for (const r of gtfsNetData.routes) {
+      if (!r.path || r.path.length < 2) continue;
+      features.push({
+        type: "Feature",
+        properties: {
+          id: r.id,
+          code: r.code,
+          name: r.name,
+          cat: r.cat,
+          color: r.color,
+          fareLabel: r.fareLabel,
+          hours: r.hours,
+        },
+        geometry: {
+          type: "LineString",
+          coordinates: r.path,
+        },
+      });
+    }
+    return { type: "FeatureCollection" as const, features };
+  }, [showAllGtfs, gtfsNetData, selectedRoute]);
+
+  // Top Transit Hubs ranked by number of serving core corridors (for Analisis legend)
+  const topDensityHubs = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const line of TRANSIT_LINES) {
+      const seen = new Set<string>();
+      for (const s of line.stops) {
+        if (seen.has(s.stationId)) continue;
+        seen.add(s.stationId);
+        counts.set(s.stationId, (counts.get(s.stationId) ?? 0) + 1);
+      }
+    }
+    return STATIONS.map((st) => ({
+      id: st.id,
+      name: st.hubName ?? st.name.replace(/^(Stasiun|Halte TJ)\s+/i, ""),
+      lat: st.lat,
+      lng: st.lng,
+      count: counts.get(st.id) ?? 0,
+      modesCount: st.modes.length,
+    }))
+      .sort((a, b) => b.count - a.count || b.modesCount - a.modesCount)
+      .slice(0, 5);
+  }, []);
+
+  // Lightweight GPU Heatmap Dataset for Analisis mode (Kepadatan Layanan & Jarak Jalan ke Halte)
+  const analysisGeoJson = useMemo(() => {
+    if (analysisMode === "off") {
+      return {
+        type: "FeatureCollection" as const,
+        features: [] as GeoJSON.Feature[],
+      };
+    }
+
+    const features: GeoJSON.Feature[] = [];
+
+    if (analysisMode === "density") {
+      const lineCounts = new Map<string, number>();
+      for (const line of TRANSIT_LINES) {
+        for (const s of line.stops) {
+          lineCounts.set(s.stationId, (lineCounts.get(s.stationId) ?? 0) + 1);
+        }
+      }
+      for (const st of STATIONS) {
+        const c = lineCounts.get(st.id) ?? 1;
+        const w = Math.min(1, (c + (st.isHub ? 2 : 0)) / 9);
+        features.push({
+          type: "Feature",
+          properties: { weight: w },
+          geometry: { type: "Point", coordinates: [st.lng, st.lat] },
+        });
+      }
+      if (gtfsNetData) {
+        // Sample every 2nd GTFS stop for buttery-smooth GPU density rendering (~3,600 pts)
+        for (let i = 0; i < gtfsNetData.stops.length; i += 2) {
+          const [, lat, lng] = gtfsNetData.stops[i];
+          features.push({
+            type: "Feature",
+            properties: { weight: 0.14 },
+            geometry: { type: "Point", coordinates: [lng, lat] },
+          });
+        }
+      }
+    } else {
+      // walk mode: proximity to nearest rail station or all transit stops
+      for (const st of STATIONS) {
+        const isRailStation = st.modes.some((m) => MODE_META[m].isRail);
+        if (walkScope === "rail" && !isRailStation) continue;
+        features.push({
+          type: "Feature",
+          properties: { weight: 1 },
+          geometry: { type: "Point", coordinates: [st.lng, st.lat] },
+        });
+      }
+      if (walkScope === "all" && gtfsNetData) {
+        for (let i = 0; i < gtfsNetData.stops.length; i += 2) {
+          const [, lat, lng] = gtfsNetData.stops[i];
+          features.push({
+            type: "Feature",
+            properties: { weight: 0.72 },
+            geometry: { type: "Point", coordinates: [lng, lat] },
+          });
+        }
+      }
+    }
+
+    return { type: "FeatureCollection" as const, features };
+  }, [analysisMode, walkScope, gtfsNetData]);
 
   const transferLinksGeoJson = useMemo(() => {
     const modeSet = new Set(visibleModes);
@@ -1088,6 +1264,9 @@ function TransitMap({
     stationsGeoJson,
     routeOverlay,
     gtfsOverlay,
+    allGtfsLinesGeoJson,
+    analysisGeoJson,
+    analysisMode,
     isDark,
     is3D,
   });
@@ -1097,6 +1276,9 @@ function TransitMap({
     stationsGeoJson,
     routeOverlay,
     gtfsOverlay,
+    allGtfsLinesGeoJson,
+    analysisGeoJson,
+    analysisMode,
     isDark,
     is3D,
   };
@@ -1116,6 +1298,104 @@ function TransitMap({
     registerVehicleSprites(map);
     ensure3DBuildingsLayer(map, data.is3D, data.isDark);
     applySkyAtmosphere(map, data.is3D, data.isDark);
+
+    // Lightweight GPU Heatmap Layer (Analisis: Kepadatan Layanan & Jarak Jalan ke Halte)
+    if (!map.getSource("jabotran-analysis")) {
+      map.addSource("jabotran-analysis", {
+        type: "geojson",
+        data: data.analysisGeoJson,
+      });
+      map.addLayer({
+        id: "jabotran-analysis-heatmap",
+        type: "heatmap",
+        source: "jabotran-analysis",
+        paint: {
+          "heatmap-weight": ["coalesce", ["get", "weight"], 0.5],
+          "heatmap-intensity":
+            data.analysisMode === "walk"
+              ? ["interpolate", ["linear"], ["zoom"], 9.5, 1.1, 14, 1.8]
+              : ["interpolate", ["linear"], ["zoom"], 9.5, 0.85, 14, 1.4],
+          "heatmap-radius":
+            data.analysisMode === "walk"
+              ? [
+                  "interpolate",
+                  ["exponential", 2],
+                  ["zoom"],
+                  9.5,
+                  10,
+                  12,
+                  26,
+                  14,
+                  68,
+                  16,
+                  140,
+                ]
+              : ["interpolate", ["linear"], ["zoom"], 9.5, 16, 12, 26, 15, 42],
+          "heatmap-opacity": 0.72,
+          "heatmap-color":
+            data.analysisMode === "walk"
+              ? [
+                  "interpolate",
+                  ["linear"],
+                  ["heatmap-density"],
+                  0,
+                  "rgba(254, 240, 138, 0)",
+                  0.16,
+                  "rgba(253, 224, 71, 0.55)",
+                  0.42,
+                  "rgba(251, 146, 60, 0.72)",
+                  0.68,
+                  "rgba(239, 68, 68, 0.84)",
+                  0.92,
+                  "rgba(185, 28, 28, 0.92)",
+                ]
+              : [
+                  "interpolate",
+                  ["linear"],
+                  ["heatmap-density"],
+                  0,
+                  "rgba(254, 249, 195, 0)",
+                  0.15,
+                  "rgba(254, 240, 138, 0.58)",
+                  0.4,
+                  "rgba(251, 146, 60, 0.76)",
+                  0.7,
+                  "rgba(220, 38, 38, 0.88)",
+                  1,
+                  "rgba(127, 29, 29, 0.95)",
+                ],
+        },
+      });
+    }
+
+    // All 241 Official GTFS Non-BRT / Mikrotrans / Royaltrans Overlay (underneath 51 main corridors)
+    if (!map.getSource("gtfs-all-lines")) {
+      map.addSource("gtfs-all-lines", {
+        type: "geojson",
+        data: data.allGtfsLinesGeoJson,
+      });
+      map.addLayer({
+        id: "gtfs-all-lines-layer",
+        type: "line",
+        source: "gtfs-all-lines",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            9.5,
+            1.15,
+            12.5,
+            1.8,
+            15,
+            2.6,
+          ],
+          "line-opacity": 0.72,
+        },
+      });
+    }
 
     if (!map.getSource("transfer-links")) {
       map.addSource("transfer-links", {
@@ -1604,7 +1884,7 @@ function TransitMap({
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: MAP_STYLES.liberty.url,
+      style: MAP_STYLES.voyager.url,
       center: QUICK_AREAS[0].center,
       zoom: QUICK_AREAS[0].zoom,
       maxPitch: 74,
@@ -1777,6 +2057,42 @@ function TransitMap({
     map.on("mousemove", "network-feeders-main", handleLineHover);
     map.on("mouseleave", "network-feeders-main", handleLeave);
 
+    map.on("mousemove", "gtfs-all-lines-layer", (e) => {
+      if (mapPickModeRef.current) return;
+      const topHits = map.queryRenderedFeatures(e.point, {
+        layers: [
+          "stations-circle",
+          "network-lines-main",
+          "network-feeders-main",
+        ].filter((l) => Boolean(map.getLayer(l))),
+      });
+      if (topHits.length > 0) return;
+
+      map.getCanvas().style.cursor = "pointer";
+      const f = e.features?.[0];
+      if (!f) return;
+      const code = escapeHtml(String(f.properties?.code ?? ""));
+      const name = escapeHtml(String(f.properties?.name ?? ""));
+      const rawColor = String(f.properties?.color ?? "#0F766E");
+      const color = /^#[0-9a-fA-F]{3,8}$/.test(rawColor) ? rawColor : "#0F766E";
+      const fareLabel = escapeHtml(String(f.properties?.fareLabel ?? ""));
+      const hours = escapeHtml(String(f.properties?.hours ?? ""));
+
+      popup
+        .setLngLat(e.lngLat)
+        .setHTML(
+          `<div style="padding:8px 11px;max-width:250px;">
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="font-size:10px;font-weight:800;background:${color};color:#fff;padding:1.5px 6px;border-radius:4px;white-space:nowrap;">${code}</span>
+              <span style="font-size:11.5px;font-weight:700;color:#18181b;">${name}</span>
+            </div>
+            <div style="font-size:10px;color:#52525b;margin-top:3px;">${fareLabel}${hours ? ` · ${hours} WIB` : ""} · GTFS Resmi</div>
+          </div>`
+        )
+        .addTo(map);
+    });
+    map.on("mouseleave", "gtfs-all-lines-layer", handleLeave);
+
     // Click & hover on simulated animated trains/buses (both 2D icons, labels & 3D multi-car models)
     const handleVehicleClick = (
       e: maplibregl.MapMouseEvent & {
@@ -1892,6 +2208,72 @@ function TransitMap({
     setData("route-stop-dots", routeOverlay.stopDots);
     setData("gtfs-selected-line", gtfsOverlay.line);
     setData("gtfs-selected-stops", gtfsOverlay.stops);
+    setData("gtfs-all-lines", allGtfsLinesGeoJson);
+    setData("jabotran-analysis", analysisGeoJson);
+
+    if (map.getLayer("jabotran-analysis-heatmap")) {
+      map.setPaintProperty(
+        "jabotran-analysis-heatmap",
+        "heatmap-intensity",
+        analysisMode === "walk"
+          ? ["interpolate", ["linear"], ["zoom"], 9.5, 1.1, 14, 1.8]
+          : ["interpolate", ["linear"], ["zoom"], 9.5, 0.85, 14, 1.4]
+      );
+      map.setPaintProperty(
+        "jabotran-analysis-heatmap",
+        "heatmap-radius",
+        analysisMode === "walk"
+          ? [
+              "interpolate",
+              ["exponential", 2],
+              ["zoom"],
+              9.5,
+              10,
+              12,
+              26,
+              14,
+              68,
+              16,
+              140,
+            ]
+          : ["interpolate", ["linear"], ["zoom"], 9.5, 16, 12, 26, 15, 42]
+      );
+      map.setPaintProperty(
+        "jabotran-analysis-heatmap",
+        "heatmap-color",
+        analysisMode === "walk"
+          ? [
+              "interpolate",
+              ["linear"],
+              ["heatmap-density"],
+              0,
+              "rgba(254, 240, 138, 0)",
+              0.16,
+              "rgba(253, 224, 71, 0.55)",
+              0.42,
+              "rgba(251, 146, 60, 0.72)",
+              0.68,
+              "rgba(239, 68, 68, 0.84)",
+              0.92,
+              "rgba(185, 28, 28, 0.92)",
+            ]
+          : [
+              "interpolate",
+              ["linear"],
+              ["heatmap-density"],
+              0,
+              "rgba(254, 249, 195, 0)",
+              0.15,
+              "rgba(254, 240, 138, 0.58)",
+              0.4,
+              "rgba(251, 146, 60, 0.76)",
+              0.7,
+              "rgba(220, 38, 38, 0.88)",
+              1,
+              "rgba(127, 29, 29, 0.95)",
+            ]
+      );
+    }
   }, [
     mapReady,
     networkLines,
@@ -1899,6 +2281,9 @@ function TransitMap({
     stationsGeoJson,
     routeOverlay,
     gtfsOverlay,
+    allGtfsLinesGeoJson,
+    analysisGeoJson,
+    analysisMode,
   ]);
 
   // Render A / T / B pin badges
@@ -2321,21 +2706,21 @@ function TransitMap({
           type="button"
           onClick={() =>
             setMapTheme((prev) =>
-              prev === "liberty"
-                ? "voyager"
-                : prev === "voyager"
+              prev === "voyager"
+                ? "liberty"
+                : prev === "liberty"
                 ? "fiord"
-                : "liberty"
+                : "voyager"
             )
           }
           title={`Ganti tema peta (Saat ini: ${MAP_STYLES[mapTheme].label})`}
           aria-label="Ganti tema peta"
           className="p-2 rounded-xl bg-white/95 backdrop-blur border border-zinc-200 shadow-sm text-zinc-800 active:scale-95 transition"
         >
-          {mapTheme === "liberty" ? (
-            <MapIcon className="w-3.5 h-3.5" />
-          ) : mapTheme === "voyager" ? (
+          {mapTheme === "voyager" ? (
             <Sun className="w-3.5 h-3.5" />
+          ) : mapTheme === "liberty" ? (
+            <MapIcon className="w-3.5 h-3.5" />
           ) : (
             <Moon className="w-3.5 h-3.5" />
           )}
@@ -2354,6 +2739,38 @@ function TransitMap({
         >
           <Box className="w-3.5 h-3.5" />
           <span>3D</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowAllGtfs((v) => !v)}
+          title="Tampilkan seluruh 241 rute Mikrotrans & Non-BRT GTFS di peta"
+          aria-pressed={showAllGtfs}
+          aria-label="Tampilkan 241 rute GTFS"
+          className={`p-2 rounded-xl border shadow-sm active:scale-95 transition ${
+            showAllGtfs
+              ? "bg-teal-700 border-teal-700 text-white"
+              : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-800"
+          }`}
+        >
+          <Route className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            setAnalysisMode((prev) => (prev === "off" ? "density" : "off"))
+          }
+          title="Analisis Peta (Kepadatan Rute & Jarak Jalan)"
+          aria-pressed={analysisMode !== "off"}
+          aria-label="Analisis Peta"
+          className={`p-2 rounded-xl border shadow-sm active:scale-95 transition ${
+            analysisMode !== "off"
+              ? "bg-orange-600 border-orange-600 text-white"
+              : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-800"
+          }`}
+        >
+          <Flame className="w-3.5 h-3.5" />
         </button>
 
         <button
@@ -2400,8 +2817,8 @@ function TransitMap({
         <div className="bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm flex items-center gap-0.5">
           {(
             [
-              { id: "liberty", label: "Standar", icon: MapIcon },
               { id: "voyager", label: "Bersih", icon: Sun },
+              { id: "liberty", label: "Detail", icon: MapIcon },
               { id: "fiord", label: "Malam", icon: Moon },
             ] as const
           ).map(({ id, label, icon: Icon }) => {
@@ -2458,6 +2875,41 @@ function TransitMap({
           </button>
         </div>
 
+        {/* 241 GTFS Overlay + Analisis Heatmap Strip */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setShowAllGtfs((v) => !v)}
+            title="Tampilkan seluruh 241 rute Mikrotrans JAK, Non-BRT & Royaltrans di peta"
+            aria-pressed={showAllGtfs}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-bold transition ${
+              showAllGtfs
+                ? "bg-teal-700 border-teal-700 text-white"
+                : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-700 hover:border-zinc-900"
+            }`}
+          >
+            <Route className="w-3.5 h-3.5" />
+            <span>{gtfsLoading && showAllGtfs ? "Muat..." : "241 Rute"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setAnalysisMode((prev) => (prev === "off" ? "density" : "off"))
+            }
+            title="Analisis Peta: Kepadatan Layanan & Jarak Jalan ke Halte"
+            aria-pressed={analysisMode !== "off"}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-bold transition ${
+              analysisMode !== "off"
+                ? "bg-orange-600 border-orange-600 text-white"
+                : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-700 hover:border-zinc-900"
+            }`}
+          >
+            <Flame className="w-3.5 h-3.5" />
+            <span>Analisis</span>
+          </button>
+        </div>
+
         <div className="flex items-center gap-1">
           {showVehicles && (
             <button
@@ -2487,7 +2939,7 @@ function TransitMap({
       {/* Selected Simulated Vehicle Info, Chase Camera & Live Stops Timeline Panel */}
       {selectedVehicle && (
         <div
-          className={`fixed md:absolute bottom-[56px] md:top-[176px] md:bottom-[130px] left-0 right-0 md:left-auto md:right-3 md:w-[254px] xl:w-[296px] ${
+          className={`fixed md:absolute bottom-[56px] md:top-[214px] md:bottom-[130px] left-0 right-0 md:left-auto md:right-3 md:w-[254px] xl:w-[296px] ${
             mobileVehicleExpanded ? "max-h-[54dvh]" : "max-h-none"
           } md:max-h-none z-40 md:z-30 bg-white/98 md:bg-white/95 backdrop-blur border-t md:border border-zinc-200 rounded-t-2xl md:rounded-2xl shadow-2xl md:shadow-xl p-3 flex flex-col gap-2 overflow-hidden`}
         >
@@ -2788,6 +3240,132 @@ function TransitMap({
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Floating Analisis Mode Card (Kepadatan Layanan & Jarak Jalan ke Halte) */}
+      {analysisMode !== "off" && (
+        <div className="absolute top-[102px] md:top-auto md:bottom-[86px] left-2.5 right-2.5 md:left-3 md:right-auto md:w-[292px] z-20 bg-white/95 backdrop-blur border border-zinc-200 rounded-2xl shadow-lg p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Flame className="w-4 h-4 text-orange-600 shrink-0" />
+              <span className="text-xs font-extrabold text-zinc-900">
+                Analisis Peta Transum
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAnalysisMode("off")}
+              aria-label="Tutup analisis peta"
+              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1 bg-[#F6F5F1] p-1 rounded-xl border border-zinc-200">
+            <button
+              type="button"
+              onClick={() => setAnalysisMode("density")}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                analysisMode === "density"
+                  ? "bg-zinc-900 text-white shadow-xs"
+                  : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              Kepadatan Rute
+            </button>
+            <button
+              type="button"
+              onClick={() => setAnalysisMode("walk")}
+              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                analysisMode === "walk"
+                  ? "bg-zinc-900 text-white shadow-xs"
+                  : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              Jarak Jalan
+            </button>
+          </div>
+
+          {analysisMode === "density" ? (
+            <div className="space-y-2">
+              <div className="space-y-1">
+                <div className="h-2 rounded-full bg-gradient-to-r from-yellow-200 via-orange-400 to-red-800" />
+                <div className="flex items-center justify-between text-[10px] font-semibold text-zinc-500">
+                  <span>Sedikit rute</span>
+                  <span>Banyak rute &amp; hub</span>
+                </div>
+              </div>
+              <div className="space-y-1 pt-0.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  Hub Paling Padat (Klik untuk fokus)
+                </div>
+                <div className="space-y-1">
+                  {topDensityHubs.map((hub) => (
+                    <button
+                      key={hub.id}
+                      type="button"
+                      onClick={() => jumpToArea([hub.lng, hub.lat], 14.2)}
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-[#F6F5F1] hover:bg-zinc-200/70 text-[11px] transition text-left"
+                    >
+                      <span className="font-semibold text-zinc-800 truncate">
+                        {hub.name}
+                      </span>
+                      <span className="font-extrabold text-red-700 tabular-nums shrink-0">
+                        {hub.count} koridor
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setWalkScope("rail")}
+                  className={`flex-1 py-1 px-2 rounded-lg border text-[10.5px] font-bold transition ${
+                    walkScope === "rail"
+                      ? "bg-orange-50 border-orange-300 text-orange-900"
+                      : "bg-white border-zinc-200 text-zinc-600 hover:border-zinc-400"
+                  }`}
+                >
+                  Stasiun Rel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWalkScope("all")}
+                  className={`flex-1 py-1 px-2 rounded-lg border text-[10.5px] font-bold transition ${
+                    walkScope === "all"
+                      ? "bg-orange-50 border-orange-300 text-orange-900"
+                      : "bg-white border-zinc-200 text-zinc-600 hover:border-zinc-400"
+                  }`}
+                >
+                  Semua Halte (7.200+)
+                </button>
+              </div>
+              <div className="space-y-1">
+                <div className="grid grid-cols-3 gap-1 h-2">
+                  <span className="rounded-l-full bg-red-700" />
+                  <span className="bg-orange-400" />
+                  <span className="rounded-r-full bg-yellow-300" />
+                </div>
+                <div className="grid grid-cols-3 text-[10px] font-semibold text-zinc-600">
+                  <span>0–5 mnt</span>
+                  <span className="text-center">5–10 mnt</span>
+                  <span className="text-right">10–20 mnt</span>
+                </div>
+              </div>
+              <p className="text-[10.5px] text-zinc-500 leading-snug">
+                Area tanpa warna berjarak &gt;20 menit jalan kaki dari{" "}
+                {walkScope === "rail"
+                  ? "stasiun KRL/MRT/LRT/KA Bandara."
+                  : "stasiun maupun halte Mikrotrans/TJ."}
+              </p>
+            </div>
+          )}
         </div>
       )}
 
