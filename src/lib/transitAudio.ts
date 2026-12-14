@@ -101,6 +101,7 @@ export class TransitAudioEngine {
   private ambientFilter: BiquadFilterNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private cachedVoices: SpeechSynthesisVoice[] = [];
+  private activeUtterance: SpeechSynthesisUtterance | null = null;
 
   private active = false;
   private muted = false;
@@ -191,6 +192,21 @@ export class TransitAudioEngine {
     this.active = true;
     this.lastAnnouncedKey = null;
     this.lastSpeedRatio = v.speedRatio;
+
+    // Synchronously unlock browser SpeechSynthesis during the user's "Ikuti Armada 3D" tap
+    // so subsequent station PA announcements ALWAYS play on Android Chrome, iOS Safari & Desktop!
+    if ("speechSynthesis" in window && !this.muted) {
+      try {
+        const synth = window.speechSynthesis;
+        synth.cancel();
+        const primer = new SpeechSynthesisUtterance(" ");
+        primer.lang = "id-ID";
+        primer.volume = 0;
+        synth.speak(primer);
+      } catch {
+        // ignore
+      }
+    }
 
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -348,24 +364,27 @@ export class TransitAudioEngine {
       const latest = synth.getVoices();
       const voices = latest.length > 0 ? latest : this.cachedVoices;
       const chosen = pickBestIndonesianVoice(voices, this.voicePersona);
-      // Never speak Indonesian through a robotic English voice if no Indonesian voice exists
-      if (!chosen && voices.length > 0) return;
 
       synth.cancel();
+      if (synth.paused) synth.resume();
+
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = "id-ID";
       if (chosen) {
         utter.voice = chosen;
       }
-      // Natural warm PA announcer cadence
-      if (this.voicePersona === "wanita") {
-        utter.rate = 0.94;
-        utter.pitch = chosen && /gadis|damayanti/i.test(chosen.name) ? 1.02 : 1.08;
-      } else {
-        utter.rate = 0.92;
-        utter.pitch = chosen && /ardi/i.test(chosen.name) ? 0.98 : 0.84;
-      }
-      utter.volume = 0.95;
+      // Natural warm female PA announcer cadence
+      utter.rate = 0.94;
+      utter.pitch = chosen && /gadis|damayanti/i.test(chosen.name) ? 1.02 : 1.06;
+      utter.volume = 1.0;
+      utter.onend = () => {
+        if (this.activeUtterance === utter) this.activeUtterance = null;
+      };
+      utter.onerror = () => {
+        if (this.activeUtterance === utter) this.activeUtterance = null;
+      };
+      // Hold reference so Chrome never garbage-collects the utterance mid-speech
+      this.activeUtterance = utter;
       synth.speak(utter);
     } catch {
       // ignore
@@ -457,7 +476,7 @@ export class TransitAudioEngine {
             if (this.active && !this.muted) {
               this.speakAnnouncement(text);
             }
-          }, 560);
+          }, 340);
           return text;
         }
       }
