@@ -70,7 +70,7 @@ import {
   createWebGL3DFleetLayer,
   Fleet3DLayerController,
 } from "@/lib/webgl3dFleet";
-import { TransitAudioEngine, VoicePersona } from "@/lib/transitAudio";
+import { TransitAudioEngine } from "@/lib/transitAudio";
 import WeatherMapOverlay, { getWeatherEffectKind } from "./WeatherMapOverlay";
 
 export interface SelectedGtfsOverlay {
@@ -1000,7 +1000,6 @@ function TransitMap({
   const [showVehicles, setShowVehicles] = useState(false);
   const [simSpeed, setSimSpeed] = useState<1 | 5 | 10 | 15>(1);
   const [audioMuted, setAudioMuted] = useState(false);
-  const [voicePersona, setVoicePersona] = useState<VoicePersona>("wanita");
   const [paBannerText, setPaBannerText] = useState<string | null>(null);
   const paBannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioEngineRef = useRef<TransitAudioEngine | null>(null);
@@ -4370,7 +4369,7 @@ function TransitMap({
                   if (!audioEngineRef.current) {
                     audioEngineRef.current = new TransitAudioEngine();
                   }
-                  audioEngineRef.current.setVoicePersona(voicePersona);
+                  audioEngineRef.current.setVoicePersona("wanita");
                   audioEngineRef.current.setMuted(audioMuted);
                   audioEngineRef.current.start(selectedVehicle);
                   mapRef.current?.easeTo({
@@ -4383,16 +4382,18 @@ function TransitMap({
                   });
                 }
               }}
-              className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 md:py-1.5 px-2.5 rounded-lg text-[11px] font-bold transition ${
+              className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1 py-2 md:py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
                 followingVehicleId === selectedVehicle.id
                   ? "bg-emerald-700 text-white hover:bg-emerald-800"
                   : "bg-zinc-900 text-white hover:bg-zinc-800"
               }`}
             >
-              <Navigation className="w-3 h-3" />
-              {followingVehicleId === selectedVehicle.id
-                ? "Mengikuti · Berhenti"
-                : "Ikuti Armada 3D"}
+              <Navigation className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                {followingVehicleId === selectedVehicle.id
+                  ? "Stop Ikuti"
+                  : "Ikuti Armada 3D"}
+              </span>
             </button>
             {followingVehicleId === selectedVehicle.id && (
               <>
@@ -4419,27 +4420,6 @@ function TransitMap({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const nextPersona: VoicePersona =
-                      voicePersona === "wanita"
-                        ? "pria"
-                        : voicePersona === "pria"
-                        ? "chime"
-                        : "wanita";
-                    setVoicePersona(nextPersona);
-                    audioEngineRef.current?.setVoicePersona(nextPersona);
-                  }}
-                  title="Ganti gaya pengumuman stasiun: Wanita / Pria / Chime Saja"
-                  className="px-2 py-2 md:py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[10.5px] font-bold text-zinc-700 transition shrink-0"
-                >
-                  {voicePersona === "wanita"
-                    ? "PA: Wanita"
-                    : voicePersona === "pria"
-                    ? "PA: Pria"
-                    : "PA: Chime"}
-                </button>
-                <button
-                  type="button"
                   onClick={() =>
                     setSimSpeed((prev) =>
                       prev === 1 ? 5 : prev === 5 ? 10 : prev === 10 ? 15 : 1
@@ -4459,9 +4439,10 @@ function TransitMap({
                 closeVehiclePanel();
                 onSelectLineRef.current(lineId);
               }}
-              className="px-2.5 py-2 md:py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-800 transition shrink-0"
+              className="px-2 md:px-2 py-2 md:py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-800 transition shrink-0 whitespace-nowrap"
             >
-              Detail Jalur
+              <span className="md:hidden xl:inline">Detail Jalur</span>
+              <span className="hidden md:inline xl:hidden">Jalur</span>
             </button>
           </div>
 
