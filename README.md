@@ -1,71 +1,67 @@
-# JaboTransit — Peta & Panduan Transportasi Umum Jabodetabek
+# JaboTransit v3.1.0 — Peta & Panduan Transportasi Umum Jabodetabek
 
 **Live Production:** https://jabotransit.vercel.app  
-**Repositori GitHub:** https://github.com/mosyahi/jabotransit
+**Pusat Bantuan, FAQ & Papan Saran:** https://jabotransit.vercel.app/bantuan  
+**Repositori GitHub:** https://github.com/mosyahi/jabotransit  
+**Dukung Pengembangan (Saweria):** https://saweria.co/mosyahi
 
-**JaboTransit** adalah aplikasi web **PWA *mobile-first*** berbasis **Next.js 15, Tailwind CSS 4, dan MapLibre GL JS** untuk memetakan seluruh jaringan transportasi umum Jabodetabek, merencanakan rute multimoda fleksibel hingga **5 titik singgah (`A → B → C → D → E`)**, mengecek estimasi tarif integrasi & panduan peron, memantau cuaca serta laporan lapangan *real-time*, hingga menggunakan **Mode Peta Skematik Rel** dan **Alarm Stasiun Turun (GPS)** secara gratis tanpa API berbayar.
+**JaboTransit** adalah aplikasi web **PWA *mobile-first*** berbasis **Next.js 15, React 19, Tailwind CSS 4, dan MapLibre GL JS** untuk memetakan seluruh jaringan transportasi umum Jabodetabek (**8 moda · 223 stasiun/halte inti · 54 koridor utama + 241 rute & 7.045 halte GTFS resmi**), merencanakan rute multimoda hingga **5 titik singgah (`A → B → C → D → E`)**, melihat **simulasi armada 2D/3D WebGL**, menganalisis **heatmap kepadatan & jarak jalan**, memantau **Info Live & cuaca 6 wilayah**, hingga menggunakan **Panduan Perjalanan Live + Notifikasi HP & Alarm GPS** secara **100% gratis, tanpa login, dan tanpa iklan**.
 
 ---
 
 ## Ringkasan Keunggulan & Performa
-- **100% Gratis Selamanya (*Zero Paid APIs*):** Peta vektor OpenFreeMap, geocoding OSM Nominatim, cuaca Open-Meteo, GTFS resmi PT Transportasi Jakarta (CC BY 4.0), diagram skematik SVG lokal, dan Supabase Free tier.
-- **Super Ringan di HP & Desktop:** *First Load JS* halaman utama hanya **`~156 kB`** berkat *dynamic code splitting* (`TransitMap`, `SchematicRailMap`, `LiveTripNavigator`, `LiveReportsBoard`, dan `GtfsLinesExplorer` dimuat *on-demand*).
-- **241 Rute GTFS Resmi dalam 155,7 KB (gzip):** Seluruh 241 rute & 7.045 halte unik Transjakarta/Mikrotrans disederhanakan menggunakan algoritma *Ramer–Douglas–Peucker* dan dimuat secara *lazy-load* tanpa membebani *initial load*.
-- **PWA *Installable* & Mode Offline Bawah Tanah:** Bisa dipasang ke layar utama HP; pencarian rute, panduan tarif, 241 rute GTFS, dan Peta Skematik Rel tetap berfungsi meski sinyal hilang di terowongan MRT bawah tanah.
+- **100% Gratis Selamanya (*Zero Paid APIs*):** Peta vektor CARTO Voyager & OpenFreeMap, geocoding OSM Nominatim, routing jalan OSRM, cuaca Open-Meteo, GTFS resmi PT Transportasi Jakarta (CC BY 4.0), diagram skematik SVG lokal, dan Supabase Free tier.
+- **Ringan & Responsif di HP maupun Desktop:** *Dynamic code splitting* (`TransitMap`, `SchematicRailMap`, `LiveTripNavigator`, `LiveDashboardPanel`, `GtfsLinesExplorer`, `MeetInMiddlePanel`, `NearbyStopsPanel` dimuat *on-demand*), adaptif 2D/3D WebGL throttling, zero re-render saat zoom/pan, dan 0% CPU untuk animasi cuaca saat cerah.
+- **Presisi Geometri Jalan & Rel Asli:** Seluruh 54 koridor (rel KRL/MRT/LRT/KA Bandara/Merak/Walahar maupun koridor bus BRT/Transjabodetabek/feeder daerah) mengikuti kelokan jalur rel & jalan raya OpenStreetMap/OSRM.
+- **PWA *Installable* & Mode Offline Bawah Tanah:** Bisa dipasang ke layar utama HP; pencarian rute, panduan tarif, direktori 241 rute GTFS, dan Peta Skematik Rel tetap berfungsi meski sinyal hilang di terowongan MRT bawah tanah.
 
 ---
 
-## Fitur Utama
+## Fitur Utama (v3.1.0)
 
-### 1. Perencanaan Rute Fleksibel & Multi-Titik (`A → B → C → D → E`)
-- **Door-to-Door Bebas:** Mulai, singgah, atau akhiri perjalanan dari **Lokasi Saya (GPS)**, **ketik alamat/mall/kawasan bebas** (OpenStreetMap Nominatim), **Pilih Langsung di Peta**, atau **stasiun/halte resmi**.
-- **Rute Multi-Titik (hingga 5 lokasi):** Klik **`+ Tambah Titik`** di form rute atau **`+ Singgah`** dari kartu stasiun untuk merangkai perjalanan berantai (mis. *Bekasi → Manggarai → Blok M → Lebak Bulus*) dengan waktu kedatangan & tarif yang dihitung berantai antar etape.
-- **Pencocokan Feeder Mikrotrans (`JAK`) Otomatis:** Untuk titik asal/tujuan di luar stasiun (radius 650 m dari koridor GTFS), sistem otomatis mencocokkan rute resmi **Mikrotrans JAK (`Rp 0 Gratis`)** atau **Non-BRT** lengkap dengan jalur polyline jalan asli.
-- **3 Prioritas + Mode Teduh:** Pilih **Tercepat**, **Termurah**, atau **Minim Transit**, serta aktifkan filter 1-klik **Utamakan Jalur Teduh & Minim Jalan** (memprioritaskan jembatan penghubung beratap seperti JPM Dukuh Atas / Skywalk CSW dan mengurangi jalan kaki terbuka — otomatis memberi penanda saat hujan terdeteksi).
+### 1. Perencanaan Rute Multimoda & Multi-Titik (`A → B → C → D → E`)
+- **Door-to-Door Bebas:** Mulai, singgah, atau akhiri perjalanan dari **Lokasi Saya (GPS)**, **ketik alamat/mall/kawasan bebas** (OpenStreetMap Nominatim), **Pilih Langsung di Peta**, **Tujuan Populer 1-Klik** (GBK, ICE BSD, PIK 2, JIExpo, JIS, Bandara Soetta, Kota Tua, dll.), atau **stasiun/halte resmi**.
+- **Rute Multi-Titik (hingga 5 lokasi) & Kalkulator Titik Temu:** Rangkai perjalanan berantai dengan tarif & waktu terhitung otomatis antar etape, atau gunakan tab **Titik Temu** untuk mencari stasiun pertemuan paling adil dari 2–4 lokasi asal berbeda.
+- **Pencocokan Feeder Mikrotrans (`JAK`) Otomatis:** Untuk titik asal/tujuan di luar stasiun (radius 650 m dari koridor GTFS), sistem otomatis mencocokkan rute **Mikrotrans JAK (`Rp 0 Gratis`)** atau **Non-BRT** lengkap dengan jalur jalan asli.
+- **3 Prioritas + Mode Teduh + Ramah Lift + Hemat Bulanan & CO2:** Pilih **Tercepat**, **Termurah**, atau **Minim Transit**; aktifkan **Utamakan Jalur Teduh & Minim Jalan** saat hujan; lihat badge **Ramah Lift / Aksesibilitas**, perbandingan **hemat biaya bulanan**, serta estimasi **pengurangan emisi CO2**.
 
-### 2. Mode Peta Ganda (`Peta Geografis ↔ Skematik Rel`)
-- **Peta Geografis (MapLibre GL + OpenFreeMap):** 3 gaya peta gratis tanpa watermark (*Bersih / Positron*, *Detail / Liberty*, *Malam / Fiord*), garis koridor paralel, pin `A / B / C / D / Transit`, fokus cepat area Jabodetabek, dan konteks WebGL tetap tersimpan di memori saat beralih mode (*0ms switch*).
-- **Mode Peta Skematik Rel (SVG 100% Lokal):** Diagram rel bersudut 45°/90° bergaya *Swiss wayfinding* mencakup 11 jalur rel utama & ~85 stasiun, mendukung **cubit 2 jari (*pinch-to-zoom* 60fps)**, **geser 1 jari**, **ketuk 2 kali (*double-tap*)**, tema terang/gelap, sorotan rute otomatis, serta badge koneksi BRT di hub utama.
+### 2. Peta Interaktif 2D/3D WebGL, Armada Live, Analisis Heatmap & Skematik Rel
+- **3 Gaya Peta + Gedung 3D Hibrida:** Pilihan tema **Bersih** (CARTO Voyager default), **Detail** (OpenFreeMap Liberty), dan **Malam** (OpenFreeMap Fiord), ditambah gedung 3D bertekstur ketinggian nyata yang dimuat *on-demand* hanya saat mode **3D** aktif.
+- **Simulasi Armada 2D/3D WebGL + Mode Ikuti Armada 3D:** Menampilkan pergerakan kereta (KRL 10 gerbong, MRT 6 gerbong, LRT 2–6 gerbong, KA Bandara) dan bus (Transjakarta, Transjabodetabek, Mikrotrans) berbasis jadwal WIB, dengan tombol **Ikuti Armada 3D** (*chase camera*), daftar pemberhentian + ETA, serta panel mobile yang bisa **di-swipe naik/turun** dan otomatis mengembalikan sudut kamera 2D/Utara saat berhenti mengikuti.
+- **Animasi Cuaca Real-Time di Peta:** Overlay `<canvas>` ultra-ringan yang otomatis menampilkan efek gerimis, hujan, atau hujan petir langsung di peta sesuai data cuaca Open-Meteo (bisa ON/OFF dari menu **Layer**).
+- **Analisis Peta Transum (GPU Heatmap):** Visualisasi **Kepadatan Rute** (dengan daftar 5 hub terpadat yang bisa diklik) dan **Jarak Jalan ke Halte** (stasiun rel maupun seluruh 7.200+ halte GTFS).
+- **Overlay 241 Rute GTFS & Peta Skematik Rel (SVG):** Tampilkan seluruh 241 rute Mikrotrans/Non-BRT langsung di peta, atau beralih instan (*0ms*) ke **Diagram Skematik Rel** bergaya *Swiss wayfinding* dengan *pinch-to-zoom* 60fps.
+- **Papan Keberangkatan Stasiun & Info Park & Ride:** Klik titik atau label stasiun/halte mana saja untuk melihat jadwal keberangkatan berikutnya, fasilitas, tips peron/gate, dan info lokasi **Park & Ride** (parkir motor/mobil resmi beserta kisaran tarif).
 
-### 3. Mode "Mulai Jalan" + Alarm Stasiun Turun (GPS)
-- Tersedia tombol **`Mulai Jalan + Alarm Stasiun Turun (GPS)`** pada setiap kartu rekomendasi rute.
-- Menampilkan panduan 1-langkah-per-layar yang besar & jelas di HP, lengkap dengan navigasi `Sebelumnya / Peta / Berikutnya`.
-- **Alarm Anti-Kebablasan:** Memantau jarak GPS ke stasiun tujuan dengan pilihan radius **`500 m | 800 m | 1,2 km`**, membunyikan *chime* Web Audio + getar perangkat + notifikasi browser saat sudah dekat stasiun turun, lengkap dengan tombol **`Tes`** suara/getar.
+### 3. Panduan Perjalanan Live + Notifikasi HP Live & Alarm GPS
+- Tombol **`Mulai Jalan + Alarm Stasiun Turun (GPS)`** pada setiap kartu rekomendasi rute membuka panduan bertahap tema terang dengan progress bar tersegmentasi dan mini-timeline **Naik → Turun**.
+- **Notifikasi HP Live (`Notif HP`):** Menampilkan progres tahap aktif langsung di bilah notifikasi HP (via Service Worker Notification) yang otomatis diperbarui saat mulai jalan, berpindah tahap, hingga mendekati stasiun turun.
+- **Alarm Anti-Kebablasan (GPS):** Memantau jarak ke tujuan dengan pilihan radius **`500 m | 800 m | 1,2 km`**, membunyikan *chime* Web Audio + getar HP + notifikasi saat sudah dekat.
 
-### 4. Panduan Peron Spesifik, Kereta Terakhir & Jadwal AMARI
-- **Panduan Peron & Gerbong Strategis:** Tampil otomatis untuk hub tersibuk Jabodetabek (**Manggarai, Tanah Abang, Duri, Kampung Bandan, Jatinegara, Dukuh Atas, Cawang/Cikoko, CSW/ASEAN, Citayam**) agar komuter tidak bingung lantai/nomor peron.
-- **Hitung Mundur Kereta Terakhir:** Saat berangkat dalam rentang ≤ 2 jam sebelum jam layanan berakhir, kartu rute menampilkan peringatan sisa menit menuju keberangkatan terakhir.
-- **Atur Jam Berangkat & Filter AMARI 24 Jam:** Otomatis menerapkan **Promo Pagi Transjakarta Rp 2.000** (`05:00–07:00 WIB`), batas tarif **LRT Jabodebek** jam sibuk (maks Rp 20.000) vs luar jam sibuk (maks Rp 10.000), dan menyaring koridor aktif **AMARI 24 Jam** pada jam malam (`22:00–05:00 WIB`).
+### 4. Pusat Info Live 4 Sub-Tab (Web & Mobile)
+- **Ringkasan:** Status operasional WIB, tingkat kepadatan, info tarif yang sedang berlaku (Promo Pagi Rp 2.000 / Peak / Off-Peak / AMARI), rekap **Pengunjung Online & Total Akses**, matriks **Status 8 Moda Saat Ini**, dan radar **Estimasi Hub Utama** (1-klik fokus peta).
+- **Laporan Warga (24 Jam):** Papan laporan kondisi lapangan lintas pengguna secara *real-time* via **Supabase Realtime**, dilengkapi tombol **+ Tulis**, **Isi Cepat 1-Klik**, filter kategori dengan counter, dan tombol konfirmasi **`Masih Terjadi`**.
+- **Cuaca 6 Wilayah:** Prakiraan *real-time* untuk **Jakarta Pusat, Jakarta Selatan, Bogor, Depok, Tangerang, dan Bekasi** (suhu, terasa, kelembapan %, angin, curah hujan mm) + rekomendasi jalur transit beratap.
+- **Update 2026:** Ringkasan pembaruan jaringan terbaru (Lin Merak & Walahar, B25 Becakayu, KA Bandara Rawa Buaya, LRTJ 1B Manggarai, Stasiun Jatake, Progres MRT 2A) dengan tombol **Lihat di Peta →**.
 
-### 5. Direktori 241 Rute GTFS Resmi Transjakarta & JakLingko
-- Di tab **Jalur → GTFS TJ & JAK (241)**, pengguna dapat mencari kode rute (mis. `JAK.45`, `6C`, `1M`) maupun nama halte di antara **7.045 halte unik**:
-  - **Mikrotrans (`JAK`):** 98 rute (`Rp 0` — wajib tap kartu)
-  - **Non-BRT (Feeder & Rusun):** 78 rute
-  - **BRT:** 31 rute
-  - **Transjabodetabek:** 18 rute
-  - **Royaltrans:** 13 rute
-  - **Bus Wisata:** 3 rute
-- Klik rute untuk menggambar polyline jalan asli & titik halte di peta; klik nama halte untuk langsung terbang ke lokasi halte tersebut.
-
-### 6. Bagikan Rute WA, Link Shareable, Shortcut Rutin & Info Live
-- **Kirim WA / Salin Teks / Salin Link:** Format panduan langkah-demi-langkah siap kirim ke WhatsApp beserta URL *deep-link* (`?from=...&via=...&to=...&p=...&time=...`).
-- **Lokasi Rutin (1-Klik) & Riwayat:** Simpan alamat **Rumah**, **Kantor**, dan **Kampus** di perangkat untuk tombol cepat `Rumah → Kantor` / `Pulang`, plus 5 riwayat pencarian terakhir (termasuk rute multi-titik).
-- **Info Live & Laporan Kondisi Lapangan (24 Jam):** Cuaca real-time 5 kota Jabodetabek (Jakarta, Bogor, Depok, Tangerang, Bekasi) + papan laporan kondisi lapangan lintas pengguna secara *real-time* via **Supabase Realtime** (kepadatan peron, hujan/genangan, pengalihan, fasilitas) lengkap dengan tombol konfirmasi **`Masih Terjadi`**.
+### 5. Bagikan Kartu Rute PNG, WA, Deep-Link & Pusat Bantuan (`/bantuan`)
+- **Bagikan Kartu Gambar (PNG), Kirim WA, Salin Teks & Salin Link:** Hasilkan kartu ringkasan rute berformat gambar PNG siap kirim ke WA/IG Story/X, salin teks/tautan (*support* HTTPS maupun LAN HTTP), dan bagikan *deep-link* (`?from=...&via=...&to=...&p=...&time=...`).
+- **Pusat Bantuan (`/bantuan`), Direktori Jalur (`/jalur`) & Tujuan Populer (`/tujuan`):** Lengkap dengan panduan interaktif, FAQ terbaru, **Laporan Versi (Changelog)**, serta **Papan Saran & Keluhan Komunitas** berfitur upvote.
 
 ---
 
-## Cakupan Jaringan 8 Moda (Update 2026)
+## Cakupan Jaringan 8 Moda (Update 2026 — 223 Stasiun · 54 Koridor)
 
 | Moda | Cakupan Utama | Tarif & Integrasi |
 | :--- | :--- | :--- |
-| **KRL Commuter Line** | Lin Bogor, Cabang Nambo (**Stasiun Pondok Rajeg**), Lin Cikarang (via Manggarai & Pasar Senen), Lin Rangkasbitung (**Stasiun Jatake TOD BSD Barat**, Jan 2026), Lin Tangerang, Lin Tanjung Priok | Rp 3.000 (25 km pertama) + Rp 1.000 / 10 km |
+| **KRL Commuter Line & KA Lokal** | Lin Bogor, Cabang Nambo (**Pondok Rajeg**), Lin Cikarang (Full & Half Loop), Lin Rangkasbitung (**Stasiun Jatake TOD BSD Barat**), Lin Tangerang, Lin Tanjung Priok, **Commuter Line Merak (`LM`, Rangkasbitung–Merak)**, & **Commuter Line Walahar (`LW`, Cikarang–Purwakarta)** | KRL Rp 3.000 (25 km pertama) + Rp 1.000 / 10 km; **Lin Merak Rp 3.000** & **Lin Walahar Rp 4.000** *(wajib tiket Access by KAI)* |
 | **MRT Jakarta** | Lin Utara–Selatan (Lebak Bulus Grab ↔ Bundaran HI, 13 stasiun) | Rp 3.000 – Rp 14.000 (Integrasi JakLingko) |
 | **LRT Jabodebek** | Lin Cibubur (Dukuh Atas ↔ Harjamukti) & Lin Bekasi (Dukuh Atas ↔ Halim Whoosh ↔ Jatimulya) | Rp 5.000 – Rp 20.000 (maks Rp 10.000 di luar jam sibuk) |
-| **LRT Jakarta** | **Fase 1A + 1B (Sep 2026):** 11 stasiun penuh Pegangsaan Dua (Kelapa Gading) ↔ Velodrome ↔ **Manggarai** | Rp 5.000 flat (Integrasi JakLingko) |
-| **Transjakarta BRT** | Lengkap Koridor 1 s.d. 14 (termasuk layanan AMARI 24 Jam) + 31 rute BRT GTFS | Rp 3.500 flat (Rp 2.000 pukul 05:00–07:00 WIB) |
-| **Transjabodetabek** | 12 rute ekspres penyangga inti (`P11`, `T31` PIK 2–Blok M, `S61`, `D41`, `D21`, `D11`, `B11`, `B41`, `S11`, `S21`, `T11`, `SH1`) + 18 rute GTFS | Rp 3.500 flat (Rp 2.000 promo pagi) |
-| **KA Bandara (Railink)** | Manggarai ↔ BNI City ↔ Duri ↔ Batu Ceper ↔ Bandara Soekarno-Hatta | Rp 10.000 – Rp 70.000 |
-| **Mikrotrans & Non-BRT** | 98 rute Mikrotrans (`JAK`) + 78 Non-BRT + 13 Royaltrans + 3 Wisata (GTFS Resmi Transjakarta) | Mikrotrans **Rp 0 (Gratis — tap kartu)** |
+| **LRT Jakarta** | **Fase 1A + 1B:** 11 stasiun penuh Pegangsaan Dua (Kelapa Gading) ↔ Velodrome ↔ **Manggarai** | Rp 5.000 flat (Integrasi JakLingko) |
+| **Transjakarta BRT** | Lengkap Koridor 1 s.d. 14 (termasuk layanan **AMARI 24 Jam**) + 31 rute BRT GTFS | Rp 3.500 flat (Rp 2.000 pukul 05:00–07:00 WIB) |
+| **Transjabodetabek & Feeder Daerah** | Koridor ekspres (`B25` Bekasi–Dukuh Atas via Becakayu, `T31` PIK 2–Blok M, `P11`, `S61`, `D41`, `D21`, `D11`, `B11`, `B41`, `S11`, `S21`, `T11`, `SH1`, `7C`) + **BisKita** (Bogor, Bekasi, Cikarang, Depok), **Tayo Tangerang**, **BSD Link**, **DAMRI Bandara** | Transjabodetabek Rp 3.500 (Rp 2.000 promo pagi); feeder daerah sesuai operator |
+| **KA Bandara (Railink)** | Manggarai ↔ BNI City ↔ Duri ↔ **Rawa Buaya** ↔ Batu Ceper ↔ Bandara Soekarno-Hatta | Rp 10.000 – Rp 70.000 |
+| **Mikrotrans & Non-BRT** | 98 rute Mikrotrans (`JAK`) + 78 Non-BRT + 13 Royaltrans + 3 Wisata (GTFS Resmi Transjakarta, 7.045 halte) | Mikrotrans **Rp 0 (Gratis — wajib tap kartu)** |
 
 > **Tarif Integrasi JakLingko:** Berpindah minimal 2 moda dalam ekosistem MRT Jakarta, LRT Jakarta, Transjakarta, Transjabodetabek, atau Mikrotrans dalam waktu 3 jam (memakai Kartu/Aplikasi JakLingko) otomatis dihitung maksimal **Rp 10.000**.
 
@@ -75,16 +71,16 @@
 
 | Komponen | Teknologi / Sumber |
 | :--- | :--- |
-| **Framework** | Next.js 15 (App Router, React 19, TypeScript) |
+| **Framework** | Next.js 15.5 (App Router, React 19, TypeScript) |
 | **Styling & Ikon** | Tailwind CSS 4, Plus Jakarta Sans, Lucide React (`optimizePackageImports`) |
-| **Peta Geografis** | MapLibre GL JS + OpenFreeMap Vector Tiles (`positron`, `liberty`, `fiord`) |
-| **Peta Skematik** | Custom Interactive SVG (Octilinear 45°/90°, Native `TouchEvent` Pinch-Zoom) |
+| **Peta Geografis & 3D** | MapLibre GL JS v5 + CARTO Voyager + OpenFreeMap Vector Tiles + Custom WebGL 3D Fleet Layer |
+| **Peta Skematik & Cuaca** | Custom Interactive SVG (Octilinear 45°/90°) + Lightweight HTML5 `<canvas>` Rain Overlay |
 | **Routing Engine** | Client-side Multi-Modal Time-Aware Dijkstra (`src/lib/routing.ts`) |
-| **Geocoding** | OpenStreetMap Nominatim API (proxied via `/api/geocode`) |
-| **Cuaca & Status Live** | Open-Meteo API (proxied & cached via `/api/live-info`) |
-| **Laporan Real-Time** | Supabase PostgreSQL + Row Level Security (RLS) + Realtime (`/api/reports`) |
+| **Geocoding & Jalan** | OpenStreetMap Nominatim (`/api/geocode`) + OSRM road shapes (`/api/road-path`) |
+| **Cuaca & Status Live** | Open-Meteo API 6 Wilayah (proxied & cached via `/api/live-info`) |
+| **Database & Realtime** | Supabase PostgreSQL + Server-only Write API + RLS + Realtime (`/api/reports`, `/api/community`, `/api/presence`) |
 | **Data GTFS Resmi** | Feed GTFS Statis PT Transportasi Jakarta (CC BY 4.0) via `npm run sync:gtfs` |
-| **PWA & Offline** | Next.js `manifest.ts` (`/manifest.webmanifest`) + Custom Service Worker (`public/sw.js`) |
+| **PWA & Notifikasi** | Next.js `manifest.ts` + Custom Service Worker (`public/sw.js`) + Web Notifications API |
 | **Hosting** | Vercel (region `sin1` Singapore, auto-deploy dari branch `main`) |
 
 ---
@@ -95,42 +91,62 @@
 jabodetabek-transit/
 ├── public/
 │   ├── data/
+│   │   ├── core-road-shapes.json      # Geometri rel & jalan asli OSM/OSRM untuk 54 koridor
 │   │   └── tj-gtfs-network.json       # 241 rute & 7.045 halte GTFS resmi (155,7 KB gzip)
-│   └── sw.js                          # Service Worker ringan untuk PWA & mode offline MRT
+│   └── sw.js                          # Service Worker PWA, cache offline & notifikasi live
 ├── scripts/
 │   └── sync-gtfs-transjakarta.mjs     # Skrip unduh, simplifikasi RDP & kompilasi GTFS resmi
 ├── supabase/
-│   └── schema.sql                     # Skema tabel transit_reports, RLS, & RPC konfirmasi
+│   └── schema.sql                     # Skema tabel reports, community, presence, RLS & RPC
 ├── src/
 │   ├── app/
 │   │   ├── api/
+│   │   │   ├── community/route.ts     # Papan saran & upvote (server-validated + rate-limit)
 │   │   │   ├── geocode/route.ts       # Pencarian alamat & reverse geocoding (Nominatim)
-│   │   │   ├── live-info/route.ts     # Cuaca 5 kota Jabodetabek & status periode layanan
-│   │   │   └── reports/route.ts       # GET/POST/PATCH laporan komunitas + rate-limiter
-│   │   ├── icon.svg                   # Favicon vektor
-│   │   ├── apple-icon.tsx             # Ikon Apple Touch & PWA (180x180 PNG)
-│   │   ├── opengraph-image.tsx        # Kartu pratinjau WA / X / Threads (1200x630)
-│   │   ├── twitter-image.tsx          # Kartu pratinjau Twitter/X
-│   │   ├── manifest.ts                # Web App Manifest PWA (/manifest.webmanifest)
-│   │   ├── layout.tsx                 # Metadata SEO, font, & viewport
-│   │   └── page.tsx                   # Entry point aplikasi
+│   │   │   ├── live-info/route.ts     # Cuaca 6 wilayah Jabodetabek, status WIB & update 2026
+│   │   │   ├── presence/route.ts      # Pengunjung aktif online & rekap total akses
+│   │   │   ├── reports/route.ts       # GET/POST/PATCH laporan lapangan + rate-limiter
+│   │   │   ├── road-path/route.ts     # Proxy jalur jalan akses awal/akhir (OSRM)
+│   │   │   └── v1/network/route.ts    # Public Read-Only Network API (JSON + CORS)
+│   │   ├── bantuan/page.tsx           # Pusat Bantuan, FAQ, Changelog v3.1.0 & Papan Saran
+│   │   ├── jalur/                     # Direktori lengkap 54 koridor & halaman SEO per koridor
+│   │   ├── tujuan/page.tsx            # Panduan destinasi populer (GBK, PIK 2, ICE BSD, Bandara)
+│   │   ├── manifest.ts                # Web App Manifest PWA
+│   │   ├── layout.tsx                 # Metadata SEO, JSON-LD, font & viewport
+│   │   └── page.tsx                   # Entry point aplikasi utama
 │   ├── components/
-│   │   ├── JaboTransitApp.tsx         # Shell utama, 4 tab, mobile bottom sheet, & state
-│   │   ├── TransitMap.tsx             # Peta MapLibre GL (memoized, precomputed lines)
+│   │   ├── JaboTransitApp.tsx         # Shell utama, 5-tab mobile nav, swipeable bottom sheet
+│   │   ├── TransitMap.tsx             # Peta MapLibre GL 2D/3D, armada, chase view & heatmap
+│   │   ├── WeatherMapOverlay.tsx      # Overlay animasi hujan/gerimis/petir real-time (<canvas>)
+│   │   ├── LiveDashboardPanel.tsx     # Menu Live 4 sub-tab (Ringkasan, Laporan, Cuaca, Update)
+│   │   ├── LiveReportsBoard.tsx       # Papan laporan lapangan Supabase Realtime + isi cepat
+│   │   ├── LiveTripNavigator.tsx      # Panduan Perjalanan Live, Notif HP Live & Alarm GPS
+│   │   ├── LiveVisitorBadge.tsx       # Indikator online sekarang & total kunjungan tercatat
+│   │   ├── RouteDetailCard.tsx        # Kartu rute, tarif, peron, hemat CO2, PNG & WA share
 │   │   ├── SchematicRailMap.tsx       # Diagram Skematik Rel SVG (lazy-load, pinch-zoom)
-│   │   ├── LiveTripNavigator.tsx      # Mode Mulai Jalan & Alarm Turun GPS (lazy-load)
-│   │   ├── RouteDetailCard.tsx        # Kartu rincian rute, tarif, peron, WA/URL share
 │   │   ├── StationSearchInput.tsx     # Input pencarian stasiun, alamat, GPS & pilih peta
 │   │   ├── GtfsLinesExplorer.tsx      # Direktori 241 rute GTFS TJ & JAK (lazy-load)
-│   │   ├── LiveReportsBoard.tsx       # Papan laporan lapangan Supabase Realtime (lazy-load)
+│   │   ├── MeetInMiddlePanel.tsx      # Kalkulator titik temu 2–4 lokasi (lazy-load)
+│   │   ├── NearbyStopsPanel.tsx       # Pencarian halte & stasiun sekitar peta (lazy-load)
+│   │   ├── HelpCenterClient.tsx       # UI interaktif Pusat Bantuan, FAQ, Changelog & Saran
+│   │   ├── SaweriaSupportToast.tsx    # Dukungan sukarela non-intrusif via Saweria
 │   │   └── PwaInstallControl.tsx      # Registrasi SW, tombol Install PWA & indikator offline
 │   └── lib/
-│       ├── types.ts                   # Tipe TypeScript jaringan, rute multi-titik & tarif
-│       ├── transitData.ts             # 144 stasiun inti, 43 koridor 8 moda & link transit
-│       ├── routing.ts                 # Mesin Dijkstra door-to-door, multi-titik & tarif
+│       ├── appVersion.ts              # Versi aplikasi (v3.1.0) & catatan rilis terstruktur
+│       ├── transitData.ts             # 223 stasiun inti, 54 koridor 8 moda & link transit
+│       ├── routing.ts                 # Mesin Dijkstra multimoda, multi-titik, KA Lokal & tarif
+│       ├── vehicleSimulator.ts        # Simulator jadwal armada 8 moda berbasis waktu WIB
+│       ├── webgl3dFleet.ts            # Custom WebGL 3D low-poly multi-gerbong & bus layer
+│       ├── departureBoard.ts          # Generator papan keberangkatan real-time per stasiun
+│       ├── parkAndRide.ts             # Direktori parkir resmi (Park & Ride) dekat stasiun
+│       ├── routeCardImage.ts          # Generator kartu ringkasan rute gambar PNG (Canvas)
+│       ├── popularDestinations.ts     # Direktori destinasi populer 1-klik
 │       ├── gtfsFeeders.ts             # Loader JSON GTFS & pencocokan feeder Mikrotrans JAK
+│       ├── roadShapes.ts              # Loader geometri OSM/OSRM & jalur akses jalan
 │       ├── commuterTips.ts            # Panduan peron hub sibuk & hitung mundur kereta terakhir
-│       └── supabase.ts                # Klien Supabase browser/server & helper waktu relatif
+│       ├── liveReportMatcher.ts       # Pencocokan laporan lapangan ke rute yang dipilih
+│       ├── supabase.ts                # Klien Supabase browser/server & helper waktu relatif
+│       └── types.ts                   # Tipe TypeScript jaringan, rute, cuaca & status live
 ├── next.config.ts                     # Security headers, cache /data & /sw.js, icon optimization
 └── vercel.json                        # Konfigurasi region sin1
 ```
@@ -177,12 +193,12 @@ npm run start
 
 ---
 
-## Setup Laporan Kondisi Lapangan Real-Time (Supabase Gratis)
+## Setup Database & Fitur Real-Time (Supabase Gratis)
 
-Tanpa konfigurasi Supabase, fitur laporan otomatis berjalan di **Mode Lokal (`localStorage`)** tanpa error. Untuk mengaktifkan **Mode Live Global Lintas Pengguna**:
+Tanpa konfigurasi Supabase, fitur laporan otomatis berjalan di **Mode Lokal (`localStorage`)** tanpa error. Untuk mengaktifkan **Laporan Live Global, Papan Saran Komunitas & Statistik Pengunjung Online**:
 
 1. Buat proyek gratis di [Supabase](https://supabase.com) (atau tambahkan integrasi **Supabase** dari **Vercel Dashboard → Storage**).
-2. Buka **Supabase SQL Editor**, lalu jalankan isi file [`supabase/schema.sql`](supabase/schema.sql) untuk membuat tabel `transit_reports`, kebijakan RLS, publikasi Realtime, dan fungsi RPC `confirm_transit_report`.
+2. Buka **Supabase SQL Editor**, lalu jalankan isi file [`supabase/schema.sql`](supabase/schema.sql) untuk membuat tabel `transit_reports`, `community_posts`, `site_presence`, kebijakan RLS, publikasi Realtime, dan fungsi RPC.
 3. Pasang environment variables berikut di `.env.local` (lokal) atau **Vercel Project Settings → Environment Variables** (lihat contoh di `.env.example`):
    ```env
    NEXT_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
@@ -190,23 +206,21 @@ Tanpa konfigurasi Supabase, fitur laporan otomatis berjalan di **Mode Lokal (`lo
    SUPABASE_SERVICE_ROLE_KEY=<supabase-service-role-key-server-only>
    ```
    *(Seluruh operasi tulis laporan, saran, dan upvote hanya dieksekusi di server API menggunakan `SUPABASE_SERVICE_ROLE_KEY` setelah melewati validasi rate-limit, honeypot, dan filter kata kasar — policy `INSERT/UPDATE/DELETE` untuk `anon` ditutup total di RLS.)*
-4. Deploy ulang di Vercel — badge pada tab **Info Live** otomatis berubah menjadi **Live Global**.
+4. Deploy ulang di Vercel — badge pada tab **Live** otomatis berubah menjadi **Live**.
 
 ---
 
 ## Public Read-Only API (untuk Mobile Apps & Kontributor Open-Source)
 
-JaboTransit menyediakan endpoint JSON read-only yang di-cache di Vercel Edge CDN (mendukung CORS `Access-Control-Allow-Origin: *`) sehingga pengembang aplikasi mobile (Flutter, React Native, Kotlin, Swift) dapat mengunduh data jaringan resmi dan menghitung rute secara lokal (offline-first) tanpa membebani server:
+JaboTransit menyediakan endpoint JSON read-only yang di-cache di Vercel Edge CDN (mendukung CORS `Access-Control-Allow-Origin: *`) sehingga pengembang aplikasi mobile (Flutter, React Native, Kotlin, Swift) dapat mengunduh data jaringan resmi dan menghitung rute secara lokal (*offline-first*):
 
 | Endpoint | Format & Cache | Isi Data |
 | :--- | :--- | :--- |
-| `GET /api/v1/network` | Static JSON (`s-maxage=86400`) | 8 moda, 192 stasiun/halte inti, 43 koridor utama, transfer links & 12 tujuan populer |
+| `GET /api/v1/network` | Static JSON (`s-maxage=86400`) | 8 moda, 223 stasiun/halte inti, 54 koridor utama, transfer links & destinasi populer |
 | `GET /data/tj-gtfs-network.json` | Static CDN JSON | 241 rute & 7.045 titik halte resmi GTFS Transjakarta + Mikrotrans JAK |
-| `GET /data/core-road-shapes.json` | Static CDN JSON | Geometri jalan asli untuk 31 koridor bus & Mikrotrans |
-| `GET /api/live-info` | Edge Cache (`s-maxage=60`) | Jam WIB, status operasional & cuaca Jabodetabek real-time |
+| `GET /data/core-road-shapes.json` | Static CDN JSON | Geometri rel & jalan asli OSM/OSRM untuk seluruh koridor utama |
+| `GET /api/live-info` | Edge Cache (`s-maxage=60`) | Jam WIB, status operasional, cuaca 6 wilayah Jabodetabek & update 2026 |
 | `GET /api/reports` | Edge Cache (`s-maxage=10`) | Feed read-only laporan kondisi lapangan 24 jam terakhir |
-
-*Tip integrasi mobile:* Unduh `/api/v1/network` sekali per hari lalu simpan secara lokal di perangkat, dan porting logika pencarian rute dari [`src/lib/routing.ts`](src/lib/routing.ts) agar aplikasi tetap cepat & dapat bekerja offline.
 
 ---
 
@@ -218,19 +232,17 @@ Untuk memperbarui `public/data/tj-gtfs-network.json` dan `data/gtfs-summary.json
 npm run sync:gtfs
 ```
 
-Skrip ini mengunduh arsip GTFS ke `data/gtfs-raw/` (diabaikan oleh `.gitignore`), mengekstrak seluruh rute & daftar halte, menyederhanakan koordinat polyline jalan via *Ramer–Douglas–Peucker*, dan menghasilkan berkas JSON kompak siap saji di `public/data/tj-gtfs-network.json`.
-
 ---
 
 ## Keamanan, Privasi & Atribusi Data
-- **Keamanan Web:** Dilengkapi HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), escaping HTML untuk popup peta, validasi ketat input API, *in-memory rate limiting* di `/api/reports`, serta Supabase Row Level Security (RLS).
+- **Keamanan Web:** Dilengkapi HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), escaping HTML untuk popup peta, validasi ketat input API, *rate limiting* di server API, serta Supabase Row Level Security (RLS) ketat.
 - **Privasi Lokasi:** Koordinat GPS untuk pencarian rute dan *Alarm Stasiun Turun* hanya diproses secara lokal di perangkat pengguna dan tidak pernah disimpan di server.
 - **Atribusi Data Terbuka:**
-  - Data peta & jalan: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors & [OpenFreeMap](https://openfreemap.org).
+  - Data peta, rel & jalan: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, [CARTO](https://carto.com/attributions), & [OpenFreeMap](https://openfreemap.org).
   - Data cuaca real-time: [Open-Meteo](https://open-meteo.com).
   - Data jaringan bus & Mikrotrans GTFS: PT Transportasi Jakarta ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 ---
 
 ## Hak Cipta & Pengembang
-© 2026 **[Moch Syarif Hidayat](https://github.com/mosyahi)** — [https://github.com/mosyahi/jabotransit](https://github.com/mosyahi/jabotransit)
+© 2026 **[Moch Syarif Hidayat](https://github.com/mosyahi)** — [https://github.com/mosyahi/jabotransit](https://github.com/mosyahi/jabotransit) · [Dukung via Saweria](https://saweria.co/mosyahi)

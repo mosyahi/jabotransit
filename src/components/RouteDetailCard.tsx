@@ -142,6 +142,42 @@ function RouteDetailCard({
     );
   }, [originPoint, destPoint, priority, customTimeStr, viaPoints]);
 
+  const copyTextSafe = async (text: string): Promise<boolean> => {
+    try {
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.clipboard &&
+        typeof window !== "undefined" &&
+        window.isSecureContext
+      ) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fall through to textarea fallback
+    }
+
+    try {
+      if (typeof document === "undefined") return false;
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
   const handleCopy = async (kind: "text" | "link", e: React.MouseEvent) => {
     e.stopPropagation();
     if (!originPoint || !destPoint) return;
@@ -156,13 +192,11 @@ function RouteDetailCard({
             departureTime,
             viaPoints
           );
-    try {
-      await navigator.clipboard.writeText(payload);
+    const ok = await copyTextSafe(payload);
+    if (ok) {
       setCopiedKind(kind);
-      setTimeout(() => setCopiedKind(null), 2000);
+      setTimeout(() => setCopiedKind(null), 2200);
       window.dispatchEvent(new Event("jabotran:gratitude"));
-    } catch {
-      // fallback for restricted clipboard contexts
     }
   };
 

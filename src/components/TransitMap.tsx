@@ -4,19 +4,23 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import {
   Box,
+  Check,
   ChevronDown,
   ChevronUp,
   Clock,
+  CloudRain,
   Compass,
   CreditCard,
   Crosshair,
   Flame,
   Gauge,
   Layers,
+  LocateFixed,
   Map as MapIcon,
   MapPin,
   Moon,
   Navigation,
+  Network,
   Play,
   Route,
   Sun,
@@ -62,6 +66,7 @@ import {
   createWebGL3DFleetLayer,
   Fleet3DLayerController,
 } from "@/lib/webgl3dFleet";
+import WeatherMapOverlay, { getWeatherEffectKind } from "./WeatherMapOverlay";
 
 export interface SelectedGtfsOverlay {
   route: GtfsRouteItem;
@@ -84,7 +89,17 @@ interface TransitMapProps {
   onCancelMapPick: () => void;
   onMapCenterChange?: (center: { lat: number; lng: number; zoom: number }) => void;
   onVehicleSelectChange?: (hasVehicle: boolean) => void;
+  onOverlayStateChange?: (hasOverlay: boolean) => void;
+  onToggleMode?: (mode: TransitMode) => void;
+  onResetModes?: () => void;
+  onSwitchToSchematic?: () => void;
+  onRequestGps?: () => void;
+  openAnalysisNonce?: number;
+  openLayersNonce?: number;
+  clearOverlaysNonce?: number;
   clearVehicleNonce?: number;
+  weatherCode?: number | null;
+  weatherLabel?: string | null;
 }
 
 type MapTheme = "voyager" | "liberty" | "fiord";
@@ -350,12 +365,30 @@ function ensure3DBuildingsLayer(
     // ignore if light unsupported
   }
 
-  if (map.getLayer(layerId)) {
-    map.setLayoutProperty(layerId, "visibility", enabled ? "visible" : "none");
+  if (!enabled) {
+    // Fully detach 3D buildings layer & auxiliary OpenFreeMap vector source in 2D mode
+    // so 2D browsing downloads ZERO extra planet tiles and uses minimum GPU/RAM!
+    if (map.getLayer(layerId)) {
+      try {
+        map.removeLayer(layerId);
+      } catch {
+        // ignore
+      }
+    }
+    if (map.getSource("jabotran-ofm-3d")) {
+      try {
+        map.removeSource("jabotran-ofm-3d");
+      } catch {
+        // ignore
+      }
+    }
     return;
   }
 
-  if (!enabled) return;
+  if (map.getLayer(layerId)) {
+    map.setLayoutProperty(layerId, "visibility", "visible");
+    return;
+  }
 
   const vectorSourceId = Object.keys(style.sources).find((key) => {
     const src = style.sources[key];
@@ -454,7 +487,7 @@ function ensure3DBuildingsLayer(
         type: "fill-extrusion",
         source: bldSource,
         "source-layer": bldSourceLayer,
-        minzoom: 13.0,
+        minzoom: 14.2,
         filter: [">=", ["coalesce", ["get", "layer"], 0], 0],
         paint: {
           "fill-extrusion-color": isDark
@@ -616,7 +649,17 @@ function TransitMap({
   onCancelMapPick,
   onMapCenterChange,
   onVehicleSelectChange,
+  onOverlayStateChange,
+  onToggleMode,
+  onResetModes,
+  onSwitchToSchematic,
+  onRequestGps,
+  openAnalysisNonce = 0,
+  openLayersNonce = 0,
+  clearOverlaysNonce = 0,
   clearVehicleNonce = 0,
+  weatherCode = null,
+  weatherLabel = null,
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -635,6 +678,8 @@ function TransitMap({
   onMapCenterChangeRef.current = onMapCenterChange;
   const onVehicleSelectChangeRef = useRef(onVehicleSelectChange);
   onVehicleSelectChangeRef.current = onVehicleSelectChange;
+  const onOverlayStateChangeRef = useRef(onOverlayStateChange);
+  onOverlayStateChangeRef.current = onOverlayStateChange;
   const mapPickModeRef = useRef(mapPickLabel);
   mapPickModeRef.current = mapPickLabel;
 
@@ -643,7 +688,18 @@ function TransitMap({
   mapThemeRef.current = mapTheme;
   const [mapReady, setMapReady] = useState(false);
   const [showLegend, setShowLegend] = useState(false);
+  const [showLayerMenu, setShowLayerMenu] = useState(false);
+  const [layerDragY, setLayerDragY] = useState(0);
+  const layerDragRef = useRef<{ startY: number; startTime: number } | null>(
+    null
+  );
+  const [analysisDragY, setAnalysisDragY] = useState(0);
+  const analysisDragRef = useRef<{ startY: number; startTime: number } | null>(
+    null
+  );
   const [showAllGtfs, setShowAllGtfs] = useState(false);
+  const [showWeatherAnim, setShowWeatherAnim] = useState(true);
+  const activeWeatherEffect = getWeatherEffectKind(weatherCode);
   const [analysisMode, setAnalysisMode] = useState<"off" | "density" | "walk">(
     "off"
   );
@@ -651,7 +707,8 @@ function TransitMap({
   const [gtfsNetData, setGtfsNetData] = useState<GtfsNetworkData | null>(null);
   const [gtfsLoading, setGtfsLoading] = useState(false);
   const [is3D, setIs3D] = useState(false);
-  const [currentZoom, setCurrentZoom] = useState<number>(QUICK_AREAS[0].zoom);
+  const zoomTextRef = useRef<HTMLSpanElement | null>(null);
+  const isMapInteractingRef = useRef(false);
   const [showVehicles, setShowVehicles] = useState(false);
   const [simSpeed, setSimSpeed] = useState<1 | 5 | 10>(1);
   const [selectedVehicle, setSelectedVehicle] =
@@ -659,9 +716,17 @@ function TransitMap({
   const [mobileVehicleExpanded, setMobileVehicleExpanded] = useState(true);
   const mobileVehicleExpandedRef = useRef(true);
   mobileVehicleExpandedRef.current = mobileVehicleExpanded;
+  const [vehicleDragY, setVehicleDragY] = useState(0);
+  const vehicleDragRef = useRef<{ startY: number; startTime: number } | null>(
+    null
+  );
   const [followingVehicleId, setFollowingVehicleId] = useState<string | null>(
     null
   );
+  const preFollowStateRef = useRef<{ was3D: boolean; zoom: number } | null>(
+    null
+  );
+  const skipNext3DCameraEaseRef = useRef(false);
   const vehiclesMapRef = useRef<Map<string, SimulatedVehicle>>(new Map());
   const simTimeRef = useRef<number>(0);
   const followingIdRef = useRef<string | null>(null);
@@ -695,18 +760,94 @@ function TransitMap({
     onVehicleSelectChangeRef.current?.(hasSelectedVehicle);
   }, [hasSelectedVehicle]);
 
+  // Notify parent when Analisis or Layer sheet opens/closes so Mobile never overlaps 2 bottom sheets
+  const hasActiveMapOverlay = analysisMode !== "off" || showLayerMenu;
+  useEffect(() => {
+    onOverlayStateChangeRef.current?.(hasActiveMapOverlay);
+  }, [hasActiveMapOverlay]);
+
+  // External triggers from Mobile quick chips / Bottom Nav
+  const lastOpenAnalysisRef = useRef(openAnalysisNonce);
+  useEffect(() => {
+    if (openAnalysisNonce === lastOpenAnalysisRef.current) return;
+    lastOpenAnalysisRef.current = openAnalysisNonce;
+    setShowLayerMenu(false);
+    closeVehiclePanel();
+    setAnalysisMode((prev) => (prev === "off" ? "density" : "off"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openAnalysisNonce]);
+
+  const lastOpenLayersRef = useRef(openLayersNonce);
+  useEffect(() => {
+    if (openLayersNonce === lastOpenLayersRef.current) return;
+    lastOpenLayersRef.current = openLayersNonce;
+    setAnalysisMode("off");
+    closeVehiclePanel();
+    setShowLayerMenu((v) => !v);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openLayersNonce]);
+
+  const lastClearOverlaysRef = useRef(clearOverlaysNonce);
+  useEffect(() => {
+    if (clearOverlaysNonce === lastClearOverlaysRef.current) return;
+    lastClearOverlaysRef.current = clearOverlaysNonce;
+    setShowLayerMenu(false);
+    setAnalysisMode("off");
+  }, [clearOverlaysNonce]);
+
+  const stopFollowingVehicle = (restoreCamera = true) => {
+    const wasFollowing = Boolean(followingIdRef.current);
+    followingIdRef.current = null;
+    chaseBearingRef.current = null;
+    setFollowingVehicleId(null);
+
+    const prev = preFollowStateRef.current;
+    preFollowStateRef.current = null;
+
+    const map = mapRef.current;
+    if (!map || !restoreCamera) return;
+
+    if (wasFollowing) {
+      if (prev && !prev.was3D) {
+        skipNext3DCameraEaseRef.current = true;
+        setIs3D(false);
+        map.easeTo({
+          pitch: 0,
+          bearing: 0,
+          zoom: Math.min(map.getZoom(), Math.max(prev.zoom, 13.6)),
+          padding: { top: 0, bottom: 0, left: 0, right: 0 },
+          duration: 520,
+        });
+      } else {
+        map.easeTo({
+          pitch: is3DRef.current ? 52 : 0,
+          bearing: 0,
+          zoom: Math.min(map.getZoom(), Math.max(prev?.zoom ?? 14.6, 14.4)),
+          padding: { top: 0, bottom: 0, left: 0, right: 0 },
+          duration: 480,
+        });
+      }
+    } else {
+      map.easeTo({
+        padding: { top: 0, bottom: 0, left: 0, right: 0 },
+        duration: 240,
+      });
+    }
+  };
+
+  const closeVehiclePanel = () => {
+    stopFollowingVehicle(true);
+    setSelectedVehicle(null);
+    setVehicleDragY(0);
+  };
+
   // Dismiss vehicle card when parent switches mobile tab or selects a station
   const lastClearNonceRef = useRef(clearVehicleNonce);
   useEffect(() => {
     if (clearVehicleNonce === lastClearNonceRef.current) return;
     lastClearNonceRef.current = clearVehicleNonce;
-    setSelectedVehicle(null);
-    setFollowingVehicleId(null);
-    chaseBearingRef.current = null;
-    mapRef.current?.easeTo({
-      padding: { top: 0, bottom: 0, left: 0, right: 0 },
-      duration: 240,
-    });
+    closeVehiclePanel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clearVehicleNonce]);
 
   // Lazy-load 11.3 KB gzipped real-street road shapes for all 31 bus/Mikrotrans corridors
@@ -1552,6 +1693,17 @@ function TransitMap({
         },
       });
 
+      // Invisible generous hit-target circle (16px radius) so clicking/tapping stations never misses!
+      map.addLayer({
+        id: "stations-hit",
+        type: "circle",
+        source: "stations",
+        paint: {
+          "circle-radius": 16,
+          "circle-opacity": 0,
+        },
+      });
+
       map.addLayer({
         id: "stations-hub-labels",
         type: "symbol",
@@ -1853,7 +2005,7 @@ function TransitMap({
         type: "circle",
         source: "sim-vehicles",
         paint: {
-          "circle-radius": 28,
+          "circle-radius": 18,
           "circle-opacity": 0,
         },
       });
@@ -1939,9 +2091,13 @@ function TransitMap({
     ) => {
       if (mapPickModeRef.current) return;
       const stationHits = map.queryRenderedFeatures(e.point, {
-        layers: ["stations-circle", "route-stop-dots-layer"].filter((l) =>
-          Boolean(map.getLayer(l))
-        ),
+        layers: [
+          "stations-hit",
+          "stations-circle",
+          "stations-hub-labels",
+          "stations-regular-labels",
+          "route-stop-dots-layer",
+        ].filter((l) => Boolean(map.getLayer(l))),
       });
       if (stationHits.length > 0) return;
       const lineId = e.features?.[0]?.properties?.id;
@@ -1990,7 +2146,9 @@ function TransitMap({
     ) => {
       if (mapPickModeRef.current) return;
       const stationHits = map.queryRenderedFeatures(e.point, {
-        layers: ["stations-circle"].filter((l) => Boolean(map.getLayer(l))),
+        layers: ["stations-hit", "stations-circle"].filter((l) =>
+          Boolean(map.getLayer(l))
+        ),
       });
       if (stationHits.length > 0) return;
 
@@ -2022,13 +2180,22 @@ function TransitMap({
       popup.remove();
     };
 
+    map.on("click", "stations-hit", handleStationClick);
     map.on("click", "stations-circle", handleStationClick);
+    map.on("click", "stations-hub-labels", handleStationClick);
+    map.on("click", "stations-regular-labels", handleStationClick);
     map.on("click", "route-stop-dots-layer", handleStationClick);
     map.on("click", "network-lines-main", handleLineClick);
     map.on("click", "network-feeders-main", handleLineClick);
 
+    map.on("mouseenter", "stations-hit", handleStationHover);
+    map.on("mouseleave", "stations-hit", handleLeave);
     map.on("mouseenter", "stations-circle", handleStationHover);
     map.on("mouseleave", "stations-circle", handleLeave);
+    map.on("mouseenter", "stations-hub-labels", handleStationHover);
+    map.on("mouseleave", "stations-hub-labels", handleLeave);
+    map.on("mouseenter", "stations-regular-labels", handleStationHover);
+    map.on("mouseleave", "stations-regular-labels", handleLeave);
     map.on("mouseenter", "route-stop-dots-layer", handleStationHover);
     map.on("mouseleave", "route-stop-dots-layer", handleLeave);
 
@@ -2061,6 +2228,7 @@ function TransitMap({
       if (mapPickModeRef.current) return;
       const topHits = map.queryRenderedFeatures(e.point, {
         layers: [
+          "stations-hit",
           "stations-circle",
           "network-lines-main",
           "network-feeders-main",
@@ -2100,6 +2268,11 @@ function TransitMap({
       }
     ) => {
       if (mapPickModeRef.current) return;
+      // If user clicked directly on a station dot, prioritize the station instead of a passing vehicle's invisible buffer
+      const directStation = map.queryRenderedFeatures(e.point, {
+        layers: ["stations-circle"].filter((l) => Boolean(map.getLayer(l))),
+      });
+      if (directStation.length > 0) return;
       const props = e.features?.[0]?.properties;
       const vid = props?.vid ?? props?.id;
       if (typeof vid === "string") {
@@ -2124,20 +2297,29 @@ function TransitMap({
     map.on("mouseenter", "sim-vehicles-labels", handleVehicleEnter);
     map.on("mouseleave", "sim-vehicles-labels", handleLeave);
 
-    // Stop auto-follow if user drags the map manually
+    // Stop auto-follow cleanly if user drags the map manually (without fighting the drag gesture)
     map.on("dragstart", () => {
       if (followingIdRef.current) {
-        setFollowingVehicleId(null);
+        followingIdRef.current = null;
         chaseBearingRef.current = null;
-        map.easeTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 250 });
+        preFollowStateRef.current = null;
+        setFollowingVehicleId(null);
       }
     });
 
-    // Track zoom level & debounced center for Nearby Stops explorer
+    // Pause heavy GeoJSON pushes while user is actively panning/zooming for silky 60fps gestures
+    map.on("movestart", () => {
+      isMapInteractingRef.current = true;
+    });
+
+    // Track zoom level via zero-rerender DOM ref & debounced center for Nearby Stops explorer
     let centerTimer: ReturnType<typeof setTimeout> | null = null;
     const emitCamera = () => {
+      isMapInteractingRef.current = false;
       const z = Math.round(map.getZoom() * 10) / 10;
-      setCurrentZoom(z);
+      if (zoomTextRef.current) {
+        zoomTextRef.current.textContent = `Zoom ${z.toFixed(1)}`;
+      }
       if (centerTimer) clearTimeout(centerTimer);
       centerTimer = setTimeout(() => {
         const c = map.getCenter();
@@ -2146,7 +2328,9 @@ function TransitMap({
     };
     map.on("moveend", emitCamera);
     map.on("zoom", () => {
-      setCurrentZoom(Math.round(map.getZoom() * 10) / 10);
+      if (zoomTextRef.current) {
+        zoomTextRef.current.textContent = `Zoom ${map.getZoom().toFixed(1)}`;
+      }
     });
 
     return () => {
@@ -2459,6 +2643,10 @@ function TransitMap({
       isDark
     );
     map.triggerRepaint();
+    if (skipNext3DCameraEaseRef.current) {
+      skipNext3DCameraEaseRef.current = false;
+      return;
+    }
     if (is3D) {
       if (followingIdRef.current) return;
       map.easeTo({
@@ -2471,6 +2659,7 @@ function TransitMap({
       map.easeTo({
         pitch: 0,
         bearing: 0,
+        padding: { top: 0, bottom: 0, left: 0, right: 0 },
         duration: 550,
       });
     }
@@ -2502,9 +2691,7 @@ function TransitMap({
       );
       map.triggerRepaint();
       vehiclesMapRef.current.clear();
-      setSelectedVehicle(null);
-      setFollowingVehicleId(null);
-      chaseBearingRef.current = null;
+      closeVehiclePanel();
       return;
     }
 
@@ -2515,7 +2702,8 @@ function TransitMap({
     let rafId = 0;
     let active = true;
     let lastRealTick = performance.now();
-    let lastPaintAt = 0;
+    let last3dPaintAt = 0;
+    let last2dPushAt = 0;
     let lastReactSync = 0;
 
     const animateFrame = (nowPerf: number) => {
@@ -2527,17 +2715,36 @@ function TransitMap({
         return;
       }
 
-      // Adaptive smooth frame pacing: 30 FPS at 1× normal browsing (cuts CPU/battery ~50%),
-      // full 60 FPS whenever following a vehicle or running at 5×/10× speed.
       const folId = followingIdRef.current;
-      const minFrameGapMs = simSpeed === 1 && !folId ? 32 : 0;
-      if (minFrameGapMs > 0 && nowPerf - lastPaintAt < minFrameGapMs) {
+      const zoom = map.getZoom();
+      const in3DModelRange = is3DRef.current && zoom >= 13.8;
+
+      // Decoupled smart pacing:
+      // - Pure WebGL 3D (zoom >= 13.8 in 3D): silky 30 FPS normal / 60 FPS chase or fast-sim
+      // - MapLibre 2D GeoJSON setData(): dynamically throttled by zoom so Web Worker never stalls!
+      //   (At overview zoom < 12.2 at 1×, a train moves ~0.4 px/s, so 500ms = 2 Hz is butter-smooth & cuts CPU ~93%!)
+      const gap3dMs = in3DModelRange ? (simSpeed === 1 && !folId ? 32 : 16) : Infinity;
+      const gap2dMs = in3DModelRange
+        ? 850 // 2D sprites are hidden in 3D; only refresh hit-targets & labels slowly
+        : simSpeed > 1
+        ? 75
+        : zoom < 12.2
+        ? 500
+        : zoom < 14.0
+        ? 180
+        : 95;
+
+      const need3d = in3DModelRange && nowPerf - last3dPaintAt >= gap3dMs;
+      const need2d =
+        !isMapInteractingRef.current &&
+        (last2dPushAt === 0 || nowPerf - last2dPushAt >= gap2dMs);
+
+      if (!need3d && !need2d) {
         rafId = requestAnimationFrame(animateFrame);
         return;
       }
-      lastPaintAt = nowPerf;
 
-      const dtMs = Math.min(100, Math.max(0, nowPerf - lastRealTick));
+      const dtMs = Math.min(250, Math.max(0, nowPerf - lastRealTick));
       lastRealTick = nowPerf;
       simTimeRef.current += dtMs * simSpeed;
 
@@ -2554,41 +2761,52 @@ function TransitMap({
         mapLookup.set(vehicles[i].id, vehicles[i]);
       }
 
-      const zoom = map.getZoom();
-      const vpBounds =
-        zoom >= 12.2
-          ? (() => {
-              const b = map.getBounds();
-              return {
-                west: b.getWest(),
-                south: b.getSouth(),
-                east: b.getEast(),
-                north: b.getNorth(),
-              };
-            })()
-          : null;
+      if (need2d) {
+        last2dPushAt = nowPerf;
+        const vpBounds =
+          zoom >= 12.2
+            ? (() => {
+                const b = map.getBounds();
+                return {
+                  west: b.getWest(),
+                  south: b.getSouth(),
+                  east: b.getEast(),
+                  north: b.getNorth(),
+                };
+              })()
+            : null;
 
-      const live2d = map.getSource("sim-vehicles") as
-        | maplibregl.GeoJSONSource
-        | undefined;
-      if (live2d) {
-        live2d.setData(vehiclesToGeoJson(vehicles, vpBounds));
+        const live2d = map.getSource("sim-vehicles") as
+          | maplibregl.GeoJSONSource
+          | undefined;
+        if (live2d) {
+          live2d.setData(vehiclesToGeoJson(vehicles, vpBounds));
+        }
       }
 
-      fleet3dRef.current?.setState(
-        simulationTracks,
-        vehicles,
-        is3DRef.current,
-        is3DRef.current,
-        isDarkRef.current
-      );
-      if (is3DRef.current && zoom >= 13.8) {
+      if (need3d) {
+        last3dPaintAt = nowPerf;
+        fleet3dRef.current?.setState(
+          simulationTracks,
+          vehicles,
+          true,
+          true,
+          isDarkRef.current
+        );
         map.triggerRepaint();
+      } else if (!in3DModelRange) {
+        fleet3dRef.current?.setState(
+          simulationTracks,
+          vehicles,
+          false,
+          is3DRef.current,
+          isDarkRef.current
+        );
       }
 
       // Throttle React info-card updates to ~2 Hz so smooth WebGL never triggers React re-render overhead
       const selId = selectedVehicleIdRef.current;
-      if (selId && nowPerf - lastReactSync >= 450) {
+      if (selId && nowPerf - lastReactSync >= 500) {
         lastReactSync = nowPerf;
         const updatedSel = mapLookup.get(selId);
         if (updatedSel) {
@@ -2683,6 +2901,13 @@ function TransitMap({
     <div className="relative w-full h-full">
       <div ref={containerRef} className="w-full h-full" />
 
+      {/* Real-Time Weather Rain / Storm Animation Overlay (only active when WMO code >= 51) */}
+      <WeatherMapOverlay
+        weatherCode={weatherCode}
+        enabled={showWeatherAnim}
+        isDark={isDark}
+      />
+
       {/* Pick-on-Map Instruction Banner */}
       {mapPickLabel && (
         <div className="absolute top-[104px] md:top-16 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 bg-zinc-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-zinc-700 text-xs font-semibold max-w-[92vw]">
@@ -2699,160 +2924,409 @@ function TransitMap({
         </div>
       )}
 
-      {/* Top-right Map Style, 3D, Animated Fleet & Compass Controls */}
-      {/* Mobile (< md): 1 ultra-clean compact horizontal bar so phone maps stay spacious */}
-      <div className="md:hidden absolute top-[54px] right-2.5 z-20 flex items-center gap-1">
+      {/* Mobile (< md): Clean 3-button right floating stack (Layer, 3D, GPS) — replaces 14+ cluttered icons! */}
+      <div className="md:hidden absolute top-[108px] right-2.5 z-20 flex flex-col items-end gap-2">
         <button
           type="button"
-          onClick={() =>
-            setMapTheme((prev) =>
-              prev === "voyager"
-                ? "liberty"
-                : prev === "liberty"
-                ? "fiord"
-                : "voyager"
-            )
-          }
-          title={`Ganti tema peta (Saat ini: ${MAP_STYLES[mapTheme].label})`}
-          aria-label="Ganti tema peta"
-          className="p-2 rounded-xl bg-white/95 backdrop-blur border border-zinc-200 shadow-sm text-zinc-800 active:scale-95 transition"
+          onClick={() => {
+            setAnalysisMode("off");
+            closeVehiclePanel();
+            setShowLayerMenu((v) => !v);
+          }}
+          title="Tampilan, Layer, Armada & Filter Moda"
+          aria-pressed={showLayerMenu}
+          className={`relative w-11 h-11 rounded-2xl border shadow-md flex flex-col items-center justify-center active:scale-95 transition ${
+            showLayerMenu || showAllGtfs || analysisMode !== "off"
+              ? "bg-zinc-900 border-zinc-900 text-white"
+              : "bg-white border-zinc-200 text-zinc-800"
+          }`}
         >
-          {mapTheme === "voyager" ? (
-            <Sun className="w-3.5 h-3.5" />
-          ) : mapTheme === "liberty" ? (
-            <MapIcon className="w-3.5 h-3.5" />
-          ) : (
-            <Moon className="w-3.5 h-3.5" />
+          <Layers className="w-4 h-4" />
+          <span className="text-[9px] font-extrabold leading-none mt-0.5">
+            Layer
+          </span>
+          {(showAllGtfs || analysisMode !== "off") && !showLayerMenu && (
+            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
           )}
         </button>
 
         <button
           type="button"
-          onClick={() => setIs3D((v) => !v)}
+          onClick={() => {
+            if (is3D && followingIdRef.current) {
+              stopFollowingVehicle(true);
+            } else {
+              setIs3D((v) => !v);
+            }
+          }}
           title="Mode Gedung 3D"
           aria-pressed={is3D}
-          className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border shadow-sm text-[11px] font-extrabold active:scale-95 transition ${
+          className={`w-11 h-11 rounded-2xl border shadow-md flex flex-col items-center justify-center active:scale-95 transition ${
             is3D
               ? "bg-zinc-900 border-zinc-900 text-white"
-              : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-800"
+              : "bg-white border-zinc-200 text-zinc-800"
           }`}
         >
-          <Box className="w-3.5 h-3.5" />
-          <span>3D</span>
+          <Box className="w-4 h-4" />
+          <span className="text-[9px] font-extrabold leading-none mt-0.5">
+            3D
+          </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setShowAllGtfs((v) => !v)}
-          title="Tampilkan seluruh 241 rute Mikrotrans & Non-BRT GTFS di peta"
-          aria-pressed={showAllGtfs}
-          aria-label="Tampilkan 241 rute GTFS"
-          className={`p-2 rounded-xl border shadow-sm active:scale-95 transition ${
-            showAllGtfs
-              ? "bg-teal-700 border-teal-700 text-white"
-              : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-800"
-          }`}
-        >
-          <Route className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            setAnalysisMode((prev) => (prev === "off" ? "density" : "off"))
-          }
-          title="Analisis Peta (Kepadatan Rute & Jarak Jalan)"
-          aria-pressed={analysisMode !== "off"}
-          aria-label="Analisis Peta"
-          className={`p-2 rounded-xl border shadow-sm active:scale-95 transition ${
-            analysisMode !== "off"
-              ? "bg-orange-600 border-orange-600 text-white"
-              : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-800"
-          }`}
-        >
-          <Flame className="w-3.5 h-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setShowVehicles((v) => !v)}
-          title="Animasi Armada (Simulasi Jadwal)"
-          aria-pressed={showVehicles}
-          className={`p-2 rounded-xl border shadow-sm active:scale-95 transition ${
-            showVehicles
-              ? "bg-emerald-700 border-emerald-700 text-white"
-              : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-800"
-          }`}
-          aria-label="Animasi Armada"
-        >
-          <Play className="w-3.5 h-3.5 fill-current" />
-        </button>
-
-        {showVehicles && (
-          <button
-            type="button"
-            onClick={() =>
-              setSimSpeed((prev) => (prev === 1 ? 5 : prev === 5 ? 10 : 1))
+          onClick={() => {
+            if (onRequestGps) {
+              onRequestGps();
+            } else {
+              handleCompassReset();
             }
-            title="Kecepatan simulasi (1× / 5× / 10×)"
-            className="px-2 py-2 rounded-xl bg-white/95 backdrop-blur border border-zinc-200 shadow-sm text-[11px] font-extrabold text-zinc-800 tabular-nums active:scale-95 transition"
-          >
-            {simSpeed}×
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={handleCompassReset}
-          title="Reset tampilan peta"
-          aria-label="Reset tampilan peta"
-          className="p-2 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl shadow-sm text-zinc-700 active:scale-95 transition"
+          }}
+          title="Fokus Lokasi Saya (GPS)"
+          aria-label="Fokus Lokasi Saya"
+          className="w-11 h-11 rounded-2xl bg-white border border-zinc-200 shadow-md flex items-center justify-center text-sky-700 active:scale-95 transition"
         >
-          <Compass className="w-3.5 h-3.5" />
+          <LocateFixed className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Desktop (>= md): Full labeled style switcher + compact 3D / Armada / Compass stack */}
-      <div className="hidden md:flex absolute top-14 right-3 z-20 flex-col items-end gap-1.5">
-        <div className="bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm flex items-center gap-0.5">
-          {(
-            [
-              { id: "voyager", label: "Bersih", icon: Sun },
-              { id: "liberty", label: "Detail", icon: MapIcon },
-              { id: "fiord", label: "Malam", icon: Moon },
-            ] as const
-          ).map(({ id, label, icon: Icon }) => {
-            const active = mapTheme === id;
-            return (
+      {/* Mobile Unified Layer, Style, Fleet, Analisis & Mode Filter Bottom Drawer (Swipe-down or tap outside to close) */}
+      {showLayerMenu && (
+        <>
+          <div
+            className="md:hidden fixed inset-0 bottom-[56px] z-30 bg-black/15"
+            onClick={() => setShowLayerMenu(false)}
+            aria-hidden="true"
+          />
+          <div
+            style={
+              layerDragY > 0
+                ? { transform: `translateY(${layerDragY}px)` }
+                : undefined
+            }
+            className={`md:hidden fixed bottom-[56px] left-0 right-0 z-40 bg-white border-t border-zinc-200 rounded-t-3xl shadow-2xl max-h-[68dvh] flex flex-col overflow-hidden ${
+              layerDragY === 0 ? "transition-transform duration-200 ease-out" : ""
+            }`}
+          >
+            {/* Swipeable Grabber + Header */}
+            <div
+              onPointerDown={(e) => {
+                if ((e.target as HTMLElement).closest("button")) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                layerDragRef.current = {
+                  startY: e.clientY,
+                  startTime: Date.now(),
+                };
+              }}
+              onPointerMove={(e) => {
+                if (!layerDragRef.current) return;
+                const dy = Math.max(0, e.clientY - layerDragRef.current.startY);
+                setLayerDragY(dy);
+              }}
+              onPointerUp={(e) => {
+                if (!layerDragRef.current) return;
+                const dy = Math.max(0, e.clientY - layerDragRef.current.startY);
+                const dt = Math.max(1, Date.now() - layerDragRef.current.startTime);
+                const velocity = dy / dt;
+                layerDragRef.current = null;
+                setLayerDragY(0);
+                if (dy > 60 || velocity > 0.35) {
+                  setShowLayerMenu(false);
+                }
+              }}
+              onPointerCancel={() => {
+                layerDragRef.current = null;
+                setLayerDragY(0);
+              }}
+              className="px-4 pt-2.5 pb-2.5 shrink-0 select-none touch-none cursor-grab active:cursor-grabbing border-b border-zinc-100"
+            >
+              <div className="w-10 h-1 rounded-full bg-zinc-300 mx-auto mb-2" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-extrabold text-zinc-900">
+                  Tampilan &amp; Layer Peta
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowLayerMenu(false)}
+                  className="px-2.5 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 text-[11px] font-bold text-zinc-700"
+                >
+                  Selesai
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 pt-3 space-y-3.5">
+
+          <div className="space-y-1.5">
+            <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
+              Gaya Peta
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: "voyager", label: "Bersih", icon: Sun },
+                  { id: "liberty", label: "Detail", icon: MapIcon },
+                  { id: "fiord", label: "Malam", icon: Moon },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => {
+                const active = mapTheme === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setMapTheme(id)}
+                    className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl border text-xs font-bold transition ${
+                      active
+                        ? "bg-zinc-900 border-zinc-900 text-white"
+                        : "bg-[#FAF9F7] border-zinc-200 text-zinc-700"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
+              Overlay &amp; Fitur Peta
+            </div>
+            <div className="grid grid-cols-2 gap-2">
               <button
-                key={id}
                 type="button"
-                onClick={() => setMapTheme(id)}
-                title={`Peta ${label}`}
-                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition ${
-                  active
-                    ? "bg-zinc-900 text-white"
-                    : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                onClick={() => setShowVehicles((v) => !v)}
+                className={`p-2.5 rounded-xl border text-left transition ${
+                  showVehicles
+                    ? "bg-emerald-50 border-emerald-400 text-emerald-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700"
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span className="hidden lg:inline">{label}</span>
+                <div className="flex items-center justify-between gap-1 text-xs font-extrabold">
+                  <span className="inline-flex items-center gap-1">
+                    <Play className="w-3 h-3 fill-current" />
+                    Armada
+                  </span>
+                  <span className="text-[10px]">
+                    {showVehicles ? "ON" : "OFF"}
+                  </span>
+                </div>
+                <div className="text-[10px] opacity-75 mt-0.5">
+                  Simulasi jadwal live
+                </div>
               </button>
-            );
-          })}
-        </div>
 
-        {/* 3D + Animated Fleet + Speed + Compass Strip */}
+              {showVehicles ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSimSpeed((prev) =>
+                      prev === 1 ? 5 : prev === 5 ? 10 : 1
+                    )
+                  }
+                  className="p-2.5 rounded-xl border bg-[#FAF9F7] border-zinc-200 text-zinc-800 text-left transition"
+                >
+                  <div className="flex items-center justify-between gap-1 text-xs font-extrabold">
+                    <span className="inline-flex items-center gap-1">
+                      <Gauge className="w-3.5 h-3.5 text-zinc-600" />
+                      Kecepatan
+                    </span>
+                    <span className="tabular-nums text-emerald-700">
+                      {simSpeed}×
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-zinc-500 mt-0.5">
+                    Ketuk: 1× / 5× / 10×
+                  </div>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCompassReset}
+                  className="p-2.5 rounded-xl border bg-[#FAF9F7] border-zinc-200 text-zinc-800 text-left transition"
+                >
+                  <div className="flex items-center gap-1 text-xs font-extrabold">
+                    <Compass className="w-3.5 h-3.5 text-zinc-600" />
+                    Reset Peta
+                  </div>
+                  <div className="text-[10px] text-zinc-500 mt-0.5">
+                    Kembali ke Jabodetabek
+                  </div>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowAllGtfs((v) => !v)}
+                className={`p-2.5 rounded-xl border text-left transition ${
+                  showAllGtfs
+                    ? "bg-teal-50 border-teal-400 text-teal-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-xs font-extrabold">
+                  <span className="inline-flex items-center gap-1">
+                    <Route className="w-3.5 h-3.5" />
+                    241 Rute
+                  </span>
+                  <span className="text-[10px]">
+                    {gtfsLoading && showAllGtfs
+                      ? "..."
+                      : showAllGtfs
+                      ? "ON"
+                      : "OFF"}
+                  </span>
+                </div>
+                <div className="text-[10px] opacity-75 mt-0.5">
+                  Mikrotrans &amp; Non-BRT
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLayerMenu(false);
+                  setAnalysisMode("density");
+                }}
+                className="p-2.5 rounded-xl border bg-orange-50/80 border-orange-300 text-orange-950 text-left transition"
+              >
+                <div className="flex items-center justify-between gap-1 text-xs font-extrabold">
+                  <span className="inline-flex items-center gap-1">
+                    <Flame className="w-3.5 h-3.5 text-orange-600" />
+                    Analisis
+                  </span>
+                  <span className="text-[10px] text-orange-700">Buka →</span>
+                </div>
+                <div className="text-[10px] text-orange-900/75 mt-0.5">
+                  Kepadatan &amp; Jarak Jalan
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowWeatherAnim((v) => !v)}
+                className={`col-span-2 p-2.5 rounded-xl border text-left transition ${
+                  showWeatherAnim && activeWeatherEffect !== "none"
+                    ? "bg-sky-50 border-sky-300 text-sky-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CloudRain className="w-3.5 h-3.5 text-sky-700" />
+                    Animasi Cuaca Peta
+                  </span>
+                  <span className="text-[10px]">
+                    {showWeatherAnim
+                      ? activeWeatherEffect !== "none"
+                        ? `${weatherLabel ?? "Hujan"} · ON`
+                        : `${weatherLabel ?? "Cerah"} · Auto`
+                      : "OFF"}
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            {onSwitchToSchematic && (
+              <div className="flex items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLayerMenu(false);
+                    onSwitchToSchematic();
+                  }}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#FAF9F7] border border-zinc-200 text-xs font-bold text-zinc-800"
+                >
+                  <Network className="w-3.5 h-3.5" />
+                  Buka Diagram Skematik Rel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLayerMenu(false);
+                    handleCompassReset();
+                  }}
+                  className="inline-flex items-center justify-center gap-1 py-2 px-3 rounded-xl bg-[#FAF9F7] border border-zinc-200 text-xs font-bold text-zinc-700"
+                  title="Reset tampilan Jabodetabek"
+                >
+                  <Compass className="w-3.5 h-3.5" />
+                  Reset
+                </button>
+              </div>
+            )}
+          </div>
+
+          {onToggleMode && (
+            <div className="space-y-1.5 pt-1 border-t border-zinc-100">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
+                  Filter Moda ({visibleModes.length}/{MODE_ORDER.length} Aktif)
+                </span>
+                {onResetModes && visibleModes.length < MODE_ORDER.length && (
+                  <button
+                    type="button"
+                    onClick={onResetModes}
+                    className="text-[10.5px] font-bold text-emerald-700 hover:underline"
+                  >
+                    Aktifkan Semua
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {MODE_ORDER.map((m) => {
+                  const meta = MODE_META[m];
+                  const enabled = visibleModes.includes(m);
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => onToggleMode(m)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${
+                        enabled
+                          ? "bg-white border-zinc-900 text-zinc-900 shadow-xs"
+                          : "bg-zinc-50 border-zinc-200 text-zinc-400"
+                      }`}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{
+                          backgroundColor: enabled ? meta.color : "#d4d4d8",
+                        }}
+                      />
+                      <span>{meta.shortLabel}</span>
+                      {enabled && (
+                        <Check className="w-3 h-3 text-zinc-700 shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Desktop (>= md): Ultra-clean 1-row action bar (3D + Layer & Analisis + Compass) with unified Popover */}
+      <div className="hidden md:flex absolute top-[54px] right-3 z-20 flex-col items-end gap-1.5">
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setIs3D((v) => !v)}
+            onClick={() => {
+              if (is3D && followingIdRef.current) {
+                stopFollowingVehicle(true);
+              } else {
+                setIs3D((v) => !v);
+              }
+            }}
             title="Mode Gedung 3D & Perspektif"
             aria-pressed={is3D}
             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-extrabold transition ${
               is3D
                 ? "bg-zinc-900 border-zinc-900 text-white"
-                : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-700 hover:border-zinc-900"
+                : "bg-white border-zinc-200 text-zinc-800 hover:border-zinc-900"
             }`}
           >
             <Box className="w-3.5 h-3.5" />
@@ -2861,169 +3335,380 @@ function TransitMap({
 
           <button
             type="button"
-            onClick={() => setShowVehicles((v) => !v)}
-            title="Animasi Armada KRL/MRT/LRT/TJ (Simulasi Jadwal)"
-            aria-pressed={showVehicles}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-bold transition ${
-              showVehicles
-                ? "bg-emerald-700 border-emerald-700 text-white"
-                : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-700 hover:border-zinc-900"
+            onClick={() => setShowLayerMenu((v) => !v)}
+            title="Gaya Peta, Animasi Armada, 241 Rute GTFS & Analisis Heatmap"
+            aria-expanded={showLayerMenu}
+            className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border shadow-sm text-[11px] font-extrabold transition ${
+              showLayerMenu
+                ? "bg-zinc-900 border-zinc-900 text-white"
+                : "bg-white border-zinc-200 text-zinc-800 hover:border-zinc-900"
             }`}
           >
-            <Play className="w-3 h-3 fill-current" />
-            <span>Armada</span>
+            <Layers className="w-3.5 h-3.5" />
+            <span>Layer &amp; Analisis</span>
+            <ChevronDown
+              className={`w-3 h-3 transition-transform ${
+                showLayerMenu ? "rotate-180" : ""
+              }`}
+            />
+            {(showAllGtfs || analysisMode !== "off") && !showLayerMenu && (
+              <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
+            )}
           </button>
-        </div>
-
-        {/* 241 GTFS Overlay + Analisis Heatmap Strip */}
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setShowAllGtfs((v) => !v)}
-            title="Tampilkan seluruh 241 rute Mikrotrans JAK, Non-BRT & Royaltrans di peta"
-            aria-pressed={showAllGtfs}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-bold transition ${
-              showAllGtfs
-                ? "bg-teal-700 border-teal-700 text-white"
-                : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-700 hover:border-zinc-900"
-            }`}
-          >
-            <Route className="w-3.5 h-3.5" />
-            <span>{gtfsLoading && showAllGtfs ? "Muat..." : "241 Rute"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              setAnalysisMode((prev) => (prev === "off" ? "density" : "off"))
-            }
-            title="Analisis Peta: Kepadatan Layanan & Jarak Jalan ke Halte"
-            aria-pressed={analysisMode !== "off"}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-bold transition ${
-              analysisMode !== "off"
-                ? "bg-orange-600 border-orange-600 text-white"
-                : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-700 hover:border-zinc-900"
-            }`}
-          >
-            <Flame className="w-3.5 h-3.5" />
-            <span>Analisis</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1">
-          {showVehicles && (
-            <button
-              type="button"
-              onClick={() =>
-                setSimSpeed((prev) => (prev === 1 ? 5 : prev === 5 ? 10 : 1))
-              }
-              title="Kecepatan simulasi jadwal armada (1× / 5× / 10×)"
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-xl bg-white/95 backdrop-blur border border-zinc-200 hover:border-zinc-900 shadow-sm text-[11px] font-extrabold text-zinc-800 tabular-nums transition"
-            >
-              <Gauge className="w-3.5 h-3.5 text-zinc-500" />
-              <span>{simSpeed}×</span>
-            </button>
-          )}
 
           <button
             type="button"
             onClick={handleCompassReset}
             title="Luruskan arah Utara / Reset tampilan Jabodetabek"
-            className="p-2 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl shadow-sm hover:border-zinc-900 text-zinc-700 transition"
+            className="p-1.5 bg-white border border-zinc-200 rounded-xl shadow-sm hover:border-zinc-900 text-zinc-700 transition"
           >
             <Compass className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Desktop Unified Layer, Style, Fleet & Analisis Popover */}
+        {showLayerMenu && (
+          <div className="w-[272px] bg-white border border-zinc-200 rounded-2xl shadow-xl p-3 space-y-3 text-xs">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
+                  Gaya Peta
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowLayerMenu(false)}
+                  aria-label="Tutup panel layer"
+                  className="p-0.5 rounded text-zinc-400 hover:text-zinc-900"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: "voyager", label: "Bersih", icon: Sun },
+                    { id: "liberty", label: "Detail", icon: MapIcon },
+                    { id: "fiord", label: "Malam", icon: Moon },
+                  ] as const
+                ).map(({ id, label, icon: Icon }) => {
+                  const active = mapTheme === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setMapTheme(id)}
+                      className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition ${
+                        active
+                          ? "bg-zinc-900 text-white"
+                          : "bg-[#F6F5F1] text-zinc-700 hover:bg-zinc-200/70"
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-zinc-100">
+              <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
+                Overlay Peta
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowVehicles((v) => !v)}
+                  className={`flex-1 flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
+                    showVehicles
+                      ? "bg-emerald-50 border-emerald-300 text-emerald-950"
+                      : "bg-[#FAF9F7] border-zinc-200 text-zinc-700 hover:border-zinc-400"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Play className="w-3 h-3 fill-current" />
+                    Animasi Armada
+                  </span>
+                  <span
+                    className={`text-[10px] font-extrabold ${
+                      showVehicles ? "text-emerald-700" : "text-zinc-400"
+                    }`}
+                  >
+                    {showVehicles ? "ON" : "OFF"}
+                  </span>
+                </button>
+                {showVehicles && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSimSpeed((prev) =>
+                        prev === 1 ? 5 : prev === 5 ? 10 : 1
+                      )
+                    }
+                    title="Kecepatan simulasi jadwal (1× / 5× / 10×)"
+                    className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#FAF9F7] border border-zinc-200 hover:border-zinc-900 text-[11px] font-extrabold text-zinc-800 tabular-nums transition"
+                  >
+                    <Gauge className="w-3.5 h-3.5 text-zinc-500" />
+                    {simSpeed}×
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowAllGtfs((v) => !v)}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
+                  showAllGtfs
+                    ? "bg-teal-50 border-teal-300 text-teal-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700 hover:border-zinc-400"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Route className="w-3.5 h-3.5" />
+                  241 Rute Mikrotrans &amp; Non-BRT
+                </span>
+                <span
+                  className={`text-[10px] font-extrabold ${
+                    showAllGtfs ? "text-teal-700" : "text-zinc-400"
+                  }`}
+                >
+                  {gtfsLoading && showAllGtfs
+                    ? "Muat..."
+                    : showAllGtfs
+                    ? "ON"
+                    : "OFF"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowWeatherAnim((v) => !v)}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
+                  showWeatherAnim && activeWeatherEffect !== "none"
+                    ? "bg-sky-50 border-sky-300 text-sky-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700 hover:border-zinc-400"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <CloudRain className="w-3.5 h-3.5 text-sky-700" />
+                  Animasi Cuaca Real-Time
+                </span>
+                <span
+                  className={`text-[10px] font-extrabold ${
+                    showWeatherAnim && activeWeatherEffect !== "none"
+                      ? "text-sky-700"
+                      : "text-zinc-500"
+                  }`}
+                >
+                  {showWeatherAnim
+                    ? activeWeatherEffect !== "none"
+                      ? "Hujan"
+                      : "Auto"
+                    : "OFF"}
+                </span>
+              </button>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-zinc-100">
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
+                  Analisis Heatmap
+                </span>
+                {analysisMode !== "off" && (
+                  <button
+                    type="button"
+                    onClick={() => setAnalysisMode("off")}
+                    className="text-[10.5px] font-bold text-red-600 hover:underline"
+                  >
+                    Matikan
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnalysisMode((prev) =>
+                      prev === "density" ? "off" : "density"
+                    );
+                    setShowLayerMenu(false);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border text-[11px] font-bold transition ${
+                    analysisMode === "density"
+                      ? "bg-orange-600 border-orange-600 text-white"
+                      : "bg-orange-50/70 border-orange-200 text-orange-950 hover:border-orange-400"
+                  }`}
+                >
+                  <Flame className="w-3.5 h-3.5" />
+                  Kepadatan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnalysisMode((prev) =>
+                      prev === "walk" ? "off" : "walk"
+                    );
+                    setShowLayerMenu(false);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border text-[11px] font-bold transition ${
+                    analysisMode === "walk"
+                      ? "bg-orange-600 border-orange-600 text-white"
+                      : "bg-[#FAF9F7] border-zinc-200 text-zinc-800 hover:border-zinc-400"
+                  }`}
+                >
+                  <MapPin className="w-3.5 h-3.5" />
+                  Jarak Jalan
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Selected Simulated Vehicle Info, Chase Camera & Live Stops Timeline Panel */}
+      {/* Selected Simulated Vehicle Info, Chase Camera & Live Stops Timeline Panel (Swipeable on Mobile!) */}
       {selectedVehicle && (
         <div
-          className={`fixed md:absolute bottom-[56px] md:top-[214px] md:bottom-[130px] left-0 right-0 md:left-auto md:right-3 md:w-[254px] xl:w-[296px] ${
-            mobileVehicleExpanded ? "max-h-[54dvh]" : "max-h-none"
-          } md:max-h-none z-40 md:z-30 bg-white/98 md:bg-white/95 backdrop-blur border-t md:border border-zinc-200 rounded-t-2xl md:rounded-2xl shadow-2xl md:shadow-xl p-3 flex flex-col gap-2 overflow-hidden`}
+          style={
+            vehicleDragY !== 0
+              ? { transform: `translateY(${vehicleDragY}px)` }
+              : undefined
+          }
+          className={`fixed md:absolute bottom-[56px] md:top-[106px] md:bottom-[130px] left-0 right-0 md:left-auto md:right-3 md:w-[254px] xl:w-[296px] ${
+            mobileVehicleExpanded ? "max-h-[56dvh]" : "max-h-none"
+          } md:max-h-none z-40 md:z-30 bg-white border-t md:border border-zinc-200 rounded-t-3xl md:rounded-2xl shadow-2xl md:shadow-xl p-3 flex flex-col gap-2 overflow-hidden ${
+            vehicleDragY === 0 ? "transition-transform duration-200 ease-out" : ""
+          }`}
         >
-          {/* Mobile Subtle Grabber Indicator */}
-          <div className="md:hidden w-10 h-1 rounded-full bg-zinc-300 mx-auto -mt-0.5 shrink-0" />
+          {/* Swipeable Mobile Grabber + Header */}
+          <div
+            onPointerDown={(e) => {
+              if (typeof window !== "undefined" && window.innerWidth >= 768) return;
+              if ((e.target as HTMLElement).closest("button")) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              vehicleDragRef.current = {
+                startY: e.clientY,
+                startTime: Date.now(),
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!vehicleDragRef.current) return;
+              const rawDy = e.clientY - vehicleDragRef.current.startY;
+              const clamped = mobileVehicleExpanded
+                ? Math.max(0, rawDy)
+                : Math.max(-72, rawDy);
+              setVehicleDragY(clamped);
+            }}
+            onPointerUp={(e) => {
+              if (!vehicleDragRef.current) return;
+              const dy = e.clientY - vehicleDragRef.current.startY;
+              const dt = Math.max(
+                1,
+                Date.now() - vehicleDragRef.current.startTime
+              );
+              const velocity = dy / dt;
+              vehicleDragRef.current = null;
+              setVehicleDragY(0);
 
-          {/* Header */}
-          <div className="flex items-start justify-between gap-2 shrink-0">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-extrabold text-white"
-                  style={{ backgroundColor: selectedVehicle.color }}
-                >
-                  <TrainFront className="w-3 h-3" />
-                  {selectedVehicle.lineCode}
-                </span>
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900">
-                  Simulasi Jadwal
-                </span>
-              </div>
-              <div className="text-xs font-extrabold text-zinc-900 mt-1 truncate">
-                {selectedVehicle.lineName}
-              </div>
-              {mobileVehicleExpanded && (
-                <>
-                  <div className="text-[10.5px] font-semibold text-zinc-500 truncate">
-                    {selectedVehicle.fleetLabel}
-                  </div>
-                  <div className="text-[11px] text-zinc-600 truncate">
-                    Arah {selectedVehicle.destinationName}
-                  </div>
-                </>
-              )}
-              {!mobileVehicleExpanded && (
-                <div className="hidden md:block">
-                  <div className="text-[10.5px] font-semibold text-zinc-500 truncate">
-                    {selectedVehicle.fleetLabel}
-                  </div>
-                  <div className="text-[11px] text-zinc-600 truncate">
-                    Arah {selectedVehicle.destinationName}
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setMobileVehicleExpanded((v) => !v)}
-                aria-label={
-                  mobileVehicleExpanded
-                    ? "Ringkas info armada"
-                    : "Perluas info armada"
+              if (mobileVehicleExpanded) {
+                if (dy > 145 || velocity > 0.72) {
+                  closeVehiclePanel();
+                } else if (dy > 38 || velocity > 0.28) {
+                  setMobileVehicleExpanded(false);
                 }
-                className="md:hidden inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 text-[10.5px] font-bold text-zinc-700"
-              >
-                {mobileVehicleExpanded ? (
+              } else {
+                if (dy < -32 || velocity < -0.28) {
+                  setMobileVehicleExpanded(true);
+                } else if (dy > 44 || velocity > 0.3) {
+                  closeVehiclePanel();
+                }
+              }
+            }}
+            onPointerCancel={() => {
+              vehicleDragRef.current = null;
+              setVehicleDragY(0);
+            }}
+            className="shrink-0 select-none touch-none md:touch-auto cursor-grab md:cursor-default active:cursor-grabbing"
+          >
+            {/* Mobile Grabber Handle (swipe up/down or tap to toggle) */}
+            <div
+              onClick={() => setMobileVehicleExpanded((v) => !v)}
+              className="md:hidden pt-0.5 pb-2 -mt-1 flex flex-col items-center gap-0.5"
+            >
+              <div className="w-10 h-1 rounded-full bg-zinc-300" />
+            </div>
+
+            {/* Header */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-extrabold text-white"
+                    style={{ backgroundColor: selectedVehicle.color }}
+                  >
+                    <TrainFront className="w-3 h-3" />
+                    {selectedVehicle.lineCode}
+                  </span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900">
+                    Simulasi Jadwal
+                  </span>
+                </div>
+                <div className="text-xs font-extrabold text-zinc-900 mt-1 truncate">
+                  {selectedVehicle.lineName}
+                </div>
+                {mobileVehicleExpanded && (
                   <>
-                    <ChevronDown className="w-3.5 h-3.5" />
-                    <span>Ringkas</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronUp className="w-3.5 h-3.5" />
-                    <span>Detail</span>
+                    <div className="text-[10.5px] font-semibold text-zinc-500 truncate">
+                      {selectedVehicle.fleetLabel}
+                    </div>
+                    <div className="text-[11px] text-zinc-600 truncate">
+                      Arah {selectedVehicle.destinationName}
+                    </div>
                   </>
                 )}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedVehicle(null);
-                  setFollowingVehicleId(null);
-                  chaseBearingRef.current = null;
-                  mapRef.current?.easeTo({
-                    padding: { top: 0, bottom: 0, left: 0, right: 0 },
-                    duration: 280,
-                  });
-                }}
-                aria-label="Tutup info armada"
-                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 shrink-0"
-              >
-                <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
-              </button>
+                {!mobileVehicleExpanded && (
+                  <div className="hidden md:block">
+                    <div className="text-[10.5px] font-semibold text-zinc-500 truncate">
+                      {selectedVehicle.fleetLabel}
+                    </div>
+                    <div className="text-[11px] text-zinc-600 truncate">
+                      Arah {selectedVehicle.destinationName}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileVehicleExpanded((v) => !v)}
+                  aria-label={
+                    mobileVehicleExpanded
+                      ? "Ringkas info armada"
+                      : "Perluas info armada"
+                  }
+                  className="md:hidden inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 text-[10.5px] font-bold text-zinc-700"
+                >
+                  {mobileVehicleExpanded ? (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                      <span>Ringkas</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5" />
+                      <span>Detail</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={closeVehiclePanel}
+                  aria-label="Tutup info armada"
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 shrink-0"
+                >
+                  <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -3033,13 +3718,12 @@ function TransitMap({
               type="button"
               onClick={() => {
                 if (followingVehicleId === selectedVehicle.id) {
-                  setFollowingVehicleId(null);
-                  chaseBearingRef.current = null;
-                  mapRef.current?.easeTo({
-                    padding: { top: 0, bottom: 0, left: 0, right: 0 },
-                    duration: 300,
-                  });
+                  stopFollowingVehicle(true);
                 } else {
+                  preFollowStateRef.current = {
+                    was3D: is3DRef.current,
+                    zoom: mapRef.current?.getZoom() ?? 13.5,
+                  };
                   followGraceUntilRef.current = performance.now() + 720;
                   followingIdRef.current = selectedVehicle.id;
                   chaseBearingRef.current = selectedVehicle.bearing;
@@ -3093,10 +3777,9 @@ function TransitMap({
             <button
               type="button"
               onClick={() => {
-                setSelectedVehicle(null);
-                setFollowingVehicleId(null);
-                chaseBearingRef.current = null;
-                onSelectLineRef.current(selectedVehicle.lineId);
+                const lineId = selectedVehicle.lineId;
+                closeVehiclePanel();
+                onSelectLineRef.current(lineId);
               }}
               className="px-2.5 py-2 md:py-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-800 transition shrink-0"
             >
@@ -3243,24 +3926,71 @@ function TransitMap({
         </div>
       )}
 
-      {/* Floating Analisis Mode Card (Kepadatan Layanan & Jarak Jalan ke Halte) */}
+      {/* Floating Analisis Mode Card — Sleek Swipe-Down Bottom Drawer on Mobile (70% heatmap visible!), Floating Left Card on Desktop */}
       {analysisMode !== "off" && (
-        <div className="absolute top-[102px] md:top-auto md:bottom-[86px] left-2.5 right-2.5 md:left-3 md:right-auto md:w-[292px] z-20 bg-white/95 backdrop-blur border border-zinc-200 rounded-2xl shadow-lg p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Flame className="w-4 h-4 text-orange-600 shrink-0" />
-              <span className="text-xs font-extrabold text-zinc-900">
-                Analisis Peta Transum
-              </span>
+        <div
+          style={
+            analysisDragY > 0
+              ? { transform: `translateY(${analysisDragY}px)` }
+              : undefined
+          }
+          className={`fixed md:absolute bottom-[56px] md:bottom-[86px] left-0 right-0 md:left-3 md:right-auto md:w-[292px] z-40 md:z-20 bg-white border-t md:border border-zinc-200 rounded-t-3xl md:rounded-2xl shadow-2xl md:shadow-lg p-3.5 md:p-3 space-y-2.5 ${
+            analysisDragY === 0 ? "transition-transform duration-200 ease-out" : ""
+          }`}
+        >
+          <div
+            onPointerDown={(e) => {
+              if (typeof window !== "undefined" && window.innerWidth >= 768) return;
+              if ((e.target as HTMLElement).closest("button")) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              analysisDragRef.current = {
+                startY: e.clientY,
+                startTime: Date.now(),
+              };
+            }}
+            onPointerMove={(e) => {
+              if (!analysisDragRef.current) return;
+              const dy = Math.max(0, e.clientY - analysisDragRef.current.startY);
+              setAnalysisDragY(dy);
+            }}
+            onPointerUp={(e) => {
+              if (!analysisDragRef.current) return;
+              const dy = Math.max(0, e.clientY - analysisDragRef.current.startY);
+              const dt = Math.max(
+                1,
+                Date.now() - analysisDragRef.current.startTime
+              );
+              const velocity = dy / dt;
+              analysisDragRef.current = null;
+              setAnalysisDragY(0);
+              if (dy > 55 || velocity > 0.35) {
+                setAnalysisMode("off");
+              }
+            }}
+            onPointerCancel={() => {
+              analysisDragRef.current = null;
+              setAnalysisDragY(0);
+            }}
+            className="select-none touch-none md:touch-auto cursor-grab md:cursor-default active:cursor-grabbing"
+          >
+            <div className="md:hidden w-10 h-1 rounded-full bg-zinc-300 mx-auto mb-2" />
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Flame className="w-4 h-4 text-orange-600 shrink-0" />
+                <span className="text-xs font-extrabold text-zinc-900">
+                  Analisis Peta Transum
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAnalysisMode("off")}
+                aria-label="Tutup analisis peta"
+                className="px-2 py-0.5 md:p-1 rounded-lg bg-[#F6F5F1] md:bg-transparent text-[11px] font-bold text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100"
+              >
+                <span className="md:hidden">Selesai</span>
+                <X className="hidden md:block w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setAnalysisMode("off")}
-              aria-label="Tutup analisis peta"
-              className="p-1 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
           </div>
 
           <div className="grid grid-cols-2 gap-1 bg-[#F6F5F1] p-1 rounded-xl border border-zinc-200">
@@ -3297,7 +4027,25 @@ function TransitMap({
                   <span>Banyak rute &amp; hub</span>
                 </div>
               </div>
-              <div className="space-y-1 pt-0.5">
+              {/* Mobile: compact 1-row horizontal hub chips so 70% heatmap stays visible; Desktop: full vertical list */}
+              <div className="md:hidden no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {topDensityHubs.map((hub) => (
+                  <button
+                    key={hub.id}
+                    type="button"
+                    onClick={() => jumpToArea([hub.lng, hub.lat], 14.2)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#F6F5F1] border border-zinc-200 text-[11px] shrink-0"
+                  >
+                    <span className="font-bold text-zinc-800">
+                      {hub.name.replace(/^(Hub |Stasiun Sentral |Kawasan )/i, "")}
+                    </span>
+                    <span className="font-extrabold text-red-700 tabular-nums">
+                      {hub.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <div className="hidden md:block space-y-1 pt-0.5">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                   Hub Paling Padat (Klik untuk fokus)
                 </div>
@@ -3358,7 +4106,7 @@ function TransitMap({
                   <span className="text-right">10–20 mnt</span>
                 </div>
               </div>
-              <p className="text-[10.5px] text-zinc-500 leading-snug">
+              <p className="hidden md:block text-[10.5px] text-zinc-500 leading-snug">
                 Area tanpa warna berjarak &gt;20 menit jalan kaki dari{" "}
                 {walkScope === "rail"
                   ? "stasiun KRL/MRT/LRT/KA Bandara."
@@ -3369,9 +4117,9 @@ function TransitMap({
         </div>
       )}
 
-      {/* Subtle Zoom Level Indicator (Desktop cleanly stacked right above +/- zoom buttons) */}
+      {/* Subtle Zoom Level Indicator (Zero React re-renders via direct DOM ref) */}
       <div className="hidden md:flex items-center gap-1.5 absolute bottom-[88px] right-3 z-10 px-2 py-1 rounded-lg bg-zinc-900/85 text-white text-[10.5px] font-bold tabular-nums pointer-events-none shadow-sm">
-        <span>Zoom {currentZoom.toFixed(1)}</span>
+        <span ref={zoomTextRef}>Zoom {QUICK_AREAS[0].zoom.toFixed(1)}</span>
         {is3D && <span className="text-emerald-400">· 3D</span>}
         {showVehicles && (
           <span className="text-amber-300">· Sim {simSpeed}×</span>
@@ -3381,7 +4129,7 @@ function TransitMap({
       {/* Bottom-left Quick Area Focus & Collapsible Legend (1 sleek row above attribution) */}
       <div className="hidden md:flex flex-col items-start gap-1.5 absolute bottom-9 left-3 right-14 z-10 pointer-events-none">
         {showLegend && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl px-3 py-1.5 shadow-sm text-[11px] text-zinc-600 pointer-events-auto max-w-full">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-white border border-zinc-200 rounded-xl px-3 py-1.5 shadow-sm text-[11px] text-zinc-600 pointer-events-auto max-w-full">
             <span className="inline-flex items-center gap-1.5">
               <span className="w-4 h-1 rounded-full bg-zinc-800" />
               Rel / BRT
@@ -3402,7 +4150,7 @@ function TransitMap({
         )}
 
         <div className="flex flex-wrap items-center gap-1.5 pointer-events-auto max-w-full">
-          <div className="flex flex-wrap items-center gap-0.5 bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm">
+          <div className="flex flex-wrap items-center gap-0.5 bg-white border border-zinc-200 rounded-xl p-1 shadow-sm">
             {QUICK_AREAS.map((area) => (
               <button
                 key={area.label}
@@ -3421,7 +4169,7 @@ function TransitMap({
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-semibold transition ${
               showLegend
                 ? "bg-zinc-900 border-zinc-900 text-white"
-                : "bg-white/95 backdrop-blur border-zinc-200 text-zinc-700 hover:border-zinc-400 hover:text-zinc-900"
+                : "bg-white border-zinc-200 text-zinc-700 hover:border-zinc-400 hover:text-zinc-900"
             }`}
             title="Tampilkan atau sembunyikan legenda garis peta"
           >

@@ -19,6 +19,7 @@ import {
   Coffee,
   CreditCard,
   ExternalLink,
+  Flame,
   Footprints,
   GraduationCap,
   HelpCircle,
@@ -28,6 +29,7 @@ import {
   LocateFixed,
   Map as MapIcon,
   MapPin,
+  Menu,
   Moon,
   Navigation,
   Network,
@@ -37,7 +39,9 @@ import {
   RefreshCw,
   Repeat,
   Route as RouteIcon,
+  Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sun,
   TrainFront,
   Trash2,
@@ -133,11 +137,13 @@ const SchematicRailMap = dynamic(() => import("./SchematicRailMap"), {
   ),
 });
 
-const LiveReportsBoard = dynamic(() => import("./LiveReportsBoard"), {
+import type { LiveSubTab } from "./LiveDashboardPanel";
+
+const LiveDashboardPanel = dynamic(() => import("./LiveDashboardPanel"), {
   ssr: false,
   loading: () => (
-    <div className="rounded-xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500">
-      Memuat papan laporan kondisi lapangan...
+    <div className="rounded-2xl border border-zinc-200 bg-white p-4 text-xs text-zinc-500">
+      Memuat pusat informasi live Jabodetabek...
     </div>
   ),
 });
@@ -242,7 +248,7 @@ function WeatherIcon({
 
 export default function JaboTransitApp() {
   const [activeTab, setActiveTab] = useState<SidebarTab>("route");
-  const [mobileSheet, setMobileSheet] = useState<MobileSheetState>("half");
+  const [mobileSheet, setMobileSheet] = useState<MobileSheetState>("peek");
   const [dragHeightPx, setDragHeightPx] = useState<number | null>(null);
   const dragStartRef = useRef<{
     startY: number;
@@ -261,7 +267,16 @@ export default function JaboTransitApp() {
   const [mapViewMode, setMapViewMode] = useState<"geo" | "schematic">("geo");
   const [hasOpenedSchematic, setHasOpenedSchematic] = useState(false);
   const [hasSelectedVehicle, setHasSelectedVehicle] = useState(false);
+  const [hasMapOverlay, setHasMapOverlay] = useState(false);
+  const [openAnalysisNonce, setOpenAnalysisNonce] = useState(0);
+  const [openLayersNonce, setOpenLayersNonce] = useState(0);
+  const [clearOverlaysNonce, setClearOverlaysNonce] = useState(0);
   const [clearVehicleNonce, setClearVehicleNonce] = useState(0);
+  const [showRouteOptions, setShowRouteOptions] = useState(false);
+  const [stationDragY, setStationDragY] = useState(0);
+  const stationDragRef = useRef<{ startY: number; startTime: number } | null>(
+    null
+  );
   const [waypoints, setWaypoints] = useState<Array<LocationPoint | null>>([
     null,
     null,
@@ -676,8 +691,15 @@ export default function JaboTransitApp() {
     );
   }, [routes, liveReports, nowMs]);
 
+  const [liveSubTabReq, setLiveSubTabReq] = useState<{
+    tab: LiveSubTab;
+    openForm?: boolean;
+    nonce: number;
+  } | null>(null);
+
   const handleOpenLiveReports = useCallback(() => {
     setActiveTab("live");
+    setLiveSubTabReq({ tab: "laporan", openForm: false, nonce: Date.now() });
     setMobileSheet("half");
   }, []);
 
@@ -902,6 +924,23 @@ export default function JaboTransitApp() {
     }
   }, []);
 
+  const handleOverlayStateChange = useCallback((hasOverlay: boolean) => {
+    setHasMapOverlay(hasOverlay);
+    if (hasOverlay) {
+      setSelectedStationId(null);
+      setIsNavigating(false);
+      setMobileSheet("peek");
+    }
+  }, []);
+
+  const handleResetModes = useCallback(() => {
+    setVisibleModes([...MODE_ORDER]);
+  }, []);
+
+  const handleMobileGpsFocus = useCallback(() => {
+    handleRequestGps(0);
+  }, [handleRequestGps]);
+
   const handleSelectLineFromMap = useCallback((lineId: string) => {
     setSelectedLineId(lineId);
     setActiveTab("lines");
@@ -984,10 +1023,10 @@ export default function JaboTransitApp() {
 
   const mobileSheetHeightClass =
     mobileSheet === "peek"
-      ? "h-[52px]"
+      ? "h-auto"
       : mobileSheet === "half"
-      ? "h-[50dvh]"
-      : "h-[82dvh]";
+      ? "h-[52dvh]"
+      : "h-[84dvh]";
 
   const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (typeof window === "undefined" || window.innerWidth >= 768) return;
@@ -1056,80 +1095,143 @@ export default function JaboTransitApp() {
 
   return (
     <div className="relative flex flex-col md:flex-row h-screen supports-[height:100dvh]:h-[100dvh] w-screen overflow-hidden bg-[#F6F5F1]">
-      {/* Desktop Left Sidebar / Mobile Swipeable Bottom Sheet (z-40 so full sheet sits cleanly above ALL map controls) */}
+      {/* Desktop Left Sidebar / Mobile Swipeable Bottom Sheet (Mutual Exclusion: hides when Station/Vehicle/Analisis/Layer is active) */}
       <aside
         ref={sheetRef}
         style={
           dragHeightPx !== null ? { height: `${dragHeightPx}px` } : undefined
         }
         className={`${
-          selectedStation || isNavigating || hasSelectedVehicle
+          selectedStation || isNavigating || hasSelectedVehicle || hasMapOverlay
             ? "hidden md:flex"
             : "flex"
-        } fixed md:static bottom-[56px] md:bottom-0 left-0 right-0 z-40 md:w-[360px] lg:w-[420px] md:h-full ${
+        } fixed md:static bottom-[56px] md:bottom-0 left-0 right-0 z-40 md:w-[360px] lg:w-[410px] md:h-full ${
           dragHeightPx === null ? mobileSheetHeightClass : ""
-        } md:max-h-none bg-white border-t md:border-t-0 md:border-r border-zinc-200 rounded-t-2xl md:rounded-none flex-col shadow-2xl md:shadow-none ${
+        } md:max-h-none bg-white border-t md:border-t-0 md:border-r border-zinc-200 rounded-t-3xl md:rounded-none flex-col shadow-2xl md:shadow-none ${
           dragHeightPx === null ? "transition-[height] duration-300 ease-out" : ""
         }`}
       >
-        {/* Mobile Swipeable Handle Bar with direct Open / Close controls */}
+        {/* Mobile Swipeable Handle Bar: compact quick-shortcuts strip when peeked, clean bar when open */}
         <div
           onPointerDown={handleSheetPointerDown}
           onPointerMove={handleSheetPointerMove}
           onPointerUp={handleSheetPointerUp}
           onPointerCancel={handleSheetPointerUp}
-          className="md:hidden w-full pt-2 pb-2 px-4 flex flex-col items-center justify-center shrink-0 border-b border-zinc-100 select-none touch-none cursor-grab active:cursor-grabbing"
+          className="md:hidden w-full pt-2 pb-2.5 px-3.5 flex flex-col items-center justify-center shrink-0 border-b border-zinc-100 select-none touch-none cursor-grab active:cursor-grabbing"
         >
-          <span className="w-10 h-1 rounded-full bg-zinc-300 mb-1.5" />
-          <div className="w-full flex items-center justify-between gap-2 text-[11px] font-bold text-zinc-800">
-            <button
-              type="button"
-              onClick={() =>
-                setMobileSheet((prev) => (prev === "peek" ? "half" : "peek"))
-              }
-              className="inline-flex items-center gap-1.5 min-w-0 text-left"
-            >
-              <TrainFront className="w-3.5 h-3.5 text-zinc-900 shrink-0" />
-              <span className="truncate">
-                {mobileSheet === "peek"
-                  ? "Ketuk / geser atas untuk cari rute"
-                  : `JaboTransit ${APP_VERSION_SHORT}`}
-              </span>
-            </button>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <Link
-                href="/bantuan"
-                title="Panduan, FAQ & Saran Komunitas"
-                aria-label="Panduan & Bantuan"
-                className="inline-flex items-center justify-center p-1 rounded-md bg-[#F6F5F1] border border-zinc-200 text-zinc-700"
+          <span className="w-10 h-1 rounded-full bg-zinc-300 mb-2" />
+          {mobileSheet === "peek" ? (
+            <div className="w-full space-y-2">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-extrabold text-zinc-900">
+                  Tujuan Cepat (1-Klik)
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <LiveVisitorBadge compact />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab("route");
+                      setMobileSheet("half");
+                    }}
+                    className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg bg-zinc-900 text-white text-[10.5px] font-bold"
+                  >
+                    <ChevronUp className="w-3 h-3" />
+                    Rute
+                  </button>
+                </div>
+              </div>
+              <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {savedPlaces.home && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDestPoint(savedPlaces.home!);
+                      setActiveTab("route");
+                      setSelectedRouteIndex(0);
+                      setMobileSheet("half");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-900 text-white text-[11px] font-bold shrink-0"
+                  >
+                    <Home className="w-3 h-3" />
+                    Rumah
+                  </button>
+                )}
+                {savedPlaces.work && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDestPoint(savedPlaces.work!);
+                      setActiveTab("route");
+                      setSelectedRouteIndex(0);
+                      setMobileSheet("half");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-100 text-zinc-800 text-[11px] font-bold shrink-0"
+                  >
+                    <Briefcase className="w-3 h-3" />
+                    Kantor
+                  </button>
+                )}
+                {POPULAR_DESTINATIONS.slice(0, 5).map((dest) => (
+                  <button
+                    key={dest.id}
+                    type="button"
+                    onClick={() => {
+                      const pt = destinationToLocationPoint(dest);
+                      setDestPoint(pt);
+                      setActiveTab("route");
+                      setSelectedRouteIndex(0);
+                      setMobileSheet("half");
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#F6F5F1] border border-zinc-200 text-zinc-800 text-[11px] font-bold shrink-0 active:scale-95 transition"
+                  >
+                    <MapPin className="w-3 h-3 text-red-600 shrink-0" />
+                    <span>{dest.name.split(" / ")[0]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="w-full flex items-center justify-between gap-2 text-[11px] font-bold text-zinc-800">
+              <button
+                type="button"
+                onClick={() => setMobileSheet("peek")}
+                className="inline-flex items-center gap-1.5 min-w-0 text-left"
               >
-                <HelpCircle className="w-3.5 h-3.5" />
-              </Link>
-              {mobileSheet !== "full" && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setMobileSheet(mobileSheet === "peek" ? "half" : "full")
-                  }
-                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-[#F6F5F1] border border-zinc-200 text-zinc-700 text-[10.5px] font-bold"
-                >
-                  <ChevronUp className="w-3.5 h-3.5" />
-                  {mobileSheet === "peek" ? "Buka" : "Penuh"}
-                </button>
-              )}
-              {mobileSheet !== "peek" && (
+                <TrainFront className="w-3.5 h-3.5 text-zinc-900 shrink-0" />
+                <span className="truncate">
+                  {activeTab === "route"
+                    ? "Cari Rute Multimoda"
+                    : activeTab === "lines"
+                    ? `Jalur & Stasiun (${TRANSIT_LINES.length})`
+                    : activeTab === "live"
+                    ? "Info Live & Cuaca"
+                    : `Tarif & Hub · ${APP_VERSION_SHORT}`}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {mobileSheet !== "full" && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileSheet("full")}
+                    className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 text-zinc-700 text-[10.5px] font-bold"
+                  >
+                    <ChevronUp className="w-3.5 h-3.5" />
+                    Penuh
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setMobileSheet("peek")}
-                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-zinc-900 text-white text-[10.5px] font-bold"
+                  className="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-lg bg-zinc-900 text-white text-[10.5px] font-bold"
                 >
                   <ChevronDown className="w-3.5 h-3.5" />
-                  Tutup
+                  Peta
                 </button>
-              )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Desktop Brand Header */}
@@ -1376,7 +1478,7 @@ export default function JaboTransitApp() {
                   </button>
                 </div>
 
-                {/* Quick Location, Map Pick & Multi-Stop controls */}
+                {/* Quick Location, Map Pick, Multi-Stop & Progressive Disclosure Options Toggle */}
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <button
                     type="button"
@@ -1405,17 +1507,58 @@ export default function JaboTransitApp() {
                       type="button"
                       onClick={addWaypoint}
                       title="Tambahkan titik singgah di tengah perjalanan"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 font-semibold text-zinc-700 hover:text-zinc-950 transition ml-auto"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 font-semibold text-zinc-700 hover:text-zinc-950 transition"
                     >
                       <Plus className="w-3 h-3 shrink-0" />
                       <span>
-                        Titik (
                         {WAYPOINT_BADGES[waypoints.length] ??
                           waypoints.length + 1}
-                        )
                       </span>
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setShowRouteOptions((v) => !v)}
+                    aria-expanded={
+                      showRouteOptions ||
+                      Boolean(originPoint && destPoint) ||
+                      timeMode === "custom" ||
+                      preferCovered
+                    }
+                    className={`ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-bold transition ${
+                      showRouteOptions ||
+                      timeMode === "custom" ||
+                      preferCovered ||
+                      priority !== "fastest"
+                        ? "bg-zinc-900 border-zinc-900 text-white"
+                        : liveStatus?.rainWarning
+                        ? "bg-amber-50 border-amber-300 text-amber-950"
+                        : "bg-white border-zinc-200 text-zinc-600 hover:border-zinc-400 hover:text-zinc-900"
+                    }`}
+                    title="Atur jam berangkat, prioritas rute & jalur teduh"
+                  >
+                    <SlidersHorizontal className="w-3 h-3" />
+                    <span>
+                      {priority === "cheapest"
+                        ? "Termurah"
+                        : priority === "least_transfers"
+                        ? "Minim Transit"
+                        : preferCovered
+                        ? "Teduh"
+                        : timeMode === "custom"
+                        ? customTimeStr
+                        : liveStatus?.rainWarning
+                        ? "Opsi · Hujan"
+                        : "Opsi"}
+                    </span>
+                    <ChevronDown
+                      className={`w-3 h-3 transition-transform ${
+                        showRouteOptions || Boolean(originPoint && destPoint)
+                          ? "rotate-180"
+                          : ""
+                      }`}
+                    />
+                  </button>
                 </div>
 
                 {gpsError && (
@@ -1425,6 +1568,12 @@ export default function JaboTransitApp() {
                   </div>
                 )}
 
+                {/* Progressive Disclosure: Show Time, Priority & Covered options automatically when route is active OR user toggles Opsi */}
+                {(showRouteOptions ||
+                  Boolean(originPoint && destPoint) ||
+                  timeMode === "custom" ||
+                  preferCovered) && (
+                  <>
                 {/* Departure Time Planner (Now vs Scheduled / Morning Promo / AMARI Night) */}
                 <div className="pt-2 border-t border-zinc-100 space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -1576,6 +1725,8 @@ export default function JaboTransitApp() {
                       : "Nonaktif"}
                   </span>
                 </button>
+                  </>
+                )}
               </div>
 
               {/* Active AMARI-Only Mode Banner */}
@@ -1601,42 +1752,34 @@ export default function JaboTransitApp() {
                   </div>
                 )}
 
-              {/* Route Results — Placed IMMEDIATELY below form so active route is visible above the fold */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                    Rekomendasi Perjalanan
-                  </h2>
-                  {routes.length > 0 && (
-                    <span className="text-[11px] font-semibold text-zinc-700 bg-zinc-200/70 px-2 py-0.5 rounded">
-                      {routes.length} pilihan
-                    </span>
-                  )}
-                </div>
-
-                {hasEmptyWaypoint || !originPoint || !destPoint ? (
-                  <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-4 text-center text-xs text-zinc-500">
-                    {waypoints.length > 2 ? (
-                      <>
-                        Lengkapi semua titik rute{" "}
-                        <strong>
-                          (
-                          {waypoints
-                            .map((_, i) => WAYPOINT_BADGES[i] ?? i + 1)
-                            .join(" → ")}
-                          )
-                        </strong>{" "}
-                        atau hapus titik kosong dengan tombol <strong>×</strong>.
-                      </>
-                    ) : (
-                      <>
-                        Pilih <strong>Asal (A)</strong> dan{" "}
-                        <strong>Tujuan (B)</strong> dari stasiun, alamat bebas,
-                        tujuan populer, lokasi GPS, atau klik langsung di peta.
-                      </>
+              {/* Route Results — Only shown when A & B are filled (or multi-stop needs completion), keeping empty sidebar crisp & uncluttered */}
+              {(!hasEmptyWaypoint && originPoint && destPoint) ||
+              waypoints.length > 2 ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                      Rekomendasi Perjalanan
+                    </h2>
+                    {routes.length > 0 && (
+                      <span className="text-[11px] font-semibold text-zinc-700 bg-zinc-200/70 px-2 py-0.5 rounded">
+                        {routes.length} pilihan
+                      </span>
                     )}
                   </div>
-                ) : routes.length === 0 ? (
+
+                  {hasEmptyWaypoint || !originPoint || !destPoint ? (
+                    <div className="rounded-xl border border-dashed border-zinc-300 bg-white p-3.5 text-center text-xs text-zinc-500">
+                      Lengkapi semua titik rute{" "}
+                      <strong>
+                        (
+                        {waypoints
+                          .map((_, i) => WAYPOINT_BADGES[i] ?? i + 1)
+                          .join(" → ")}
+                        )
+                      </strong>{" "}
+                      atau hapus titik kosong dengan tombol <strong>×</strong>.
+                    </div>
+                  ) : routes.length === 0 ? (
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950 space-y-2">
                     <div className="font-bold flex items-center gap-1.5">
                       <Moon className="w-4 h-4 text-amber-800" />
@@ -1730,6 +1873,7 @@ export default function JaboTransitApp() {
                   })
                 )}
               </div>
+              ) : null}
 
               {/* Popular Destinations 1-Tap Shortcut (Konser, Wisata, Mall & Bandara) */}
               <div className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2.5">
@@ -1986,12 +2130,17 @@ export default function JaboTransitApp() {
                 )}
               </div>
 
-              {/* Popular 2026 Routes */}
+              {/* Popular 2026 Routes (Sleek Horizontal Scroll) */}
               <div className="pb-1">
-                <div className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
-                  Rute Populer &amp; Terbaru 2026
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
+                    Rute Populer &amp; Terbaru 2026
+                  </span>
+                  <span className="text-[10px] text-zinc-400 font-medium">
+                    Geser →
+                  </span>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="no-scrollbar flex items-stretch gap-2 overflow-x-auto pb-1">
                   {POPULAR_TRIPS.map((trip) => {
                     const isActive =
                       viaPoints.length === 0 &&
@@ -2008,7 +2157,7 @@ export default function JaboTransitApp() {
                             behavior: "smooth",
                           });
                         }}
-                        className={`text-left px-2.5 py-2 rounded-lg border text-[11px] transition ${
+                        className={`w-[192px] shrink-0 text-left px-2.5 py-2 rounded-xl border text-[11px] transition ${
                           isActive
                             ? "bg-zinc-900 border-zinc-900 text-white"
                             : "bg-white border-zinc-200 text-zinc-800 hover:border-zinc-400"
@@ -2032,7 +2181,7 @@ export default function JaboTransitApp() {
                 </div>
               </div>
 
-              {/* Recent Route History */}
+              {/* Recent Route History (Sleek Horizontal Scroll) */}
               {recentTrips.length > 0 && (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
@@ -2049,7 +2198,7 @@ export default function JaboTransitApp() {
                       Hapus
                     </button>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
                     {recentTrips.map((item) => (
                       <button
                         key={item.id}
@@ -2066,9 +2215,9 @@ export default function JaboTransitApp() {
                             behavior: "smooth",
                           });
                         }}
-                        className="inline-flex items-center gap-1 max-w-full px-2.5 py-1.5 rounded-lg bg-white border border-zinc-200 hover:border-zinc-900 text-[11px] font-semibold text-zinc-700 transition"
+                        className="inline-flex items-center gap-1 shrink-0 px-2.5 py-1.5 rounded-xl bg-white border border-zinc-200 hover:border-zinc-900 text-[11px] font-semibold text-zinc-700 transition"
                       >
-                        <span className="truncate max-w-[110px]">
+                        <span className="truncate max-w-[115px]">
                           {item.origin.name.replace(
                             /^(Stasiun|Halte TJ|MRT|LRTJ|LRT)\s+/i,
                             ""
@@ -2080,7 +2229,7 @@ export default function JaboTransitApp() {
                           </span>
                         )}
                         <ArrowRight className="w-3 h-3 text-zinc-400 shrink-0" />
-                        <span className="truncate max-w-[110px]">
+                        <span className="truncate max-w-[115px]">
                           {item.dest.name.replace(
                             /^(Stasiun|Halte TJ|MRT|LRTJ|LRT)\s+/i,
                             ""
@@ -2401,168 +2550,25 @@ export default function JaboTransitApp() {
 
           {/* ==================== TAB 3: REAL-TIME LIVE INFO & 2026 UPDATES ==================== */}
           {activeTab === "live" && (
-            <div className="space-y-4">
-              {/* Live Online & Total Recorded Visitors Card */}
-              <LiveVisitorBadge variant="card" />
-
-              {/* Live Service Status Card */}
-              <div className="bg-white rounded-xl border border-zinc-200 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
-                    <span className="text-xs font-extrabold text-zinc-900">
-                      Status Layanan Real-Time
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={fetchLiveStatus}
-                    disabled={liveLoading}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-zinc-600 hover:text-zinc-950"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${
-                        liveLoading ? "animate-spin" : ""
-                      }`}
-                    />
-                    Perbarui
-                  </button>
-                </div>
-
-                {liveStatus ? (
-                  <>
-                    <div className="flex items-baseline justify-between gap-2 pt-1 border-t border-zinc-100">
-                      <div className="text-sm font-extrabold text-zinc-900">
-                        {liveStatus.servicePeriodLabel}
-                      </div>
-                      <span className="text-xs font-bold text-zinc-600 tabular-nums">
-                        {liveStatus.wibTime}
-                      </span>
-                    </div>
-                    <p className="text-[11.5px] text-zinc-600 leading-relaxed">
-                      {liveStatus.servicePeriodDetail}
-                    </p>
-                  </>
-                ) : (
-                  <div className="text-xs text-zinc-500">
-                    Memuat status layanan Jabodetabek...
-                  </div>
-                )}
-              </div>
-
-              {/* Rain Advisory if active */}
-              {liveStatus?.rainWarning && (
-                <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 text-xs text-amber-950 flex items-start gap-2">
-                  <CloudRain className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="font-bold">Peringatan Cuaca Komuter</div>
-                    <p className="text-[11px] mt-0.5 leading-relaxed">
-                      {liveStatus.rainWarning}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {/* Live Weather across 5 Jabodetabek Cities */}
-              {liveStatus && liveStatus.weather.length > 0 && (
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
-                    Cuaca Jabodetabek Saat Ini (Live)
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {liveStatus.weather.map((w) => (
-                      <div
-                        key={w.city}
-                        className={`rounded-xl border p-2.5 bg-white ${
-                          w.isRain ? "border-amber-300" : "border-zinc-200"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-zinc-900">
-                            {w.city}
-                          </span>
-                          <WeatherIcon
-                            code={w.weatherCode}
-                            className={`w-4 h-4 ${
-                              w.isRain ? "text-sky-700" : "text-amber-600"
-                            }`}
-                          />
-                        </div>
-                        <div className="mt-1 flex items-baseline justify-between tabular-nums">
-                          <span className="text-base font-extrabold text-zinc-900">
-                            {w.tempC}°C
-                          </span>
-                          <span className="text-[10.5px] font-medium text-zinc-600">
-                            {w.conditionLabel}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] text-zinc-400 tabular-nums">
-                          <Wind className="w-3 h-3" />
-                          Angin {w.windKmh} km/j
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Latest 2026 Transit Updates */}
-              {liveStatus && (
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
-                    Pembaruan Jaringan & Layanan 2026
-                  </div>
-                  <div className="space-y-2">
-                    {liveStatus.updates.map((upd) => (
-                      <div
-                        key={upd.id}
-                        className="rounded-xl bg-white border border-zinc-200 p-3 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
-                              upd.category === "baru"
-                                ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                : upd.category === "proyek"
-                                ? "bg-amber-50 text-amber-800 border border-amber-200"
-                                : "bg-zinc-100 text-zinc-700"
-                            }`}
-                          >
-                            {upd.category}
-                          </span>
-                          <span className="text-[10.5px] font-semibold text-zinc-500">
-                            {upd.dateLabel}
-                          </span>
-                        </div>
-                        <h3 className="text-xs font-bold text-zinc-900 leading-snug">
-                          {upd.title}
-                        </h3>
-                        <p className="text-[11px] text-zinc-600 leading-relaxed">
-                          {upd.summary}
-                        </p>
-                        <div className="flex flex-wrap gap-1 pt-0.5">
-                          {upd.affectedModes.map((m) => (
-                            <span
-                              key={m}
-                              className="text-[9.5px] font-bold px-1.5 py-0.5 rounded"
-                              style={{
-                                backgroundColor: MODE_META[m].tintBg,
-                                color: MODE_META[m].tintText,
-                              }}
-                            >
-                              {MODE_META[m].shortLabel}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Real-Time Cross-User Community Field Reports (Supabase Realtime + Local Fallback) */}
-              <LiveReportsBoard />
-            </div>
+            <LiveDashboardPanel
+              liveStatus={liveStatus}
+              liveLoading={liveLoading}
+              onRefreshLive={fetchLiveStatus}
+              onFocusStation={(id) => handleFocusStation(id, true)}
+              onEnableCoveredRoutes={() => {
+                setPreferCovered(true);
+                setActiveTab("route");
+                setShowRouteOptions(true);
+                setSelectedRouteIndex(0);
+              }}
+              onSwitchToAmari={() => {
+                setVisibleModes(["transjakarta"]);
+                setActiveTab("route");
+                setSelectedRouteIndex(0);
+              }}
+              preferCovered={preferCovered}
+              requestedSubTab={liveSubTabReq}
+            />
           )}
 
           {/* ==================== TAB 4: TARIFF & HUBS ==================== */}
@@ -2669,6 +2675,30 @@ export default function JaboTransitApp() {
                   })}
                 </div>
               </div>
+              {/* Pusat Bantuan, FAQ & Papan Saran Card (Especially handy in Mobile Menu tab) */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-zinc-900">
+                    <HelpCircle className="w-4 h-4 text-emerald-700" />
+                    Pusat Bantuan, FAQ &amp; Papan Saran
+                  </div>
+                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    v{APP_VERSION}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-600 leading-relaxed">
+                  Baca panduan lengkap, cek riwayat pembaruan, kirim saran rute
+                  baru, atau laporkan bug langsung ke pengembang.
+                </p>
+                <Link
+                  href="/bantuan"
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11.5px] font-bold transition"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span>Buka Pusat Bantuan &amp; Saran</span>
+                </Link>
+              </div>
+
               {/* Support via Saweria Card */}
               <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -2740,7 +2770,7 @@ export default function JaboTransitApp() {
           )}
         </div>
 
-        {/* Clean Copyright & GitHub Footer */}
+        {/* Clean Copyright, Saweria, Bantuan & GitHub Footer (visible on Desktop and inside Mobile sheet when expanded) */}
         <footer
           className={`${
             mobileSheet === "peek" ? "hidden md:flex" : "flex"
@@ -2794,9 +2824,128 @@ export default function JaboTransitApp() {
 
       {/* Main Map Area */}
       <main className="relative flex-1 h-full w-full min-w-0">
-        {/* Top Floating Mode Filter Bar (full-width row 1 on mobile, leaves right room on tablet/desktop) */}
-        <div className="absolute top-3 left-3 right-3 md:left-4 md:right-[178px] lg:right-[196px] z-20 pointer-events-none">
-          <div className="no-scrollbar inline-flex flex-nowrap md:flex-wrap items-center gap-1 bg-white/95 backdrop-blur border border-zinc-200 p-1.5 rounded-xl shadow-sm pointer-events-auto max-w-full overflow-x-auto">
+        {/* Mobile (< md): Google-Maps-style Floating Search Pill + 1 Thin Chip Strip (replaces 14 cluttered buttons!) */}
+        {mapViewMode === "geo" && !mapPickLabel && (
+          <div className="md:hidden absolute top-2.5 left-2.5 right-2.5 z-20 space-y-1.5 pointer-events-none">
+            <button
+              type="button"
+              onClick={() => {
+                setClearVehicleNonce((n) => n + 1);
+                setClearOverlaysNonce((n) => n + 1);
+                setSelectedStationId(null);
+                setActiveTab("route");
+                setMobileSheet("full");
+              }}
+              className="pointer-events-auto w-full flex items-center gap-2.5 bg-white border border-zinc-200 rounded-2xl px-3 py-2 shadow-md text-left active:scale-[0.99] transition"
+            >
+              <span className="w-8 h-8 rounded-xl bg-zinc-900 text-white flex items-center justify-center shrink-0">
+                <TrainFront className="w-4 h-4" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-extrabold text-zinc-900 truncate">
+                  {destPoint
+                    ? `${originPoint?.name.split(",")[0] ?? "Lokasi"} → ${destPoint.name.split(",")[0]}`
+                    : "Mau ke mana hari ini?"}
+                </div>
+                <div className="text-[10.5px] text-zinc-500 truncate">
+                  Cari stasiun, halte 7C/Mikrotrans, GBK, PIK 2...
+                </div>
+              </div>
+              <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold shrink-0">
+                {APP_VERSION_SHORT}
+              </span>
+              <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+            </button>
+
+            <div className="no-scrollbar pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStationId(null);
+                  setOpenLayersNonce((n) => n + 1);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-zinc-200 shadow-xs text-[11px] font-bold text-zinc-800 shrink-0"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <span>
+                  {visibleModes.length}/{MODE_ORDER.length} Moda
+                </span>
+                <ChevronDown className="w-3 h-3 text-zinc-500" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedStationId(null);
+                  setOpenAnalysisNonce((n) => n + 1);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-zinc-200 shadow-xs text-[11px] font-bold text-zinc-800 shrink-0"
+              >
+                <Flame className="w-3 h-3 text-orange-600 shrink-0" />
+                <span>Analisis</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSwitchToSchematic}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-zinc-200 shadow-xs text-[11px] font-bold text-zinc-800 shrink-0"
+              >
+                <Network className="w-3 h-3 text-zinc-600 shrink-0" />
+                <span>Skematik</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setClearOverlaysNonce((n) => n + 1);
+                  setActiveTab("live");
+                  setLiveSubTabReq({ tab: "cuaca", nonce: Date.now() });
+                  setMobileSheet("half");
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-zinc-200 shadow-xs text-[11px] font-semibold text-zinc-700 shrink-0"
+              >
+                {liveStatus?.weather[0] && (
+                  <WeatherIcon
+                    code={liveStatus.weather[0].weatherCode}
+                    className="w-3 h-3 text-zinc-600"
+                  />
+                )}
+                <span>
+                  {liveStatus?.weather[0]
+                    ? `${liveStatus.weather[0].tempC}°C`
+                    : "Live"}
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Schematic Back-to-Map Pill */}
+        {mapViewMode === "schematic" && (
+          <div className="md:hidden absolute top-3 left-3 z-20">
+            <button
+              type="button"
+              onClick={() => setMapViewMode("geo")}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold shadow-lg"
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+              <span>Kembali ke Peta</span>
+            </button>
+          </div>
+        )}
+
+        {/* Desktop (>= md): Calm, High-Contrast Light Mode Filter Pill Bar (colored dots instead of heavy neon blocks) */}
+        <div className="hidden md:block absolute top-3 left-4 right-[196px] z-20 pointer-events-none">
+          <div className="no-scrollbar inline-flex flex-wrap items-center gap-1 bg-white border border-zinc-200 p-1 rounded-xl shadow-sm pointer-events-auto max-w-full">
+            {visibleModes.length < MODE_ORDER.length && (
+              <button
+                type="button"
+                onClick={handleResetModes}
+                className="px-2 py-1 rounded-lg bg-zinc-900 text-white text-[11px] font-bold whitespace-nowrap transition shrink-0"
+              >
+                Semua ({MODE_ORDER.length})
+              </button>
+            )}
             {MODE_ORDER.map((m) => {
               const meta = MODE_META[m];
               const enabled = visibleModes.includes(m);
@@ -2805,17 +2954,17 @@ export default function JaboTransitApp() {
                   key={m}
                   type="button"
                   onClick={() => toggleMode(m)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition border shrink-0 ${
+                  className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition border shrink-0 ${
                     enabled
-                      ? "text-white border-transparent"
-                      : "bg-zinc-50 text-zinc-400 border-zinc-200 hover:text-zinc-600"
+                      ? "bg-white text-zinc-900 border-zinc-300 hover:border-zinc-900 shadow-2xs"
+                      : "bg-zinc-50/70 text-zinc-400 border-transparent hover:text-zinc-600"
                   }`}
-                  style={enabled ? { backgroundColor: meta.color } : undefined}
                 >
                   <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      enabled ? "bg-white" : "bg-zinc-300"
-                    }`}
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: enabled ? meta.color : "#d4d4d8",
+                    }}
                   />
                   {meta.shortLabel}
                 </button>
@@ -2824,9 +2973,9 @@ export default function JaboTransitApp() {
           </div>
         </div>
 
-        {/* Shared Map Mode Switcher: z-20 so mobile full bottom sheet (z-40) slides cleanly over it */}
-        <div className="absolute top-[54px] left-3 md:top-3 md:left-auto md:right-3 z-20">
-          <div className="inline-flex items-center bg-white/95 backdrop-blur border border-zinc-200 rounded-xl p-1 shadow-sm gap-0.5">
+        {/* Desktop Map View Switcher (Peta | Skematik) */}
+        <div className="hidden md:block absolute top-3 right-3 z-20">
+          <div className="inline-flex items-center bg-white border border-zinc-200 rounded-xl p-1 shadow-sm gap-0.5">
             <button
               type="button"
               onClick={() => setMapViewMode("geo")}
@@ -2885,7 +3034,17 @@ export default function JaboTransitApp() {
             onCancelMapPick={handleCancelMapPick}
             onMapCenterChange={(c) => setMapCenter({ lat: c.lat, lng: c.lng })}
             onVehicleSelectChange={handleVehicleSelectChange}
+            onOverlayStateChange={handleOverlayStateChange}
+            onToggleMode={toggleMode}
+            onResetModes={handleResetModes}
+            onSwitchToSchematic={handleSwitchToSchematic}
+            onRequestGps={handleMobileGpsFocus}
+            openAnalysisNonce={openAnalysisNonce}
+            openLayersNonce={openLayersNonce}
+            clearOverlaysNonce={clearOverlaysNonce}
             clearVehicleNonce={clearVehicleNonce}
+            weatherCode={liveStatus?.weather[0]?.weatherCode ?? null}
+            weatherLabel={liveStatus?.weather[0]?.conditionLabel ?? null}
           />
         </div>
 
@@ -2923,62 +3082,115 @@ export default function JaboTransitApp() {
           />
         )}
 
-        {/* Station Detail Card: clean bottom sheet on mobile (z-40 above map controls, below z-50 bottom nav) */}
+        {/* Station Detail Card: crisp light bottom sheet with swipe-down to close on mobile */}
         {selectedStation && (
-          <div className="fixed md:absolute bottom-[56px] md:bottom-4 right-0 md:right-14 left-0 md:left-auto md:w-[375px] max-h-[58dvh] md:max-h-none flex flex-col z-40 bg-white border-t md:border border-zinc-200 rounded-t-2xl md:rounded-xl shadow-2xl md:shadow-xl overflow-hidden">
-            <div className="p-3 bg-zinc-900 text-white flex items-start justify-between gap-2 shrink-0">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <h3 className="text-sm font-extrabold leading-snug">
-                    {selectedStation.name}
-                  </h3>
-                  {selectedStation.isHub && (
-                    <span className="text-[9.5px] font-bold bg-white text-zinc-900 px-1.5 py-0.5 rounded">
-                      HUB
-                    </span>
-                  )}
-                  {selectedStation.isNew2026 && (
-                    <span className="text-[9.5px] font-bold bg-emerald-500 text-white px-1.5 py-0.5 rounded">
-                      BARU 2026
-                    </span>
-                  )}
-                  {selectedStationParking && (
-                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-bold bg-sky-500 text-white px-1.5 py-0.5 rounded">
-                      <ParkingSquare className="w-2.5 h-2.5" />
-                      PARK &amp; RIDE
-                    </span>
-                  )}
+          <div
+            style={
+              stationDragY > 0
+                ? { transform: `translateY(${stationDragY}px)` }
+                : undefined
+            }
+            className={`fixed md:absolute bottom-[56px] md:bottom-4 right-0 md:right-14 left-0 md:left-auto md:w-[375px] max-h-[60dvh] md:max-h-none flex flex-col z-40 bg-white border-t md:border border-zinc-200 rounded-t-3xl md:rounded-2xl shadow-2xl md:shadow-xl overflow-hidden ${
+              stationDragY === 0 ? "transition-transform duration-200 ease-out" : ""
+            }`}
+          >
+            <div
+              onPointerDown={(e) => {
+                if (typeof window !== "undefined" && window.innerWidth >= 768)
+                  return;
+                if ((e.target as HTMLElement).closest("button")) return;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                stationDragRef.current = {
+                  startY: e.clientY,
+                  startTime: Date.now(),
+                };
+              }}
+              onPointerMove={(e) => {
+                if (!stationDragRef.current) return;
+                const dy = Math.max(
+                  0,
+                  e.clientY - stationDragRef.current.startY
+                );
+                setStationDragY(dy);
+              }}
+              onPointerUp={(e) => {
+                if (!stationDragRef.current) return;
+                const dy = Math.max(
+                  0,
+                  e.clientY - stationDragRef.current.startY
+                );
+                const dt = Math.max(
+                  1,
+                  Date.now() - stationDragRef.current.startTime
+                );
+                const velocity = dy / dt;
+                stationDragRef.current = null;
+                setStationDragY(0);
+                if (dy > 60 || velocity > 0.35) {
+                  setSelectedStationId(null);
+                }
+              }}
+              onPointerCancel={() => {
+                stationDragRef.current = null;
+                setStationDragY(0);
+              }}
+              className="px-3.5 pt-2.5 pb-3 bg-white border-b border-zinc-100 shrink-0 select-none touch-none md:touch-auto cursor-grab md:cursor-default active:cursor-grabbing"
+            >
+              <div className="md:hidden w-10 h-1 rounded-full bg-zinc-300 mx-auto mb-2" />
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <h3 className="text-[15px] font-extrabold text-zinc-950 leading-snug">
+                      {selectedStation.name}
+                    </h3>
+                    {selectedStation.isHub && (
+                      <span className="text-[9.5px] font-extrabold bg-zinc-100 border border-zinc-300 text-zinc-800 px-1.5 py-0.5 rounded">
+                        HUB
+                      </span>
+                    )}
+                    {selectedStation.isNew2026 && (
+                      <span className="text-[9.5px] font-extrabold bg-emerald-50 border border-emerald-200 text-emerald-800 px-1.5 py-0.5 rounded">
+                        BARU 2026
+                      </span>
+                    )}
+                    {selectedStationParking && (
+                      <span className="inline-flex items-center gap-0.5 text-[9.5px] font-extrabold bg-sky-50 border border-sky-200 text-sky-800 px-1.5 py-0.5 rounded">
+                        <ParkingSquare className="w-2.5 h-2.5" />
+                        PARK &amp; RIDE
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-zinc-500 mt-0.5">
+                    {selectedStation.area}
+                    {selectedStation.hubName
+                      ? ` · ${selectedStation.hubName}`
+                      : ""}
+                  </div>
                 </div>
-                <div className="text-[11px] text-zinc-300 mt-0.5">
-                  {selectedStation.area}
-                  {selectedStation.hubName
-                    ? ` | ${selectedStation.hubName}`
-                    : ""}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedStationId(null)}
+                  className="p-1.5 rounded-xl bg-[#F6F5F1] border border-zinc-200 text-zinc-600 hover:text-zinc-950 hover:border-zinc-400 shrink-0 transition"
+                  aria-label="Tutup detail stasiun"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedStationId(null)}
-                className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 shrink-0"
-                aria-label="Tutup detail stasiun"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
 
-            <div className="p-3 space-y-2.5 flex-1 min-h-0 md:max-h-[42vh] overflow-y-auto overscroll-contain">
+            <div className="p-3.5 space-y-3 flex-1 min-h-0 md:max-h-[42vh] overflow-y-auto overscroll-contain">
               {selectedStationDepartures.length > 0 && (
-                <div className="rounded-xl bg-zinc-950 text-white p-2.5 space-y-1.5 border border-zinc-800">
+                <div className="rounded-xl bg-[#FAF9F7] border border-zinc-200 p-2.5 space-y-1.5">
                   <div className="flex items-center justify-between gap-2 text-[10px]">
-                    <span className="font-bold uppercase tracking-wider text-zinc-400 inline-flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-emerald-400" />
+                    <span className="font-extrabold uppercase tracking-wider text-zinc-500 inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-emerald-700" />
                       Keberangkatan Berikutnya
                     </span>
                     <span className="text-zinc-400 font-semibold tabular-nums">
                       Jadwal WIB
                     </span>
                   </div>
-                  <div className="divide-y divide-zinc-800/80">
+                  <div className="divide-y divide-zinc-200/70">
                     {selectedStationDepartures.map((dep, idx) => (
                       <button
                         key={`${dep.lineId}-${dep.destination}-${idx}`}
@@ -2988,29 +3200,29 @@ export default function JaboTransitApp() {
                           setSelectedLineId(dep.lineId);
                           setMobileSheet("half");
                         }}
-                        className="w-full py-1.5 first:pt-0.5 last:pb-0 flex items-center justify-between gap-2 text-left hover:bg-zinc-900/80 rounded px-1 -mx-1 transition"
+                        className="w-full py-1.5 first:pt-0.5 last:pb-0 flex items-center justify-between gap-2 text-left hover:bg-white rounded-lg px-1.5 -mx-1.5 transition"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span
-                            className="px-1.5 py-0.5 rounded text-[10px] font-extrabold text-white shrink-0 min-w-[42px] text-center"
+                            className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold text-white shrink-0 min-w-[44px] text-center shadow-2xs"
                             style={{ backgroundColor: dep.color }}
                           >
                             {dep.lineCode}
                           </span>
-                          <span className="text-[11.5px] font-semibold text-zinc-100 truncate">
+                          <span className="text-[12px] font-bold text-zinc-900 truncate">
                             {dep.destination}
                           </span>
                           {dep.isNightAmari && (
-                            <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
                               AMARI
                             </span>
                           )}
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                          <span className="text-[11.5px] font-extrabold text-emerald-400">
+                          <span className="text-[12px] font-extrabold text-emerald-700">
                             {dep.etaMinutes} mnt
                           </span>
-                          <span className="text-[10px] text-zinc-500">
+                          <span className="text-[10.5px] font-medium text-zinc-400">
                             {dep.departureClock}
                           </span>
                         </div>
@@ -3191,7 +3403,7 @@ export default function JaboTransitApp() {
                     setSelectedStationId(null);
                     setMobileSheet("half");
                   }}
-                  className="inline-flex items-center justify-center gap-1 py-2.5 px-2.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold transition"
+                  className="inline-flex items-center justify-center gap-1 py-2.5 px-3 rounded-xl bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-900 text-xs font-bold transition"
                   title="Tambahkan sebagai titik singgah di tengah perjalanan"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -3207,7 +3419,7 @@ export default function JaboTransitApp() {
                   setSelectedStationId(null);
                   setMobileSheet("half");
                 }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold transition"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold transition"
               >
                 <RouteIcon className="w-3.5 h-3.5" />
                 Tujuan ({WAYPOINT_BADGES[waypoints.length - 1] ?? "B"})
@@ -3220,12 +3432,12 @@ export default function JaboTransitApp() {
       {/* Gentle, dismissible Saweria Support Toast (max 1x / 7 days) */}
       <SaweriaSupportToast />
 
-      {/* Mobile Fixed Bottom Navigation Bar (z-50 always on top) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[56px] z-50 bg-white border-t border-zinc-200 grid grid-cols-4 px-1">
+      {/* Mobile Fixed 5-Tab Bottom Navigation Bar (Ergonomic sweet spot: Peta, Jalur, Live, Tarif & direct Bantuan) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 h-[56px] z-50 bg-white border-t border-zinc-200 grid grid-cols-5 px-0.5">
         {(
           [
-            { id: "route", label: "Rute", icon: RouteIcon },
-            { id: "lines", label: "Jalur", icon: MapIcon },
+            { id: "route", label: "Peta", icon: MapIcon },
+            { id: "lines", label: "Jalur", icon: RouteIcon },
             { id: "live", label: "Live", icon: Radio },
             { id: "info", label: "Tarif", icon: CreditCard },
           ] as const
@@ -3237,21 +3449,41 @@ export default function JaboTransitApp() {
               type="button"
               onClick={() => {
                 setClearVehicleNonce((n) => n + 1);
+                setClearOverlaysNonce((n) => n + 1);
                 setSelectedStationId(null);
                 setIsNavigating(false);
-                setActiveTab(id);
-                if (mobileSheet === "peek") setMobileSheet("half");
+                if (id === "route") {
+                  setActiveTab("route");
+                  setMobileSheet((prev) =>
+                    activeTab === "route" && prev !== "peek" ? "peek" : "half"
+                  );
+                } else {
+                  setActiveTab(id);
+                  if (mobileSheet === "peek") setMobileSheet("half");
+                }
                 if (id !== "lines") setSelectedLineId(null);
               }}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-bold transition ${
-                active ? "text-zinc-900" : "text-zinc-400"
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-bold transition ${
+                active ? "text-zinc-950" : "text-zinc-400"
               }`}
             >
+              {active && (
+                <span className="absolute top-0 left-3 right-3 h-[2.5px] rounded-b-full bg-zinc-900" />
+              )}
               <Icon className={`w-4 h-4 ${active ? "stroke-[2.4]" : ""}`} />
               <span>{label}</span>
             </button>
           );
         })}
+
+        <Link
+          href="/bantuan"
+          className="relative flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-bold text-emerald-700 hover:text-emerald-900 transition"
+          title="Panduan, FAQ, Papan Saran & Lapor Bug"
+        >
+          <HelpCircle className="w-4 h-4 stroke-[2.2]" />
+          <span>Bantuan</span>
+        </Link>
       </nav>
     </div>
   );

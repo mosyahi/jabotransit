@@ -70,24 +70,24 @@ const GUIDE_ITEMS = [
   {
     step: "02",
     icon: Network,
-    title: "Peta 3D, Animasi Armada & Peta Skematik Rel",
+    title: "Peta 3D, Layer & Analisis, Cuaca Live & Peta Skematik",
     summary:
-      "Di kanan atas peta, beralih kapan saja antara Peta Geografis (lengkap tombol gedung 3D, animasi armada simulasi jadwal KRL/MRT/LRT/TJ, dan tombol Ikuti Armada) dengan Peta Skematik Rel (diagram SVG 100% lokal).",
+      "Buka tombol Layer (di HP) atau Layer & Analisis (di Desktop) untuk mengatur gaya peta (Bersih / Detail / Malam), animasi armada 3D, overlay 241 rute Mikrotrans GTFS, Analisis Heatmap, dan Animasi Cuaca Hujan real-time.",
     tips: [
-      "Klik tombol 3D untuk melihat gedung-gedung Jakarta dalam perspektif 3D, dan tombol Armada + 1×/5×/10× untuk menghidupkan atau mematikan animasi simulasi jadwal.",
-      "Buka Tab Rute → Titik Temu untuk mencari stasiun ketemuan paling adil bagi 2 orang, atau Tab Jalur → Sekitar Peta untuk melihat halte di sekitar posisi peta.",
-      "Di HP, cubit layar dengan 2 jari untuk zoom in/out dan ketuk 2x pada Peta Skematik.",
+      "Klik tombol 3D untuk melihat gedung Jakarta dan armada kereta/bus 3D; klik armada lalu tekan Ikuti Armada 3D untuk kamera sinematik.",
+      "Gunakan Analisis Peta (Kepadatan Rute & Jarak Jalan ke Halte) untuk memetakan akses transum di suatu kawasan.",
+      "Animasi hujan di peta muncul otomatis saat cuaca Jabodetabek sedang hujan/gerimis dan bisa dimatikan kapan saja di menu Layer.",
     ],
   },
   {
     step: "03",
     icon: BellRing,
-    title: "Mode Mulai Jalan & Alarm GPS",
+    title: "Panduan Perjalanan Live, Notifikasi HP & Alarm GPS",
     summary:
-      "Setelah memilih rute, tekan tombol Mulai Jalan untuk masuk mode panduan langkah demi langkah lengkap dengan alarm jarak GPS sebelum stasiun turun.",
+      "Setelah memilih rute, tekan tombol Mulai Jalan untuk panduan langkah demi langkah lengkap dengan Notifikasi HP Live (tampil di bilah notifikasi HP) dan alarm jarak GPS anti-bablas sebelum stasiun turun.",
     tips: [
-      "Pilih jarak peringatan (500 m, 800 m, atau 1,2 km) agar tidak terlewat stasiun saat mengantuk.",
-      "Aktifkan suara atau getar; seluruh pelacakan GPS berjalan lokal di HP Anda tanpa disimpan ke server.",
+      "Tekan tombol Notif HP Live agar setiap langkah perjalanan & peringatan turun muncul di bar notifikasi HP (aktif di HTTPS / aplikasi PWA).",
+      "Pilih radius alarm turun (500 m, 800 m, atau 1,2 km); seluruh pelacakan GPS berjalan lokal di perangkat Anda tanpa disimpan ke server.",
     ],
   },
   {
@@ -143,7 +143,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Apakah jadwal dan posisi kereta bersifat real-time atau estimasi?",
-    a: "Perhitungan rute menggunakan data resmi jaringan stasiun/halte 2026 (204 stasiun & halte inti — termasuk feeder BisKita, Tayo, BSD Link & DAMRI — plus 7.045 titik GTFS Transjakarta) dengan jadwal interval jam sibuk/non-sibuk (WIB). Untuk kondisi lapangan aktual seperti kepadatan atau gangguan fasilitas, cek tab Info Live yang diperbarui secara gotong royong oleh komuter.",
+    a: "Perhitungan rute menggunakan data resmi jaringan stasiun/halte 2026 (223 stasiun & halte inti — termasuk KRL Merak & Walahar, feeder BisKita, Tayo, BSD Link, DAMRI & Transjabodetabek B25 — plus 7.045 titik GTFS Transjakarta) dengan jadwal interval jam sibuk/non-sibuk (WIB). Untuk kondisi lapangan aktual seperti kepadatan atau gangguan fasilitas, cek tab Info Live yang diperbarui secara gotong royong oleh komuter.",
   },
   {
     q: "Bagaimana cara kerja tarif integrasi JakLingko dan Mikrotrans Rp 0?",
@@ -195,7 +195,15 @@ const FAQ_ITEMS = [
   },
   {
     q: "Di mana saya bisa melihat daftar lengkap semua stasiun KRL, MRT, LRT, dan halte Transjakarta?",
-    a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 51 koridor utama dan 204 stasiun/halte inti (100% KRL Lin Cikarang, Bogor, Tangerang, Rangkasbitung, Nambo, Priok, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara, Transjakarta, hingga feeder BisKita, Tayo, BSD Link & DAMRI) lengkap dengan jam operasional dan tarif.",
+    a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 54 koridor utama dan 223 stasiun/halte inti (100% KRL Jabodetabek + Commuter Line Merak & Walahar, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara termasuk Rawa Buaya, Transjakarta BRT 1–14, Transjabodetabek termasuk B25, hingga feeder BisKita, Tayo, BSD Link & DAMRI) lengkap dengan jam operasional dan tarif.",
+  },
+  {
+    q: "Apakah naik Commuter Line Merak (Rangkasbitung–Merak) dan Walahar (Cikarang–Purwakarta) bisa tap kartu KMT / e-Money?",
+    a: "Tidak bisa. Berbeda dengan KRL Jabodetabek, Commuter Line Merak (Rp 3.000 flat) dan Commuter Line Walahar (Rp 4.000 flat) merupakan KA Lokal yang wajib pesan tiket melalui aplikasi Access by KAI (bisa mulai H-7). Jika dari Jakarta, Anda naik KRL dulu sampai Stasiun Rangkasbitung atau Stasiun Cikarang, tap out KRL, lalu boarding menggunakan tiket Access by KAI.",
+  },
+  {
+    q: "Bagaimana cara kerja Notifikasi HP Live dan Animasi Cuaca Hujan di peta?",
+    a: "Saat menekan Mulai Jalan pada hasil rute, Anda bisa mengaktifkan tombol Notif HP Live agar langkah perjalanan dan peringatan siap turun muncul di bilah notifikasi HP (di Android langsung bekerja lewat browser/PWA HTTPS; di iPhone pasang dulu JaboTransit ke Layar Utama). Sedangkan Animasi Cuaca di peta otomatis menampilkan efek gerimis/hujan ringan saat data cuaca real-time Open-Meteo sedang hujan, dan bisa dimatikan kapan saja di menu Layer.",
   },
 ];
 
