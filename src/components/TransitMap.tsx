@@ -1027,6 +1027,8 @@ function TransitMap({
   const chaseBearingRef = useRef<number | null>(null);
   const orbitYawOffsetRef = useRef<number>(0);
   const orbitPitchRef = useRef<number | null>(null);
+  const activeTouchCountRef = useRef<number>(0);
+  const userGestureGraceUntilRef = useRef<number>(0);
   const [hasCustomOrbit, setHasCustomOrbit] = useState(false);
   const selectedVehicleIdRef = useRef<string | null>(null);
   selectedVehicleIdRef.current = selectedVehicle?.id ?? null;
@@ -1089,68 +1091,149 @@ function TransitMap({
     };
   }, []);
 
-  // Enable free 360° drag-to-orbit & pitch-tilt + uninterrupted zoom while following a moving vehicle!
+  // Enable silky 60fps 360° drag-to-orbit & pitch-tilt + uninterrupted pinch/wheel zoom while following a moving vehicle!
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (!followingVehicleId) {
       map.dragPan.enable();
+      map.touchPitch.enable();
+      activeTouchCountRef.current = 0;
       return;
     }
 
+    // Lock center to moving vehicle: disable pan & 2-finger pitch so 1-finger = smooth 360° orbit + tilt,
+    // and 2-finger pinch = 100% native uninterrupted MapLibre zoom + twist!
     map.dragPan.disable();
+    map.touchPitch.disable();
     const canvas = map.getCanvas();
-    const activePointers = new Set<number>();
-    let dragPointerId: number | null = null;
+    const prevTouchAction = canvas.style.touchAction;
+    canvas.style.touchAction = "none";
+
+    let mouseDragging = false;
+    let touchOrbiting = false;
     let lastX = 0;
     let lastY = 0;
 
-    const onPointerDown = (e: PointerEvent) => {
-      activePointers.add(e.pointerId);
-      // If 2+ fingers touch (pinch zoom / 2-finger rotate), let MapLibre handle native multi-touch!
-      if (activePointers.size > 1) {
-        dragPointerId = null;
-        return;
+    const applyOrbitDelta = (dx: number, dy: number, sensitivity: number) => {
+      if (Math.abs(dx) < 0.25 && Math.abs(dy) < 0.25) return;
+      orbitYawOffsetRef.current =
+        (((orbitYawOffsetRef.current - dx * sensitivity + 540) % 360) - 180);
+      const basePitch = orbitPitchRef.current ?? map.getPitch();
+      orbitPitchRef.current = Math.max(
+        18,
+        Math.min(78, basePitch - dy * (sensitivity * 0.68))
+      );
+      setHasCustomOrbit(true);
+      // Apply bearing & pitch immediately on every pointer/touch event for silky 60fps mobile feel!
+      if (
+        activeTouchCountRef.current < 2 &&
+        !map.isZooming() &&
+        !map.isRotating() &&
+        chaseBearingRef.current !== null
+      ) {
+        const effBearing =
+          (((chaseBearingRef.current + orbitYawOffsetRef.current) % 360) + 360) %
+          360;
+        map.jumpTo({
+          bearing: effBearing,
+          pitch: orbitPitchRef.current,
+        });
       }
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      dragPointerId = e.pointerId;
+    };
+
+    // Desktop mouse: left-drag orbits 360° & tilts smoothly
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      mouseDragging = true;
       lastX = e.clientX;
       lastY = e.clientY;
     };
-
-    const onPointerMove = (e: PointerEvent) => {
-      if (dragPointerId !== e.pointerId || activePointers.size > 1) return;
+    const onMouseMove = (e: MouseEvent) => {
+      if (!mouseDragging) return;
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
-      if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) return;
-
-      orbitYawOffsetRef.current =
-        (((orbitYawOffsetRef.current - dx * 0.42 + 540) % 360) - 180);
-      const basePitch = orbitPitchRef.current ?? map.getPitch();
-      orbitPitchRef.current = Math.max(18, Math.min(78, basePitch - dy * 0.28));
-      setHasCustomOrbit(true);
+      applyOrbitDelta(dx, dy, 0.42);
+    };
+    const onMouseUp = () => {
+      mouseDragging = false;
     };
 
-    const onPointerEnd = (e: PointerEvent) => {
-      activePointers.delete(e.pointerId);
-      if (dragPointerId === e.pointerId) {
-        dragPointerId = null;
+    // Mouse wheel / trackpad zoom: give MapLibre's smooth zoom animation 260ms uninterrupted grace!
+    const onWheel = () => {
+      userGestureGraceUntilRef.current = performance.now() + 260;
+    };
+
+    // Mobile touchscreen:
+    // - 1 finger = silky 60fps 360° orbit + tilt
+    // - 2+ fingers = IMMEDIATELY pause follow jumpTo so native MapLibre pinch-zoom & 2-finger rotate are butter-smooth!
+    const onTouchStart = (e: TouchEvent) => {
+      activeTouchCountRef.current = e.touches.length;
+      if (e.touches.length === 1) {
+        touchOrbiting = true;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+      } else {
+        touchOrbiting = false;
+        userGestureGraceUntilRef.current = performance.now() + 360;
+      }
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      activeTouchCountRef.current = e.touches.length;
+      if (e.touches.length >= 2) {
+        touchOrbiting = false;
+        userGestureGraceUntilRef.current = performance.now() + 360;
+        return;
+      }
+      if (!touchOrbiting || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - lastX;
+      const dy = e.touches[0].clientY - lastY;
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+      applyOrbitDelta(dx, dy, 0.56);
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      activeTouchCountRef.current = e.touches.length;
+      if (e.touches.length === 0) {
+        touchOrbiting = false;
+        // Brief grace after lifting pinch fingers so inertia settles cleanly before camera resumes tracking
+        userGestureGraceUntilRef.current = Math.max(
+          userGestureGraceUntilRef.current,
+          performance.now() + 180
+        );
+      } else if (e.touches.length === 1) {
+        // Transitioned from 2-finger pinch back to 1 finger: re-anchor cleanly without jumping!
+        touchOrbiting = true;
+        lastX = e.touches[0].clientX;
+        lastY = e.touches[0].clientY;
+        userGestureGraceUntilRef.current = performance.now() + 220;
       }
     };
 
-    canvas.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerEnd);
-    window.addEventListener("pointercancel", onPointerEnd);
+    canvas.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    canvas.addEventListener("wheel", onWheel, { passive: true });
+    canvas.addEventListener("touchstart", onTouchStart, { passive: true });
+    canvas.addEventListener("touchmove", onTouchMove, { passive: true });
+    canvas.addEventListener("touchend", onTouchEnd, { passive: true });
+    canvas.addEventListener("touchcancel", onTouchEnd, { passive: true });
 
     return () => {
-      canvas.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerEnd);
-      window.removeEventListener("pointercancel", onPointerEnd);
+      canvas.style.touchAction = prevTouchAction;
+      canvas.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("touchstart", onTouchStart);
+      canvas.removeEventListener("touchmove", onTouchMove);
+      canvas.removeEventListener("touchend", onTouchEnd);
+      canvas.removeEventListener("touchcancel", onTouchEnd);
+      activeTouchCountRef.current = 0;
       map.dragPan.enable();
+      map.touchPitch.enable();
     };
   }, [followingVehicleId, mapReady]);
 
@@ -3396,6 +3479,8 @@ function TransitMap({
           }
           if (
             nowPerf >= followGraceUntilRef.current &&
+            nowPerf >= userGestureGraceUntilRef.current &&
+            activeTouchCountRef.current < 2 &&
             !map.isZooming() &&
             !map.isRotating()
           ) {

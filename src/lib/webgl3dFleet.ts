@@ -600,14 +600,17 @@ export function createWebGL3DFleetLayer(
       gl.depthMask(true);
       gl.depthFunc(gl.LEQUAL);
       gl.depthRange(0.0, 1.0);
-      // Preserve MapLibre's 3D fill-extrusion depth buffer so real skyscrapers cleanly
-      // occlude distant elevated viaducts behind them (ZERO tracks piercing through walls!)
+      // Clear MapLibre's compressed fill-extrusion subrange depth buffer so distant houses
+      // behind a street or viaduct NEVER clip in front of closer 3D buses, trains, or bridges
+      // during 360° orbit, while our own 3D scene depth-tests cleanly against itself!
+      gl.clearDepth(1.0);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.CULL_FACE);
       gl.disable(gl.BLEND);
 
       gl.uniform1f(uDark, curIsDark ? 1.0 : 0.0);
 
-      // 1. Draw Elevated Concrete Viaducts & Pillars (3D mode at close zoom >= 14.3, radius-culled around camera!)
+      // 1. Draw Elevated Concrete Viaducts & Pillars (3D mode at close zoom >= 14.3, tightly radius-culled around camera!)
       if (curShowViaducts && zoom >= 14.3 && viaductMesh) {
         const anchorMerc = maplibregl.MercatorCoordinate.fromLngLat(
           [VIADUCT_ANCHOR_LNG, VIADUCT_ANCHOR_LAT],
@@ -644,7 +647,7 @@ export function createWebGL3DFleetLayer(
         gl.uniform2f(uRot, 0, -1);
         gl.uniform1f(uIsViaduct, 1.0);
         gl.uniform2f(uCamLocal, camLocalX, camLocalY);
-        gl.uniform1f(uViaductRadius, zoom >= 17.0 ? 440.0 : 580.0);
+        gl.uniform1f(uViaductRadius, zoom >= 17.5 ? 280.0 : 420.0);
         drawMesh(gl, viaductMesh);
       }
 
