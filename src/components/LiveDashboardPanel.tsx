@@ -600,14 +600,14 @@ export default function LiveDashboardPanel({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 flex items-center gap-1.5">
                   <CloudRain className="w-3.5 h-3.5 text-sky-700" />
-                  Cuaca 6 Wilayah
+                  Cuaca {liveStatus.weather.length} Wilayah
                 </span>
                 <button
                   type="button"
                   onClick={() => setSubTab("cuaca")}
                   className="text-[11px] font-bold text-emerald-700 hover:underline"
                 >
-                  Detail →
+                  Semua →
                 </button>
               </div>
               <div className="no-scrollbar flex items-stretch gap-2 overflow-x-auto pb-1">
@@ -667,7 +667,7 @@ export default function LiveDashboardPanel({
         />
       )}
 
-      {/* ==================== SUB-TAB 3: CUACA 6 WILAYAH ==================== */}
+      {/* ==================== SUB-TAB 3: CUACA 14 WILAYAH JABODETABEK+ ==================== */}
       {subTab === "cuaca" && (
         <div className="space-y-3">
           {liveStatus && liveStatus.weather.length > 0 ? (
@@ -682,9 +682,16 @@ export default function LiveDashboardPanel({
                   }`}
                 >
                   <div className="flex items-start justify-between gap-1.5">
-                    <span className="text-xs font-extrabold text-zinc-900 leading-snug">
-                      {w.city}
-                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-zinc-900 leading-snug truncate">
+                        {w.city}
+                      </div>
+                      {w.area && (
+                        <div className="text-[9.5px] text-zinc-400 truncate mt-0.5">
+                          {w.area}
+                        </div>
+                      )}
+                    </div>
                     <span
                       className={`p-1.5 rounded-xl shrink-0 ${
                         w.isRain

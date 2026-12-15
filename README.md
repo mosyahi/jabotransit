@@ -44,7 +44,7 @@
 ### 4. Pusat Info Live 4 Sub-Tab (Web & Mobile)
 - **Ringkasan:** Status operasional WIB, tingkat kepadatan, info tarif yang sedang berlaku (Promo Pagi Rp 2.000 / Peak / Off-Peak / AMARI), rekap **Pengunjung Online & Total Akses**, matriks **Status 8 Moda Saat Ini**, dan radar **Estimasi Hub Utama** (1-klik fokus peta).
 - **Laporan Warga (24 Jam):** Papan laporan kondisi lapangan lintas pengguna secara *real-time* via **Supabase Realtime**, dilengkapi tombol **+ Tulis**, **Isi Cepat 1-Klik**, filter kategori dengan counter, dan tombol konfirmasi **`Masih Terjadi`**.
-- **Cuaca 6 Wilayah:** Prakiraan *real-time* untuk **Jakarta Pusat, Jakarta Selatan, Bogor, Depok, Tangerang, dan Bekasi** (suhu, terasa, kelembapan %, angin, curah hujan mm) + rekomendasi jalur transit beratap.
+- **Cuaca 14 Wilayah Jabodetabek+ & Deteksi Hujan Lokal:** Prakiraan *real-time* untuk **Jakarta Pusat, Jakarta Utara, Jakarta Barat, Jakarta Selatan, Jakarta Timur, Tangerang Kota, Tangerang Selatan (BSD), Bandara Soetta, Depok, Bogor, Bekasi Kota, Cikarang, Karawang, dan Rangkasbitung**, dengan animasi hujan peta otomatis mengikuti cuaca wilayah aktif (GPS / posisi peta) & terkalibrasi curah hujan nyata.
 - **Update 2026:** Ringkasan pembaruan jaringan terbaru (Lin Merak & Walahar, B25 Becakayu, KA Bandara Rawa Buaya, LRTJ 1B Manggarai, Stasiun Jatake, Progres MRT 2A) dengan tombol **Lihat di Peta →**.
 
 ### 5. Bagikan Kartu Rute PNG, WA, Deep-Link & Pusat Bantuan (`/bantuan`)

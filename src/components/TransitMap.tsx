@@ -1025,6 +1025,9 @@ function TransitMap({
   followingIdRef.current = followingVehicleId;
   const followGraceUntilRef = useRef<number>(0);
   const chaseBearingRef = useRef<number | null>(null);
+  const orbitYawOffsetRef = useRef<number>(0);
+  const orbitPitchRef = useRef<number | null>(null);
+  const [hasCustomOrbit, setHasCustomOrbit] = useState(false);
   const selectedVehicleIdRef = useRef<string | null>(null);
   selectedVehicleIdRef.current = selectedVehicle?.id ?? null;
   const is3DRef = useRef<boolean>(false);
@@ -1086,6 +1089,71 @@ function TransitMap({
     };
   }, []);
 
+  // Enable free 360° drag-to-orbit & pitch-tilt + uninterrupted zoom while following a moving vehicle!
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!followingVehicleId) {
+      map.dragPan.enable();
+      return;
+    }
+
+    map.dragPan.disable();
+    const canvas = map.getCanvas();
+    const activePointers = new Set<number>();
+    let dragPointerId: number | null = null;
+    let lastX = 0;
+    let lastY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      activePointers.add(e.pointerId);
+      // If 2+ fingers touch (pinch zoom / 2-finger rotate), let MapLibre handle native multi-touch!
+      if (activePointers.size > 1) {
+        dragPointerId = null;
+        return;
+      }
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      dragPointerId = e.pointerId;
+      lastX = e.clientX;
+      lastY = e.clientY;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (dragPointerId !== e.pointerId || activePointers.size > 1) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      if (Math.abs(dx) < 0.4 && Math.abs(dy) < 0.4) return;
+
+      orbitYawOffsetRef.current =
+        (((orbitYawOffsetRef.current - dx * 0.42 + 540) % 360) - 180);
+      const basePitch = orbitPitchRef.current ?? map.getPitch();
+      orbitPitchRef.current = Math.max(18, Math.min(78, basePitch - dy * 0.28));
+      setHasCustomOrbit(true);
+    };
+
+    const onPointerEnd = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (dragPointerId === e.pointerId) {
+        dragPointerId = null;
+      }
+    };
+
+    canvas.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerEnd);
+    window.addEventListener("pointercancel", onPointerEnd);
+
+    return () => {
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerEnd);
+      window.removeEventListener("pointercancel", onPointerEnd);
+      map.dragPan.enable();
+    };
+  }, [followingVehicleId, mapReady]);
+
   const lastClearOverlaysRef = useRef(clearOverlaysNonce);
   useEffect(() => {
     if (clearOverlaysNonce === lastClearOverlaysRef.current) return;
@@ -1098,6 +1166,9 @@ function TransitMap({
     const wasFollowing = Boolean(followingIdRef.current);
     followingIdRef.current = null;
     chaseBearingRef.current = null;
+    orbitYawOffsetRef.current = 0;
+    orbitPitchRef.current = null;
+    setHasCustomOrbit(false);
     setFollowingVehicleId(null);
     audioEngineRef.current?.stop();
     setPaBannerText(null);
@@ -2748,15 +2819,19 @@ function TransitMap({
     map.on("mouseenter", "sim-vehicles-labels", handleVehicleEnter);
     map.on("mouseleave", "sim-vehicles-labels", handleLeave);
 
-    // Stop auto-follow cleanly if user drags the map manually (without fighting the drag gesture)
-    map.on("dragstart", () => {
-      if (followingIdRef.current) {
-        followingIdRef.current = null;
-        chaseBearingRef.current = null;
-        preFollowStateRef.current = null;
-        setFollowingVehicleId(null);
-        audioEngineRef.current?.stop();
-        setPaBannerText(null);
+    // Free 360° Orbit + Free Zoom while Following:
+    // Native right-click drag / 2-finger rotate syncs directly into orbitYawOffsetRef without stopping Follow!
+    map.on("rotate", () => {
+      if (followingIdRef.current && chaseBearingRef.current !== null) {
+        const diff =
+          (((map.getBearing() - chaseBearingRef.current + 540) % 360) - 180);
+        orbitYawOffsetRef.current = diff;
+        if (Math.abs(diff) > 3) setHasCustomOrbit(true);
+      }
+    });
+    map.on("pitch", () => {
+      if (followingIdRef.current && map.isRotating()) {
+        orbitPitchRef.current = map.getPitch();
       }
     });
 
@@ -3319,40 +3394,60 @@ function TransitMap({
               setPaBannerText(null);
             }, 6200);
           }
-          if (nowPerf >= followGraceUntilRef.current) {
+          if (
+            nowPerf >= followGraceUntilRef.current &&
+            !map.isZooming() &&
+            !map.isRotating()
+          ) {
             chaseBearingRef.current = lerpBearingDeg(
               chaseBearingRef.current ?? target.bearing,
               target.bearing,
               0.075
             );
-            const aheadCenter = projectAheadLngLat(
-              target.lng,
-              target.lat,
-              chaseBearingRef.current,
-              target.isRail ? 56 : 38
-            );
+            const yawOff = orbitYawOffsetRef.current;
+            const effectiveBearing =
+              (((chaseBearingRef.current + yawOff) % 360) + 360) % 360;
+            // Taper forward look-ahead cleanly to 0m when orbiting sideways/front so 360° spin pivots right around the vehicle!
+            const yawRad = (yawOff * Math.PI) / 180;
+            const lookAheadBlend = Math.max(0, Math.cos(yawRad));
+            const aheadMeters = (target.isRail ? 54 : 36) * lookAheadBlend;
+            const orbitCenter: [number, number] =
+              aheadMeters > 2
+                ? projectAheadLngLat(
+                    target.lng,
+                    target.lat,
+                    effectiveBearing,
+                    aheadMeters
+                  )
+                : [target.lng, target.lat];
+
             const mapW = map.getCanvas().clientWidth;
             const mapH = map.getCanvas().clientHeight;
             const isWide = typeof window !== "undefined" && window.innerWidth >= 768;
             const panelW = typeof window !== "undefined" && window.innerWidth >= 1280 ? 304 : 262;
+            const topRatio = (isWide ? 0.14 : 0.1) + 0.18 * lookAheadBlend;
             const chasePadding = isWide
               ? {
-                  top: Math.floor(mapH * 0.34),
+                  top: Math.floor(mapH * topRatio),
                   bottom: 24,
                   left: 0,
                   right: Math.min(panelW + 16, Math.floor(mapW * 0.56)),
                 }
               : {
-                  top: Math.floor(mapH * 0.28),
+                  top: Math.floor(mapH * topRatio),
                   bottom: mobileVehicleExpandedRef.current ? 245 : 115,
                   left: 0,
                   right: 0,
                 };
-            map.jumpTo({
-              center: aheadCenter,
-              bearing: chaseBearingRef.current,
+            const nextCam: maplibregl.JumpToOptions = {
+              center: orbitCenter,
+              bearing: effectiveBearing,
               padding: chasePadding,
-            });
+            };
+            if (orbitPitchRef.current !== null) {
+              nextCam.pitch = orbitPitchRef.current;
+            }
+            map.jumpTo(nextCam);
           }
         }
       }
@@ -4161,6 +4256,30 @@ function TransitMap({
               {paBannerText}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Compact 360° Orbit & Free-Zoom HUD Pill while Following an Armada */}
+      {followingVehicleId && !showLayerMenu && (
+        <div className="fixed md:absolute top-[106px] md:top-auto md:bottom-[64px] left-2.5 md:left-3 z-20 flex items-center gap-1.5">
+          <div className="pointer-events-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-950/80 text-white text-[10.5px] font-semibold shadow-md border border-white/15">
+            <Compass className="w-3 h-3 text-emerald-300 shrink-0" />
+            <span>Seret: Putar 360° · Zoom bebas</span>
+          </div>
+          {hasCustomOrbit && (
+            <button
+              type="button"
+              onClick={() => {
+                orbitYawOffsetRef.current = 0;
+                orbitPitchRef.current = 73;
+                setHasCustomOrbit(false);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-zinc-300 hover:border-zinc-900 text-zinc-900 text-[10.5px] font-extrabold shadow-md transition"
+              title="Kembalikan sudut kamera ke belakang armada"
+            >
+              Reset Sudut
+            </button>
+          )}
         </div>
       )}
 

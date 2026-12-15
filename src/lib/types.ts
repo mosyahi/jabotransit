@@ -226,10 +226,14 @@ export interface RecentTrip {
 
 export interface LiveWeatherCity {
   city: string;
+  area?: string;
+  lat?: number;
+  lng?: number;
   tempC: number;
   feelsLikeC?: number;
   humidityPct?: number;
   rainMm?: number;
+  cloudPct?: number;
   weatherCode: number;
   conditionLabel: string;
   isRain: boolean;

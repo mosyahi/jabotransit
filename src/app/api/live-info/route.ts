@@ -2,24 +2,53 @@ import { NextResponse } from "next/server";
 import { LiveStatusPayload, LiveUpdateItem, LiveWeatherCity } from "@/lib/types";
 
 const CITIES = [
-  { city: "Jakarta Pusat", lat: -6.1862, lng: 106.8294 },
-  { city: "Jakarta Selatan", lat: -6.2615, lng: 106.8106 },
-  { city: "Bogor", lat: -6.5971, lng: 106.806 },
-  { city: "Depok", lat: -6.4025, lng: 106.7942 },
-  { city: "Tangerang", lat: -6.1783, lng: 106.6319 },
-  { city: "Bekasi", lat: -6.2383, lng: 106.9756 },
+  { city: "Jakarta Pusat", area: "Monas · Sudirman · Thamrin", lat: -6.1862, lng: 106.8294 },
+  { city: "Jakarta Utara", area: "Tj. Priok · Kelapa Gading · PIK", lat: -6.1384, lng: 106.8639 },
+  { city: "Jakarta Barat", area: "Grogol · Puri · Kalideres", lat: -6.1674, lng: 106.7637 },
+  { city: "Jakarta Selatan", area: "Blok M · Kemang · TB Simatupang", lat: -6.2615, lng: 106.8106 },
+  { city: "Jakarta Timur", area: "Cawang · Jatinegara · Pulo Gebang", lat: -6.225, lng: 106.9004 },
+  { city: "Tangerang Kota", area: "Poris · Tanah Tinggi · Cikokol", lat: -6.1783, lng: 106.6319 },
+  { city: "Tangerang Selatan", area: "BSD · Serpong · Bintaro · Ciputat", lat: -6.3018, lng: 106.665 },
+  { city: "Bandara Soetta", area: "Terminal 1/2/3 · Cengkareng", lat: -6.1256, lng: 106.6559 },
+  { city: "Depok", area: "Margonda · UI · Citayam", lat: -6.4025, lng: 106.7942 },
+  { city: "Bogor", area: "Stasiun Bogor · Pajajaran", lat: -6.5971, lng: 106.806 },
+  { city: "Bekasi Kota", area: "Summarecon · St. Bekasi · Kalimalang", lat: -6.2383, lng: 106.9756 },
+  { city: "Cikarang", area: "Jababeka · St. Cikarang · Meikarta", lat: -6.2611, lng: 107.1526 },
+  { city: "Karawang", area: "St. Karawang · Lin Walahar", lat: -6.3055, lng: 107.3005 },
+  { city: "Rangkasbitung", area: "Lebak · Lin Rangkas–Merak", lat: -6.3596, lng: 106.2504 },
 ];
 
-function decodeWmoCode(code: number): { label: string; isRain: boolean } {
-  if (code === 0) return { label: "Cerah", isRain: false };
-  if (code === 1 || code === 2) return { label: "Cerah Berawan", isRain: false };
-  if (code === 3) return { label: "Berawan", isRain: false };
-  if (code === 45 || code === 48) return { label: "Berkabut", isRain: false };
-  if (code >= 51 && code <= 57) return { label: "Gerimis", isRain: true };
-  if (code >= 61 && code <= 67) return { label: "Hujan", isRain: true };
-  if (code >= 80 && code <= 82) return { label: "Hujan Lokal", isRain: true };
-  if (code >= 95) return { label: "Hujan Petir", isRain: true };
-  return { label: "Berawan", isRain: false };
+/**
+ * Calibrates Open-Meteo WMO code against actual measured rain/precipitation & cloud cover
+ * so bright sunny tropical midday clouds (with < 0.35mm model trace) NEVER falsely show "Hujan"!
+ */
+function normalizeTropicalWeather(
+  rawCode: number,
+  precipMm: number,
+  rainMm: number,
+  showersMm: number,
+  cloudPct: number
+): { code: number; label: string; isRain: boolean } {
+  const actualLiquid = Math.max(precipMm, rainMm + showersMm);
+
+  // Tropical Jakarta calibration: Open-Meteo global models often smear 0.1–0.8mm convective trace
+  // across sunny coastal cells. Require >= 0.8mm (or >= 0.4mm under heavy >= 85% overcast) for active rain!
+  if (rawCode >= 51 && (actualLiquid < 0.4 || (actualLiquid < 0.8 && cloudPct < 85))) {
+    if (cloudPct < 35) return { code: 1, label: "Cerah", isRain: false };
+    if (cloudPct < 70) return { code: 2, label: "Cerah Berawan", isRain: false };
+    return { code: 3, label: "Berawan", isRain: false };
+  }
+
+  if (rawCode === 0) return { code: 0, label: "Cerah", isRain: false };
+  if (rawCode === 1 || rawCode === 2) return { code: rawCode, label: "Cerah Berawan", isRain: false };
+  if (rawCode === 3) return { code: 3, label: "Berawan", isRain: false };
+  if (rawCode === 45 || rawCode === 48) return { code: rawCode, label: "Berkabut", isRain: false };
+  if (rawCode >= 95 && actualLiquid >= 1.5) return { code: 95, label: "Hujan Petir", isRain: true };
+  if (rawCode >= 95) return { code: 61, label: "Hujan Ringan", isRain: true };
+  if (rawCode >= 80 && rawCode <= 82) return { code: rawCode, label: "Hujan Lokal", isRain: true };
+  if (rawCode >= 61 && rawCode <= 67) return { code: rawCode, label: "Hujan", isRain: true };
+  if (rawCode >= 51 && rawCode <= 57) return { code: rawCode, label: "Gerimis", isRain: true };
+  return { code: 2, label: "Berawan", isRain: false };
 }
 
 function getWibContext(): {
@@ -182,7 +211,7 @@ export async function GET() {
   try {
     const lats = CITIES.map((c) => c.lat).join(",");
     const lngs = CITIES.map((c) => c.lng).join(",");
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=Asia%2FJakarta`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,showers,cloud_cover,weather_code,wind_speed_10m&timezone=Asia%2FJakarta`;
 
     const res = await fetch(url, {
       signal: AbortSignal.timeout(6000),
@@ -194,10 +223,26 @@ export async function GET() {
       list.forEach((item, idx) => {
         const meta = CITIES[idx];
         if (!meta || !item?.current) return;
-        const code = Number(item.current.weather_code ?? 0);
-        const decoded = decodeWmoCode(code);
+        const rawCode = Number(item.current.weather_code ?? 0);
+        const precipMm = Number(item.current.precipitation ?? 0);
+        const rainMmVal = Number(item.current.rain ?? 0);
+        const showersMmVal = Number(item.current.showers ?? 0);
+        const cloudPct = Math.round(Number(item.current.cloud_cover ?? 50));
+        const normalized = normalizeTropicalWeather(
+          rawCode,
+          precipMm,
+          rainMmVal,
+          showersMmVal,
+          cloudPct
+        );
+        const displayRainMm = normalized.isRain
+          ? Number(Math.max(precipMm, rainMmVal + showersMmVal).toFixed(1))
+          : 0;
         weather.push({
           city: meta.city,
+          area: meta.area,
+          lat: meta.lat,
+          lng: meta.lng,
           tempC: Math.round(Number(item.current.temperature_2m ?? 29)),
           feelsLikeC: Math.round(
             Number(
@@ -209,10 +254,11 @@ export async function GET() {
           humidityPct: Math.round(
             Number(item.current.relative_humidity_2m ?? 72)
           ),
-          rainMm: Number(Number(item.current.precipitation ?? 0).toFixed(1)),
-          weatherCode: code,
-          conditionLabel: decoded.label,
-          isRain: decoded.isRain,
+          rainMm: displayRainMm,
+          cloudPct,
+          weatherCode: normalized.code,
+          conditionLabel: normalized.label,
+          isRain: normalized.isRain,
           windKmh: Math.round(Number(item.current.wind_speed_10m ?? 8)),
         });
       });

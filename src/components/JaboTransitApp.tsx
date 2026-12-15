@@ -377,6 +377,26 @@ export default function JaboTransitApp() {
     ts: number;
   } | null>(null);
 
+  // Pick the nearest of our 14 Jabodetabek+ weather stations to the user's GPS or active map viewport!
+  const activeLocalWeather = useMemo(() => {
+    const list = liveStatus?.weather;
+    if (!list || list.length === 0) return null;
+    const refPt = userGps ?? mapCenter;
+    let best = list[0];
+    let bestDistSq = Infinity;
+    for (const w of list) {
+      if (typeof w.lat !== "number" || typeof w.lng !== "number") continue;
+      const dSq =
+        (w.lat - refPt.lat) * (w.lat - refPt.lat) +
+        (w.lng - refPt.lng) * (w.lng - refPt.lng);
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = w;
+      }
+    }
+    return best;
+  }, [liveStatus, userGps, mapCenter]);
+
   const fetchLiveStatus = useCallback(async () => {
     setLiveLoading(true);
     try {
@@ -1349,13 +1369,16 @@ export default function JaboTransitApp() {
                   <span className="font-bold text-zinc-900 truncate">
                     {liveStatus ? liveStatus.servicePeriodLabel : "Operasional Aktif"}
                   </span>
-                  {liveStatus?.weather[0] && (
-                    <span className="hidden sm:inline-flex items-center gap-1 text-zinc-500 shrink-0">
+                  {activeLocalWeather && (
+                    <span
+                      className="hidden sm:inline-flex items-center gap-1 text-zinc-500 shrink-0"
+                      title={`${activeLocalWeather.city}: ${activeLocalWeather.conditionLabel}`}
+                    >
                       <WeatherIcon
-                        code={liveStatus.weather[0].weatherCode}
+                        code={activeLocalWeather.weatherCode}
                         className="w-3.5 h-3.5"
                       />
-                      {liveStatus.weather[0].tempC}°C
+                      {activeLocalWeather.tempC}°C
                     </span>
                   )}
                 </button>
@@ -2911,15 +2934,15 @@ export default function JaboTransitApp() {
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-zinc-200 shadow-xs text-[11px] font-semibold text-zinc-700 shrink-0"
               >
-                {liveStatus?.weather[0] && (
+                {activeLocalWeather && (
                   <WeatherIcon
-                    code={liveStatus.weather[0].weatherCode}
+                    code={activeLocalWeather.weatherCode}
                     className="w-3 h-3 text-zinc-600"
                   />
                 )}
                 <span>
-                  {liveStatus?.weather[0]
-                    ? `${liveStatus.weather[0].tempC}°C`
+                  {activeLocalWeather
+                    ? `${activeLocalWeather.tempC}°C`
                     : "Live"}
                 </span>
               </button>
@@ -3050,8 +3073,18 @@ export default function JaboTransitApp() {
             openLayersNonce={openLayersNonce}
             clearOverlaysNonce={clearOverlaysNonce}
             clearVehicleNonce={clearVehicleNonce}
-            weatherCode={liveStatus?.weather[0]?.weatherCode ?? null}
-            weatherLabel={liveStatus?.weather[0]?.conditionLabel ?? null}
+            weatherCode={
+              activeLocalWeather?.isRain
+                ? activeLocalWeather.weatherCode
+                : activeLocalWeather
+                ? 1
+                : null
+            }
+            weatherLabel={
+              activeLocalWeather
+                ? `${activeLocalWeather.city} · ${activeLocalWeather.conditionLabel}`
+                : null
+            }
           />
         </div>
 
