@@ -1,4 +1,4 @@
-# JaboTransit v3.3.0 — Peta & Panduan Transportasi Umum Jabodetabek
+# JaboTransit v3.4.0 — Peta & Panduan Transportasi Umum Jabodetabek
 
 **Live Production:** https://jabotransit.vercel.app  
 **Showroom Armada 3D (360° Interaktif):** https://jabotransit.vercel.app/showroom-3d  
@@ -6,7 +6,7 @@
 **Repositori GitHub:** https://github.com/mosyahi/jabotransit  
 **Dukung Pengembangan (Saweria):** https://saweria.co/mosyahi
 
-**JaboTransit** adalah aplikasi web **PWA *mobile-first*** berbasis **Next.js 15, React 19, Tailwind CSS 4, dan MapLibre GL JS** untuk memetakan seluruh jaringan transportasi umum Jabodetabek (**8 moda · 223 stasiun/halte inti · 54 koridor utama + 241 rute & 7.045 halte GTFS resmi**), merencanakan rute multimoda hingga **5 titik singgah (`A → B → C → D → E`)**, menikmati **Dunia Kota 3D WebGL Real-Jakarta** (18 armada nyata, zebra cross, lampu lalu lintas & rambu, pemberhentian stasiun realistis + suara kabin & pengumuman PA Bahasa Indonesia), menganalisis **heatmap kepadatan & jarak jalan**, memantau **Info Live & cuaca 6 wilayah**, hingga menggunakan **Panduan Perjalanan Live + Notifikasi HP & Alarm GPS** secara **100% gratis, tanpa login, dan tanpa iklan**.
+**JaboTransit** adalah aplikasi web **PWA *mobile-first*** berbasis **Next.js 15, React 19, Tailwind CSS 4, dan MapLibre GL JS** untuk memetakan seluruh jaringan transportasi umum Jabodetabek (**8 moda · 228 stasiun/halte inti · 54 koridor utama + 241 rute & 7.045 halte GTFS resmi**), merencanakan rute multimoda hingga **5 titik singgah (`A → B → C → D → E`)** lengkap dengan **panduan peron & pintu keluar**, menikmati **Dunia Kota 3D WebGL Real-Jakarta** (18 armada nyata, zebra cross, lampu lalu lintas & rambu, kamera 360° bebas + suara kabin & pengumuman PA Bahasa Indonesia), menganalisis **heatmap kepadatan & jarak jalan**, memantau **Info Live & cuaca 14 wilayah Jabodetabek+**, hingga menggunakan **Panduan Perjalanan Live + Notifikasi HP & Alarm GPS** secara **100% gratis, tanpa login, dan tanpa iklan**.
 
 ---
 
@@ -18,10 +18,11 @@
 
 ---
 
-## Fitur Utama (v3.3.0)
+## Fitur Utama (v3.4.0)
 
-### 1. Perencanaan Rute Multimoda, Multi-Titik (`A → B → C → D → E`) & Rute Favorit
+### 1. Perencanaan Rute Multimoda, Info Peron & Pintu Keluar, Multi-Titik & Rute Favorit
 - **Door-to-Door Bebas & Simpan Rute Favorit (1-Klik):** Mulai, singgah, atau akhiri perjalanan dari **Lokasi Saya (GPS)**, **alamat/mall bebas**, **Pilih Langsung di Peta**, **Tujuan Populer 1-Klik**, atau **stasiun/halte resmi**. Simpan rute harian Anda dengan tombol **Simpan** agar muncul di strip **Rute Favorit Tersimpan** tanpa perlu login.
+- **Panduan Peron Naik & Pintu Keluar Turun:** Informasi peron untuk **23 hub utama** (Manggarai, Tanah Abang, Duri, Jakarta Kota, Bekasi, Cikarang/Walahar, Rangkasbitung/Merak, Kebayoran/Velbak, Grogol, Dukuh Atas, Blok M, Bundaran HI, Lebak Bulus, LRT Halim Whoosh, dll.) plus panduan **Pintu Keluar & Akses** di seluruh **83 hub utama** yang tampil langsung pada kartu hasil rute.
 - **Rute Multi-Titik (hingga 5 lokasi) & Kalkulator Titik Temu:** Rangkai perjalanan berantai dengan tarif & waktu terhitung otomatis antar etape, atau gunakan tab **Titik Temu** untuk mencari stasiun pertemuan paling adil dari 2–4 lokasi asal berbeda.
 - **Pencocokan Feeder Mikrotrans (`JAK`) & Non-BRT Otomatis:** Otomatis menjembatani rute **Mikrotrans JAK (`Rp 0 Gratis`)** dan **Non-BRT** (termasuk sambungan seperti Koridor 9 Jembatan Dua → Grogol Grab → `8K` → SMAN 65) dengan geometri jalan asli.
 - **3 Prioritas + Badge Transit Beratap & Estimasi Jalan Kaki + Ramah Lift + CO2:** Pilih **Tercepat**, **Termurah**, atau **Minim Transit**; aktifkan **Utamakan Jalur Teduh** saat hujan; lihat badge tegas **Transit Beratap · Aman Hujan** beserta menit & jarak jalan antarhalte, badge **Ramah Lift**, perbandingan **hemat biaya bulanan**, serta estimasi **pengurangan emisi CO2**.
@@ -29,8 +30,8 @@
 ### 2. Peta Interaktif 2D/3D WebGL Real-Jakarta, Kamera 360°, Showroom 3D & Auto-Cache
 - **3 Gaya Peta + Gedung 3D Pastel & Aspal Abu-Abu Bersih:** Pilihan tema **Bersih** (CARTO Voyager dengan aspal abu-abu arsitektural), **Detail** (OpenFreeMap Liberty), dan **Malam** (OpenFreeMap Fiord), ditambah gedung 3D beratap pastel 6 warna & gedung pencakar langit berketinggian nyata.
 - **18 Armada 3D Real-Jakarta + Showroom 360° (`/showroom-3d`):** KRL Merah–Putih kepala rata + pantograf, KAI Diesel CC206 + K3 (Merak & Walahar), MRT Ratangga aerodinamis, LRT Jabodebek & Jakarta, KA Bandara, Bus Transjakarta Biru Single & Gandeng 18m, BYD EV, Metrotrans, Royaltrans, Bus Wisata 2 Lantai, BisKita, Tayo, BSD Link, DAMRI, dan JakLingko — dapat diputar 360° di halaman **Showroom Armada 3D**.
-- **Dunia Kota 3D Hidup & Trase Tol Akurat:** Rel kereta berbatu ballast + bantalan + rel baja ganda, jalan layang beton LRT/MRT, 3 spesies pohon realistis, **Zebra Cross + Lampu Lalu Lintas 3 warna menyala + Rambu Lalu Lintas**, 6 karakter pejalan kaki menyeberang di Zebra Cross saat lampu merah, serta trase tol akurat (**P11 penuh Tol Jagorawi via Baranangsiang–Bellanova Sentul–Citeureup–Cibubur Junction–Pancoran–Blok M**, **S11 Tol Serpong–Kunciran–Jakarta–Tangerang**, **B25 Tol Becakayu**).
-- **Mode Ikuti Armada 3D + Putar 360° & Zoom Bebas + Audio PA Bahasa Indonesia:** Putar kamera bebas 360° & *tilt* langsung dengan geser layar + zoom bebas di HP/desktop tanpa memutus mode mengikuti, lengkap dengan pemberhentian stasiun realistis, bel + suara PA Bahasa Indonesia, kecepatan **`1× / 5× / 10× / 15×`**, serta pembaruan cache Service Worker otomatis (`v3.3.0`).
+- **Dunia Kota 3D Hidup & Trase Tol Akurat:** Rel kereta berbatu ballast + bantalan + rel baja ganda, jalan layang beton LRT/MRT, 3 spesies pohon realistis, **Zebra Cross + Lampu Lalu Lintas 3 warna menyala + Rambu Lalu Lintas**, 6 karakter pejalan kaki menyeberang di Zebra Cross saat lampu merah, serta trase tol akurat (**P11 penuh Tol Jagorawi**, **B11 Summarecon Bekasi – LRT Bekasi Barat – Cawang**, **T11 Terminal Poris Plawad – Tol Jak-Tang – Slipi**, **S11 Tol Serpong – JORR – Jak-Tang**, **D21 UI – TB Simatupang – Lebak Bulus**, **B25 Tol Becakayu**).
+- **Mode Ikuti Armada 3D + Putar 360° & Zoom Bebas + Audio PA Bahasa Indonesia:** Putar kamera bebas 360° & *tilt* langsung dengan geser layar + zoom bebas di HP/desktop tanpa memutus mode mengikuti, lengkap dengan pemberhentian stasiun realistis, bel + suara PA Bahasa Indonesia, kecepatan **`1× / 5× / 10× / 15×`**, serta pembaruan cache Service Worker otomatis (`v3.4.0`).
 - **Animasi Cuaca Real-Time di Peta:** Overlay `<canvas>` ultra-ringan yang otomatis menampilkan efek gerimis, hujan, atau hujan petir langsung di peta sesuai data cuaca Open-Meteo (bisa ON/OFF dari menu **Layer**).
 - **Analisis Peta Transum (GPU Heatmap):** Visualisasi **Kepadatan Rute** (dengan daftar 5 hub terpadat yang bisa diklik) dan **Jarak Jalan ke Halte** (stasiun rel maupun seluruh 7.200+ halte GTFS).
 - **Overlay 241 Rute GTFS & Peta Skematik Rel (SVG):** Tampilkan seluruh 241 rute Mikrotrans/Non-BRT langsung di peta, atau beralih instan (*0ms*) ke **Diagram Skematik Rel** bergaya *Swiss wayfinding* dengan *pinch-to-zoom* 60fps.
@@ -47,13 +48,14 @@
 - **Cuaca 14 Wilayah Jabodetabek+ & Deteksi Hujan Lokal:** Prakiraan *real-time* untuk **Jakarta Pusat, Jakarta Utara, Jakarta Barat, Jakarta Selatan, Jakarta Timur, Tangerang Kota, Tangerang Selatan (BSD), Bandara Soetta, Depok, Bogor, Bekasi Kota, Cikarang, Karawang, dan Rangkasbitung**, dengan animasi hujan peta otomatis mengikuti cuaca wilayah aktif (GPS / posisi peta) & terkalibrasi curah hujan nyata.
 - **Update 2026:** Ringkasan pembaruan jaringan terbaru (Lin Merak & Walahar, B25 Becakayu, KA Bandara Rawa Buaya, LRTJ 1B Manggarai, Stasiun Jatake, Progres MRT 2A) dengan tombol **Lihat di Peta →**.
 
-### 5. Bagikan Kartu Rute PNG, WA, Deep-Link & Pusat Bantuan (`/bantuan`)
-- **Bagikan Kartu Gambar (PNG), Kirim WA, Salin Teks & Salin Link:** Hasilkan kartu ringkasan rute berformat gambar PNG siap kirim ke WA/IG Story/X, salin teks/tautan (*support* HTTPS maupun LAN HTTP), dan bagikan *deep-link* (`?from=...&via=...&to=...&p=...&time=...`).
-- **Pusat Bantuan (`/bantuan`), Direktori Jalur (`/jalur`) & Tujuan Populer (`/tujuan`):** Lengkap dengan panduan interaktif, FAQ terbaru, **Laporan Versi (Changelog)**, serta **Papan Saran & Keluhan Komunitas** berfitur upvote.
+### 5. Panduan Cepat Pengguna Baru, Kartu Rute PNG (4:5 & 9:16), WA & Pusat Bantuan (`/bantuan`)
+- **Panduan Cepat Fitur Lengkap (Onboarding 1× Tampil):** Memandu pengguna baru dalam 6 kartu visual ringkas agar langsung paham cara pakai rute multimoda, peta 3D, jalur teduh, alarm GPS, AMARI 24 jam, dan mode offline PWA (dapat dibuka ulang lewat tombol buku di header).
+- **Kartu Rute PNG Boarding Pass (`Feed / WA 4:5` & `IG Story 9:16`):** Hasilkan gambar PNG beresolusi tinggi dengan alur warna moda, badge Transit Beratap, hemat biaya & CO2, tips pintu keluar tujuan, dan tautan **`https://jabotransit.vercel.app`**, plus kirim WA, salin teks, dan *deep-link*.
+- **Pusat Bantuan (`/bantuan`), Direktori Jalur (`/jalur`) & Tujuan Populer (`/tujuan`):** Lengkap dengan panduan interaktif, FAQ terbaru, **Laporan Versi (Changelog Accordion)**, serta **Papan Saran & Keluhan Komunitas** berfitur upvote.
 
 ---
 
-## Cakupan Jaringan 8 Moda (Update 2026 — 223 Stasiun · 54 Koridor)
+## Cakupan Jaringan 8 Moda (Update 2026 — 228 Stasiun · 54 Koridor)
 
 | Moda | Cakupan Utama | Tarif & Integrasi |
 | :--- | :--- | :--- |

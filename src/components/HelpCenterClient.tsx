@@ -58,25 +58,25 @@ const GUIDE_ITEMS = [
   {
     step: "01",
     icon: Route,
-    title: "Cari Rute Door-to-Door & Multi-Titik",
+    title: "Cari Rute Door-to-Door, Info Peron, Pintu Keluar & Favorit",
     summary:
-      "Ketik nama tempat, gedung, alamat, atau stasiun di kotak Asal (A) dan Tujuan (B). Anda juga bisa menekan + Tambah Titik (C) untuk merencanakan perjalanan singgah hingga 5 titik sekaligus.",
+      "Ketik nama tempat, gedung, alamat, atau stasiun di kotak Asal (A) dan Tujuan (B), atau tekan + Tambah Titik (C) hingga 5 titik singgah. Setiap hasil rute menampilkan info Peron naik, Pintu Keluar saat turun, estimasi tarif integrasi, dan tombol Simpan untuk bookmark rute favorit.",
     tips: [
       "Tekan tombol Lokasi Saya (A) agar titik berangkat otomatis mengikuti posisi GPS Anda.",
-      "Gunakan filter Tercepat, Termurah, atau Minim Transit sesuai kebutuhan.",
-      "Bagikan rute ke teman lewat tombol Bagikan Link atau WhatsApp.",
+      "Gunakan filter Tercepat, Termurah, atau Minim Transit, lalu klik Simpan untuk menyimpan rute harian ke daftar Rute Favorit Tersimpan.",
+      "Bagikan rute ke WA / IG Story / X lewat tombol Kartu PNG (pilih format Feed 4:5 atau IG Story 9:16), Kirim WA, atau Salin Link.",
     ],
   },
   {
     step: "02",
     icon: Network,
-    title: "Peta 3D, Layer & Analisis, Cuaca Live & Peta Skematik",
+    title: "Peta 3D, Kamera 360°, Cuaca 14 Wilayah & Peta Skematik",
     summary:
-      "Buka tombol Layer (di HP) atau Layer & Analisis (di Desktop) untuk mengatur gaya peta (Bersih / Detail / Malam), animasi armada 3D, overlay 241 rute Mikrotrans GTFS, Analisis Heatmap, dan Animasi Cuaca Hujan real-time.",
+      "Buka tombol Layer (di HP) atau Layer & Analisis (di Desktop) untuk mengatur gaya peta (Bersih / Detail / Malam), 18 model armada 3D nyata, overlay 241 rute Mikrotrans GTFS, Analisis Heatmap, dan Animasi Cuaca Hujan real-time 14 wilayah Jabodetabek+.",
     tips: [
-      "Klik tombol 3D untuk melihat gedung Jakarta dan armada kereta/bus 3D; klik armada lalu tekan Ikuti Armada 3D untuk kamera sinematik.",
-      "Gunakan Analisis Peta (Kepadatan Rute & Jarak Jalan ke Halte) untuk memetakan akses transum di suatu kawasan.",
-      "Animasi hujan di peta muncul otomatis saat cuaca Jabodetabek sedang hujan/gerimis dan bisa dimatikan kapan saja di menu Layer.",
+      "Klik tombol 3D lalu klik armada dan tekan Ikuti Armada 3D untuk kamera putar 360° & zoom bebas lengkap dengan pengumuman suara stasiun.",
+      "Kunjungi /showroom-3d untuk melihat dan memutar 360° seluruh 18 model kendaraan khas Jabodetabek.",
+      "Animasi hujan di peta menyesuaikan cuaca wilayah lokasi/peta aktif dan bisa dimatikan kapan saja di menu Layer.",
     ],
   },
   {
@@ -143,7 +143,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Apakah jadwal dan posisi kereta bersifat real-time atau estimasi?",
-    a: "Perhitungan rute menggunakan data resmi jaringan stasiun/halte 2026 (223 stasiun & halte inti — termasuk KRL Merak & Walahar, feeder BisKita, Tayo, BSD Link, DAMRI & Transjabodetabek B25 — plus 7.045 titik GTFS Transjakarta) dengan jadwal interval jam sibuk/non-sibuk (WIB). Untuk kondisi lapangan aktual seperti kepadatan atau gangguan fasilitas, cek tab Info Live yang diperbarui secara gotong royong oleh komuter.",
+    a: "Perhitungan rute menggunakan data resmi jaringan stasiun/halte 2026 (228 stasiun & halte inti — termasuk KRL Merak & Walahar, Transjabodetabek tol P11/S11/B11/B25/T11/T31/D21, feeder BisKita, Tayo, BSD Link & DAMRI — plus 7.045 titik GTFS Transjakarta) dengan jadwal interval jam sibuk/non-sibuk (WIB). Untuk kondisi lapangan aktual seperti kepadatan atau gangguan fasilitas, cek tab Info Live yang diperbarui secara gotong royong oleh komuter.",
   },
   {
     q: "Bagaimana cara kerja tarif integrasi JakLingko dan Mikrotrans Rp 0?",
@@ -195,7 +195,11 @@ const FAQ_ITEMS = [
   },
   {
     q: "Di mana saya bisa melihat daftar lengkap semua stasiun KRL, MRT, LRT, dan halte Transjakarta?",
-    a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 54 koridor utama dan 223 stasiun/halte inti (100% KRL Jabodetabek + Commuter Line Merak & Walahar, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara termasuk Rawa Buaya, Transjakarta BRT 1–14, Transjabodetabek termasuk B25, hingga feeder BisKita, Tayo, BSD Link & DAMRI) lengkap dengan jam operasional dan tarif.",
+    a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 54 koridor utama dan 228 stasiun/halte inti (100% KRL Jabodetabek + Commuter Line Merak & Walahar, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara termasuk Rawa Buaya, Transjakarta BRT 1–14, Transjabodetabek tol lengkap, hingga feeder BisKita, Tayo, BSD Link & DAMRI) lengkap dengan jam operasional, panduan peron, pintu keluar, dan tarif.",
+  },
+  {
+    q: "Bagaimana cara membagikan rute sebagai gambar ke WhatsApp, IG Story, atau X?",
+    a: "Pada kartu hasil rute yang terbuka, ketuk tombol Kartu PNG lalu pilih format Feed / WA (4:5) atau IG Story (9:16). JaboTransit langsung membuat kartu bergaya boarding pass lengkap dengan alur moda, estimasi waktu, tarif, badge jalur teduh, dan tautan https://jabotransit.vercel.app.",
   },
   {
     q: "Apakah naik Commuter Line Merak (Rangkasbitung–Merak) dan Walahar (Cikarang–Purwakarta) bisa tap kartu KMT / e-Money?",

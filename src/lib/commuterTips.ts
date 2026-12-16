@@ -191,7 +191,138 @@ export function getPlatformGuidance(
     };
   }
 
+  // ===== STASIUN JAKARTA KOTA =====
+  if (stationId === "krl-jakarta-kota") {
+    if (lineId === "krl-priok") {
+      return {
+        platform: "Peron 7 atau 8 (Sisi Utara — Lin Tanjung Priok)",
+        carTip: "Ikuti papan ungu Lin Tanjung Priok menuju Kampung Bandan & Ancol.",
+      };
+    }
+    return {
+      platform: "Peron 9–12 (Lin Bogor arah Manggarai / Depok / Bogor)",
+      carTip: "Pintu Selatan langsung terhubung underpass ber-AC ke Halte TJ Kota (Koridor 1 & 12).",
+    };
+  }
+
+  // ===== STASIUN BEKASI =====
+  if (stationId === "krl-bekasi") {
+    return {
+      platform:
+        dir.includes("cikarang")
+          ? "Peron 5–6 (arah Bekasi Timur – Cikarang)"
+          : "Peron 1–4 (arah Jatinegara – Manggarai / Pasar Senen)",
+      carTip: "Pintu Selatan ke Jl. Ir. H. Juanda; Pintu Utara arah Summarecon & BisKita Patriot.",
+    };
+  }
+
+  // ===== STASIUN CIKARANG (TRANSIT WALAHAR) =====
+  if (stationId === "krl-cikarang") {
+    if (lineId === "krl-walahar") {
+      return {
+        platform: "Peron KA Lokal Walahar (Wajib Tap Out KRL & Boarding Tiket Access by KAI)",
+        carTip: "Pesan tiket KA Lokal Walahar Rp 4.000 lewat aplikasi Access by KAI sebelum boarding.",
+      };
+    }
+    return {
+      platform: "Peron Utama KRL Lin Cikarang (arah Bekasi – Manggarai / Pasar Senen)",
+      carTip: "Keluar Pintu Utama langsung menuju halte BisKita Trans Wibawa Mukti (SGC / Jababeka).",
+    };
+  }
+
+  // ===== STASIUN RANGKASBITUNG (TRANSIT MERAK) =====
+  if (stationId === "krl-rangkasbitung") {
+    if (lineId === "krl-merak") {
+      return {
+        platform: "Peron KA Lokal Merak (Wajib Tap Out KRL & Boarding Tiket Access by KAI)",
+        carTip: "Pesan tiket Commuter Line Merak Rp 3.000 di aplikasi Access by KAI sebelum naik.",
+      };
+    }
+    return {
+      platform: "Peron KRL Lin Rangkasbitung (arah Serpong – Tanah Abang)",
+      carTip: "Gerbong 1 & terakhir (khusus wanita) berada di ujung rangkaian.",
+    };
+  }
+
+  // ===== STASIUN BOGOR =====
+  if (stationId === "krl-bogor") {
+    return {
+      platform: "Peron 1–8 (Seluruh kereta KRL dari Bogor menuju Jakarta Kota)",
+      carTip: "Pintu Timur menghadap Alun-Alun Kota Bogor; Pintu Barat (Mayor Oking) dekat halte BisKita Trans Pakuan.",
+    };
+  }
+
+  // ===== STASIUN KEBAYORAN (SKYWALK KEBAYORAN) =====
+  if (stationId === "krl-kebayoran") {
+    return {
+      platform:
+        dir.includes("tanah abang")
+          ? "Peron 1 (arah Palmerah – Tanah Abang)"
+          : "Peron 2 (arah Serpong – Rangkasbitung)",
+      carTip: "Naik Skywalk Kebayoran beratap langsung menuju Halte TJ Velbak (Koridor 13) & Pasar Kebayoran Lama (Koridor 8).",
+    };
+  }
+
+  // ===== STASIUN PASAR SENEN =====
+  if (stationId === "krl-pasar-senen") {
+    return {
+      platform: "Peron KRL Lin Cikarang (hanya berhenti arah Jatinegara – Bekasi)",
+      carTip: "Pintu Utama langsung mengarah ke Stasiun KA Jarak Jauh & JPO Halte TJ Senen Sentral (Koridor 2, 5, 14).",
+    };
+  }
+
+  // ===== STASIUN GROGOL / HALTE GROGOL REFORMASI =====
+  if (stationId === "krl-grogol" || stationId === "tj-grogol") {
+    return {
+      platform:
+        stationId === "krl-grogol"
+          ? "Peron KRL Lin Tangerang (arah Duri vs Tangerang)"
+          : "Halte Sentral Grogol Reformasi / Grogol Grab (Koridor 3, 8, 9 & Mikrotrans 8K)",
+      carTip: "Gunakan JPO beratap di sisi barat halte untuk berpindah ke Stasiun KRL Grogol, Citraland/Trisakti, atau Mikrotrans 8K.",
+    };
+  }
+
+  // ===== MRT BLOK M BCA =====
+  if (stationId === "mrt-blok-m") {
+    return {
+      platform: "Stasiun Layang MRT Blok M BCA — Jalur Tengah / Samping",
+      carTip: "Pintu Barat langsung tersambung Blok M Plaza; turun tangga sisi timur untuk Terminal & Halte TJ Blok M (Koridor 1, P11, S61, T31).",
+    };
+  }
+
+  // ===== MRT BUNDARAN HI =====
+  if (stationId === "mrt-bundaran-hi") {
+    return {
+      platform: "Stasiun Bawah Tanah MRT Bundaran HI (Terminus Utara)",
+      carTip: "Ikuti lorong akses langsung menuju Halte TJ Bundaran HI Astra (Koridor 1), Plaza Indonesia, atau Grand Indonesia.",
+    };
+  }
+
+  // ===== MRT LEBAK BULUS GRAB =====
+  if (stationId === "mrt-lebak-bulus") {
+    return {
+      platform: "Stasiun Layang MRT Lebak Bulus Grab (Terminus Selatan)",
+      carTip: "Pintu Utara turun langsung ke Halte TJ Koridor 8, D21, D41, S21, dan Mikrotrans JAK-45; tersedia Park & Ride di Poins Square.",
+    };
+  }
+
+  // ===== LRT HALIM (INTEGRASI WHOOSH) =====
+  if (stationId === "lrtjbd-halim") {
+    return {
+      platform: "Stasiun Layang LRT Jabodebek Halim — Terhubung Langsung Stasiun Whoosh",
+      carTip: "Ikuti jembatan penghubung beratap ke hall keberangkatan Kereta Cepat Whoosh Jakarta–Bandung & shuttle TJ 7W.",
+    };
+  }
+
   return null;
+}
+
+/**
+ * Returns concise alighting / exit door tips for a destination or transfer station.
+ */
+export function getStationExitGuidance(stationId: string): string | null {
+  const st = STATION_MAP[stationId];
+  return st?.gateTips ?? null;
 }
 
 export interface LastServiceAlert {

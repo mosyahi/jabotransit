@@ -49,13 +49,17 @@ import {
   getLastServiceAlert,
   getPlatformGuidance,
   getStationDepartureWindow,
+  getStationExitGuidance,
 } from "@/lib/commuterTips";
 import {
   formatReportAgeId,
   MatchedRouteAlert,
 } from "@/lib/liveReportMatcher";
 import { getParkAndRideInfo } from "@/lib/parkAndRide";
-import { shareOrDownloadRouteCardPng } from "@/lib/routeShareCard";
+import {
+  ShareCardFormat,
+  shareOrDownloadRouteCardPng,
+} from "@/lib/routeShareCard";
 
 interface RouteDetailCardProps {
   route: RouteOption;
@@ -112,6 +116,7 @@ function RouteDetailCard({
     "text" | "link" | "budget" | "png" | null
   >(null);
   const [pngBusy, setPngBusy] = useState(false);
+  const [showPngMenu, setShowPngMenu] = useState(false);
 
   const originParking = useMemo(() => {
     const firstRide = route.legs.find((l) => l.type === "ride");
@@ -205,11 +210,22 @@ function RouteDetailCard({
     }
   };
 
-  const handleShareCardPng = async (e: React.MouseEvent) => {
+  const handleShareCardPng = async (
+    format: ShareCardFormat,
+    e: React.MouseEvent
+  ) => {
     e.stopPropagation();
     if (!originPoint || !destPoint || pngBusy) return;
+    setShowPngMenu(false);
     setPngBusy(true);
     try {
+      const lastRide = [...route.legs]
+        .reverse()
+        .find((l) => l.type === "ride");
+      const finalExitTip =
+        lastRide && lastRide.type === "ride"
+          ? getStationExitGuidance(lastRide.toStationId)
+          : null;
       const result = await shareOrDownloadRouteCardPng({
         origin: originPoint,
         destination: destPoint,
@@ -217,6 +233,8 @@ function RouteDetailCard({
         route,
         departureTime,
         isLiftFriendly: accessibility.isLiftFriendly,
+        format,
+        exitTip: finalExitTip,
       });
       if (result === "shared" || result === "downloaded") {
         setCopiedKind("png");
@@ -595,10 +613,17 @@ function RouteDetailCard({
             </button>
             <button
               type="button"
-              onClick={handleShareCardPng}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!pngBusy) setShowPngMenu((v) => !v);
+              }}
               disabled={pngBusy}
               title="Buat & bagikan kartu rute gambar PNG untuk WA, IG Story, atau X"
-              className="inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg bg-sky-700 hover:bg-sky-800 disabled:opacity-60 text-white text-[11px] font-bold transition"
+              className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-white text-[11px] font-bold transition disabled:opacity-60 ${
+                showPngMenu
+                  ? "bg-sky-900 ring-2 ring-sky-300"
+                  : "bg-sky-700 hover:bg-sky-800"
+              }`}
             >
               {copiedKind === "png" ? (
                 <>
@@ -647,6 +672,33 @@ function RouteDetailCard({
               )}
             </button>
           </div>
+
+          {showPngMenu && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="rounded-xl bg-sky-50/90 border border-sky-200 p-2 flex flex-wrap items-center justify-between gap-1.5"
+            >
+              <span className="text-[10.5px] font-bold text-sky-950 px-1">
+                Pilih format kartu PNG (link jabotransit.vercel.app tercantum):
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => handleShareCardPng("feed", e)}
+                  className="px-2.5 py-1 rounded-lg bg-white hover:bg-sky-100 border border-sky-300 text-sky-950 text-[10.5px] font-extrabold transition"
+                >
+                  Feed / WA (4:5)
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => handleShareCardPng("story", e)}
+                  className="px-2.5 py-1 rounded-lg bg-sky-800 hover:bg-sky-900 text-white text-[10.5px] font-extrabold transition"
+                >
+                  IG Story (9:16)
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Origin Station Park & Ride Quick Info (if starting station supports motor/car parking) */}
           {originParking && (
@@ -1034,6 +1086,7 @@ function RouteDetailCard({
                 leg.fromStationId,
                 leg.directionLabel
               );
+              const exitTip = getStationExitGuidance(leg.toStationId);
               const stationWindow = getStationDepartureWindow(
                 leg.lineId,
                 leg.fromStationId,
@@ -1221,6 +1274,15 @@ function RouteDetailCard({
                         {sched.endClock}
                       </span>
                     </div>
+
+                    {exitTip && (
+                      <div className="rounded-lg bg-emerald-50/65 border border-emerald-200/80 px-2.5 py-1.5 text-[10.5px] text-emerald-950 leading-snug">
+                        <span className="font-bold text-emerald-900">
+                          Pintu Keluar &amp; Akses:{" "}
+                        </span>
+                        <span className="text-emerald-900/90">{exitTip}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-1.5 border-t border-zinc-100 flex items-center justify-between text-[10.5px] text-zinc-500">

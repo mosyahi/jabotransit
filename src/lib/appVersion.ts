@@ -1,7 +1,7 @@
-export const APP_VERSION = "3.3.0";
-export const APP_VERSION_SHORT = "v3.3";
+export const APP_VERSION = "3.4.0";
+export const APP_VERSION_SHORT = "v3.4";
 export const APP_CODENAME =
-  "Presisi Trase Tol & Koridor, Rute Favorit, Cuaca 14 Wilayah & Auto-Cache";
+  "Audit Koridor Tol & Feeder, Panduan Peron & Pintu Keluar, Onboarding & Kartu PNG 9:16";
 
 export type ChangelogTag =
   | "Perbaikan Jalur"
@@ -24,6 +24,35 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: "v3.4.0",
+    date: "Desember 2026",
+    label: "Audit Jalur Tol & Feeder, Info Peron & Pintu Keluar, Panduan Cepat & Kartu PNG 9:16",
+    summary:
+      "Perbaikan trase & titik awal koridor T11, B11, P11, D21, S11, dan feeder daerah, panduan peron + pintu keluar langsung di kartu rute, panduan singkat lengkap untuk pengguna baru, serta desain ulang Kartu Share PNG (Feed 4:5 & IG Story 9:16).",
+    items: [
+      {
+        tag: "Perbaikan Jalur",
+        text: "Audit & perbaikan 13 segmen jalan/tol & rel: Transjabodetabek T11 kini berangkat tepat dari Terminal Poris Plawad (bukan Batu Ceper) via Tol Jakarta–Tangerang, B11 mulai dari Summarecon Mall Bekasi → LRT Bekasi Barat → Cawang via Tol Japek, perapihan ramp Tol Jagorawi P11, pelurusan D21 (UI–Lebak Bulus), S11 (BSD–Grogol), TAYO 1, BSD Link, BisKita Cikarang, TJ Koridor 8 & 10, serta tambahan geometri rel Walahar & Merak.",
+      },
+      {
+        tag: "Fitur Baru",
+        text: "Panduan Peron & Pintu Keluar diperluas ke 23 hub utama (termasuk Jakarta Kota, Bekasi, Cikarang/Walahar, Rangkasbitung/Merak, Bogor, Kebayoran/Velbak, Grogol, Pasar Senen, Blok M, Bundaran HI, Lebak Bulus, LRT Halim Whoosh) + kelengkapan Pintu Keluar di seluruh 83 hub utama yang kini tampil langsung pada langkah turun di kartu hasil rute.",
+      },
+      {
+        tag: "Fitur Baru",
+        text: "Panduan Cepat Fitur Lengkap (Onboarding 1× tampil) untuk pengguna baru agar dalam sekilas langsung mengenal seluruh fitur utama JaboTransit (rute multimoda, 3D & suara stasiun, jalur teduh, alarm GPS, AMARI 24 jam, hingga offline PWA) — dapat dibuka ulang kapan saja lewat tombol ikon buku di header.",
+      },
+      {
+        tag: "Fitur Baru",
+        text: "Desain ulang Kartu Share PNG bergaya Boarding Pass Transit Modern dengan pilihan format Feed / WA (4:5) dan IG Story / Status (9:16), dilengkapi strip alur warna moda, badge Transit Beratap · Aman Hujan, hemat biaya & CO2, tips pintu keluar tujuan, dan tautan jelas https://jabotransit.vercel.app.",
+      },
+      {
+        tag: "Performa & Cache",
+        text: "Pembaruan Service Worker jabotran-shell-v3.4.0 dengan cache busting otomatis agar seluruh pengguna langsung menerima jalur dan fitur terbaru.",
+      },
+    ],
+  },
   {
     version: "v3.3.0",
     date: "Desember 2026",

@@ -914,6 +914,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Kawasan Kalideres",
     facilities: ["Toilet", "Mushola", "Parkir Motor"],
+    gateTips: "Pintu Selatan langsung menghadap Jl. Daan Mogot (akses jalan kaki / angkot ke Halte TJ Kalideres & Terminal Kalideres).",
   },
   {
     id: "krl-rawa-buaya",
@@ -962,6 +963,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Kawasan Ancol",
     facilities: ["Toilet", "Mushola"],
+    gateTips: "Keluar pintu utama stasiun lalu lanjut jalan kaki atau shuttle menuju Pintu Gerbang Timur / Dufan Ancol.",
   },
   {
     id: "krl-tanjung-priok",
@@ -1419,6 +1421,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Juanda – Pasar Baru",
     facilities: ["Toilet"],
+    gateTips: "Akses JPO beratap langsung menuju Masjid Istiqlal, Gedung Kesenian Jakarta, dan Stasiun KRL Juanda.",
   },
   {
     id: "tj-kota",
@@ -1431,6 +1434,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Kota Tua",
     facilities: ["Toilet", "Mushola"],
+    gateTips: "Terhubung lorong bawah tanah (underpass) ber-AC langsung ke Stasiun KRL Jakarta Kota, Museum Bank Mandiri, dan kawasan Kota Tua.",
   },
   {
     id: "tj-pulogadung",
@@ -1443,6 +1447,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Terminal Pulo Gadung",
     facilities: ["Toilet", "Mushola"],
+    gateTips: "Halte titik awal Koridor 2 & Koridor 4 tepat di dalam area Terminal Pulo Gadung, dekat pool angkot Mikrotrans JAK.",
   },
   {
     id: "tj-cempaka-mas",
@@ -1481,6 +1486,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Matraman",
     facilities: DEFAULT_BUS_FACILITIES,
+    gateTips: "Titik transit Koridor 5 (Matraman) & Koridor 4 (Matraman Baru); akses jalan kaki ke Gramedia Matraman & Stasiun KRL Matraman.",
   },
   {
     id: "tj-kampung-melayu",
@@ -1529,6 +1535,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Tanjung Priok",
     facilities: ["Toilet", "Mushola"],
+    gateTips: "Berada tepat di depan Terminal & Stasiun KRL Tanjung Priok; lanjut Koridor 10 ke PGC/Cawang atau Koridor 12 ke Pluit.",
   },
   {
     id: "tj-kalideres",
@@ -1574,6 +1581,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Cakung – Pulogebang",
     facilities: ["Toilet", "Mushola", "Lift / Eskalator"],
+    gateTips: "Terintegrasi langsung di lantai bawah Terminal Terpadu Pulo Gebang (akses lift/eskalator ke keberangkatan bus AKAP & Mikrotrans).",
   },
   {
     id: "tj-ragunan",
@@ -1629,6 +1637,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub PGC Cililitan",
     facilities: ["Toilet", "Mushola", "Akses Mall"],
+    gateTips: "Terhubung langsung ke Pusat Grosir Cililitan (PGC) & Terminal Cililitan; titik pindah utama Koridor 7, Koridor 10, dan Mikrotrans.",
   },
   {
     id: "tj-cawang-sentral",
@@ -1654,6 +1663,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Cawang – Cikoko",
     facilities: ["Toilet", "Lift / Eskalator"],
+    gateTips: "Gunakan JPO beratap dengan lift/eskalator untuk pindah mulus ke Stasiun KRL Cawang dan Stasiun LRT Jabodebek Cikoko.",
   },
   {
     id: "tj-slipi",
@@ -1666,6 +1676,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Slipi",
     facilities: DEFAULT_BUS_FACILITIES,
+    gateTips: "Akses JPO menuju RS Harapan Kita, RS Kanker Dharmais, Slipi Jaya, dan titik transit Transjabodetabek S61 & T11.",
   },
   {
     id: "tj-grogol",
@@ -1711,6 +1722,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Pluit",
     facilities: ["Toilet"],
+    gateTips: "Titik akhir Koridor 9 & transit Koridor 12 / T31 PIK 2; tepat di depan Pluit Village Mall dengan area tunggu Mikrotrans.",
   },
   {
     id: "tj-puri-beta",
@@ -1743,6 +1755,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Skywalk Kebayoran",
     facilities: ["Lift / Eskalator"],
+    gateTips: "Terhubung Skywalk Kebayoran beratap (ada lift & eskalator) langsung ke Stasiun KRL Kebayoran dan Halte Pasar Kebayoran Lama (Koridor 8).",
   },
   {
     id: "tj-tendean",
@@ -1765,6 +1778,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Velodrome Rawamangun",
     facilities: ["Toilet", "Lift / Eskalator"],
+    gateTips: "Ikuti jembatan skybridge beratap langsung menuju Stasiun LRT Jakarta Velodrome, Jakarta International Velodrome, dan Arion Mall.",
   },
   {
     id: "tj-manggarai",
@@ -1777,6 +1791,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Stasiun Sentral Manggarai",
     facilities: ["Toilet"],
+    gateTips: "Tepat di seberang Pintu Timur / Terminal Manggarai (±3 mnt jalan kaki menuju gate masuk Stasiun KRL Manggarai).",
   },
 
   // ===================== TRANSJABODETABEK STOPS (2026) =====================
@@ -2197,6 +2212,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub KRL Parung Panjang",
     facilities: ["Toilet", "Mushola", "Parkir Motor", "Minimarket"],
+    gateTips: "Pintu Utama langsung mengarah ke area parkir motor resmi, pangkalan ojol, dan jalan raya menuju kawasan Millennium City / Legok.",
   },
   {
     id: "krl-cicayur",
@@ -2427,8 +2443,11 @@ export const STATIONS: Station[] = [
     lng: 107.00072,
     modes: ["transjabodetabek"],
     area: "Bekasi Utara",
-    aliases: ["SMB", "Summarecon Bekasi", "BisKita Bekasi", "Trans Bekasi Patriot"],
+    aliases: ["SMB", "Summarecon Bekasi", "BisKita Bekasi", "Trans Bekasi Patriot", "B11"],
+    isHub: true,
+    hubName: "Hub Summarecon Bekasi",
     facilities: ["Akses Mall", "Toilet", "Parkir Motor", "Parkir Mobil"],
+    gateTips: "Titik keberangkatan Transjabodetabek B11 (arah Cawang via Tol Japek) & BisKita Trans Bekasi Patriot tepat di depan Summarecon Mall Bekasi.",
   },
   {
     id: "reg-sgc-cikarang",
@@ -2449,6 +2468,7 @@ export const STATIONS: Station[] = [
     aliases: ["Jababeka", "President University", "Hollywood Junction", "BisKita Wibawa Mukti"],
     isHub: true,
     hubName: "Hub Jababeka Cikarang",
+    gateTips: "Pemberhentian akhir BisKita Trans Wibawa Mukti di depan Hollywood Junction Jababeka (dekat President University & Medical City).",
   },
   {
     id: "reg-juanda-depok",
@@ -2466,9 +2486,10 @@ export const STATIONS: Station[] = [
     lng: 106.66608,
     modes: ["transjabodetabek"],
     area: "Cipondoh, Kota Tangerang",
-    aliases: ["Poris Plawad", "Tayo", "Trans Tangerang Ayo", "Terminal Poris"],
+    aliases: ["Poris Plawad", "Tayo", "Trans Tangerang Ayo", "Terminal Poris", "T11"],
     isHub: true,
     hubName: "Hub Poris Plawad – Batu Ceper",
+    gateTips: "Titik awal Transjabodetabek T11 (arah Slipi via Tol Jakarta–Tangerang) & Bus Tayo K1; terhubung jalan kaki ±4 mnt ke Stasiun KRL / KA Bandara Batu Ceper.",
   },
   {
     id: "reg-tangcity",
@@ -2500,6 +2521,7 @@ export const STATIONS: Station[] = [
     aliases: ["ICE BSD", "Konser BSD", "BSD Link", "QBig"],
     isHub: true,
     hubName: "Kawasan ICE BSD City",
+    gateTips: "Halte shuttle gratis BSD Link berhenti tepat di area lobi depan Hall 1–10 ICE BSD City (cocok untuk venue konser & pameran).",
   },
   {
     id: "reg-the-breeze",
@@ -2521,6 +2543,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Stasiun Gambir – Monas",
     facilities: ["Toilet", "Mushola", "Lift / Eskalator", "Minimarket"],
+    gateTips: "Pool DAMRI Bandara berada di sisi Pintu Selatan Stasiun Gambir; beli tiket langsung di loket/QRIS dan berjalan ±5 mnt ke Monas.",
   },
 
   // ===================== COMMUTER LINE MERAK (RANGKASBITUNG – MERAK, KA LOKAL) =====================
@@ -2608,6 +2631,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Stasiun Kota Cilegon",
     facilities: ["Toilet", "Mushola", "Parkir Motor", "Parkir Mobil"],
+    gateTips: "Pintu Utama menghadap Jl. Sultan Ageng Tirtayasa (akses angkot kota Cilegon & kawasan industri Krakatau Steel); wajib tiket Access by KAI.",
   },
   {
     id: "lm-krenceng",
@@ -2708,6 +2732,7 @@ export const STATIONS: Station[] = [
     isHub: true,
     hubName: "Hub Stasiun Cikampek",
     facilities: ["Toilet", "Mushola", "Parkir Motor", "Parkir Mobil", "Minimarket"],
+    gateTips: "Titik transit Commuter Line Walahar dengan KA Jarak Jauh lintas utara/selatan Jawa; keluar Pintu Utama menuju pangkalan angkot & Terminal Cikampek.",
   },
   {
     id: "lw-cibungur",
@@ -3447,11 +3472,12 @@ export const TRANSIT_LINES: TransitLine[] = [
     firstDeparture: "05:00",
     lastDeparture: "22:00",
     operatingHours: "05:00 – 22:00 WIB",
-    description: "Bekasi (Summarecon) ↔ Tol Jakarta–Cikampek ↔ Cawang Sentral",
+    description: "Summarecon Mall Bekasi ↔ Tol Bekasi Barat (LRT Bekasi Barat) ↔ Tol Jakarta–Cikampek ↔ Cawang Sentral",
     fareNote: "Rp 3.500 flat (terintegrasi JakLingko)",
     stops: [
-      { stationId: "krl-bekasi", minutesFromPrev: 0 },
-      { stationId: "tj-cawang-sentral", minutesFromPrev: 38, via: [[106.95, -6.256]] },
+      { stationId: "reg-summarecon-bekasi", minutesFromPrev: 0 },
+      { stationId: "lrtjbd-bekasi-barat", minutesFromPrev: 12 },
+      { stationId: "tj-cawang-sentral", minutesFromPrev: 32, via: [[106.95, -6.256]] },
     ],
   },
   {
@@ -3637,10 +3663,10 @@ export const TRANSIT_LINES: TransitLine[] = [
     firstDeparture: "05:00",
     lastDeparture: "22:00",
     operatingHours: "05:00 – 22:00 WIB",
-    description: "Poris Plawad (Batu Ceper) ↔ Tol Jakarta–Tangerang ↔ Slipi Petamburan",
+    description: "Terminal Poris Plawad ↔ Tol Jakarta–Tangerang ↔ Slipi Kemanggisan / Petamburan",
     fareNote: "Rp 3.500 flat (terintegrasi JakLingko)",
     stops: [
-      { stationId: "krl-batu-ceper", minutesFromPrev: 0 },
+      { stationId: "reg-poris-plawad", minutesFromPrev: 0 },
       { stationId: "tj-slipi", minutesFromPrev: 36, via: [[106.735, -6.192]] },
     ],
   },

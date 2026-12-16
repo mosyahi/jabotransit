@@ -78,6 +78,9 @@ import RouteDetailCard from "./RouteDetailCard";
 import PwaInstallControl from "./PwaInstallControl";
 import LiveVisitorBadge from "./LiveVisitorBadge";
 import SaweriaSupportToast from "./SaweriaSupportToast";
+import WelcomeGuideModal, {
+  WELCOME_GUIDE_STORAGE_KEY,
+} from "./WelcomeGuideModal";
 import {
   getResolvedGtfsStops,
   GtfsNetworkData,
@@ -349,7 +352,33 @@ export default function JaboTransitApp() {
   >(null);
   const [recentTrips, setRecentTrips] = useState<RecentTrip[]>([]);
   const [favoriteTrips, setFavoriteTrips] = useState<RecentTrip[]>([]);
+  const [showWelcomeGuide, setShowWelcomeGuide] = useState(false);
   const hasHydratedRef = useRef(false);
+
+  // Show comprehensive Quick Guide once for first-time visitors (skip if opened from a shared route link)
+  useEffect(() => {
+    try {
+      const seen = window.localStorage.getItem(WELCOME_GUIDE_STORAGE_KEY);
+      const params = new URLSearchParams(window.location.search);
+      const isDeepLink =
+        params.has("from") || params.has("to") || params.has("station");
+      if (!seen && !isDeepLink) {
+        const timer = window.setTimeout(() => setShowWelcomeGuide(true), 550);
+        return () => window.clearTimeout(timer);
+      }
+    } catch {
+      // ignore storage restriction
+    }
+  }, []);
+
+  const handleCloseWelcomeGuide = useCallback(() => {
+    setShowWelcomeGuide(false);
+    try {
+      window.localStorage.setItem(WELCOME_GUIDE_STORAGE_KEY, "1");
+    } catch {
+      // ignore storage restriction
+    }
+  }, []);
 
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
   const [lineModeFilter, setLineModeFilter] = useState<TransitMode | "all">(
@@ -1368,6 +1397,15 @@ export default function JaboTransitApp() {
                 <span className="tabular-nums">{liveStatus.wibTime}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setShowWelcomeGuide(true)}
+              title="Buka Panduan Cepat Fitur JaboTransit"
+              className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-zinc-800 shrink-0 transition"
+              aria-label="Panduan Cepat JaboTransit"
+            >
+              <BookOpen className="w-4 h-4" />
+            </button>
             <Link
               href="/bantuan"
               title="Panduan, FAQ, Papan Saran & Keluhan"
@@ -3669,6 +3707,11 @@ export default function JaboTransitApp() {
           <span>Bantuan</span>
         </Link>
       </nav>
+
+      <WelcomeGuideModal
+        open={showWelcomeGuide}
+        onClose={handleCloseWelcomeGuide}
+      />
     </div>
   );
 }

@@ -1,11 +1,11 @@
-// JaboTransit Lightweight Offline Service Worker (v3.3.0)
+// JaboTransit Lightweight Offline Service Worker (v3.4.0)
 // Network-first for transit JSON data (with offline fallback) & automatic old-cache purge
 // so EVERY user immediately loads the latest deployment while retaining MRT underground offline support.
-const CACHE_NAME = "jabotran-shell-v3.3.0";
+const CACHE_NAME = "jabotran-shell-v3.4.0";
 const PRECACHE_URLS = [
   "/icon.svg",
   "/manifest.webmanifest",
-  "/data/core-road-shapes.json?v=3.3.0",
+  "/data/core-road-shapes.json?v=3.4.0",
 ];
 
 self.addEventListener("install", (event) => {
