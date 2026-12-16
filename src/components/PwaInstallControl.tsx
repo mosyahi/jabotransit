@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Download, WifiOff } from "lucide-react";
+import { APP_VERSION } from "@/lib/appVersion";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -35,17 +36,92 @@ export default function PwaInstallControl({
     };
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
 
-    // Register lightweight offline Service Worker
+    // Proactive version-based cache purge so returning users immediately get the newest release
+    try {
+      const prevVer = localStorage.getItem("jabotran_app_version");
+      if (prevVer && prevVer !== APP_VERSION && "caches" in window) {
+        caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys
+                .filter((k) => !k.includes(APP_VERSION))
+                .map((k) => caches.delete(k))
+            )
+          )
+          .catch(() => {});
+      }
+      localStorage.setItem("jabotran_app_version", APP_VERSION);
+    } catch {
+      // ignore storage errors
+    }
+
+    // Register lightweight offline Service Worker with updateViaCache: "none"
+    // and auto-activate new builds cleanly without trapping users in stale caches.
+    let swReg: ServiceWorkerRegistration | null = null;
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        swReg?.update().catch(() => {});
+      }
+    };
+    const handleControllerChange = () => {
+      try {
+        const reloadKey = `jabotran_sw_reloaded_${APP_VERSION}`;
+        if (!sessionStorage.getItem(reloadKey)) {
+          sessionStorage.setItem(reloadKey, "1");
+          window.location.reload();
+        }
+      } catch {
+        // ignore
+      }
+    };
+
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        // ignore in unsupported/restricted environments
-      });
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      if (hadController) {
+        navigator.serviceWorker.addEventListener(
+          "controllerchange",
+          handleControllerChange
+        );
+      }
+      navigator.serviceWorker
+        .register("/sw.js", { updateViaCache: "none" })
+        .then((reg) => {
+          swReg = reg;
+          reg.update().catch(() => {});
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: "SKIP_WAITING" });
+          }
+          reg.addEventListener("updatefound", () => {
+            const installing = reg.installing;
+            if (!installing) return;
+            installing.addEventListener("statechange", () => {
+              if (
+                installing.state === "installed" &&
+                navigator.serviceWorker.controller
+              ) {
+                installing.postMessage({ type: "SKIP_WAITING" });
+              }
+            });
+          });
+        })
+        .catch(() => {
+          // ignore in unsupported/restricted environments
+        });
+      document.addEventListener("visibilitychange", handleVisibility);
     }
 
     return () => {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener(
+          "controllerchange",
+          handleControllerChange
+        );
+      }
     };
   }, []);
 

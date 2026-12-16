@@ -1,4 +1,4 @@
-# JaboTransit v3.2.0 — Peta & Panduan Transportasi Umum Jabodetabek
+# JaboTransit v3.3.0 — Peta & Panduan Transportasi Umum Jabodetabek
 
 **Live Production:** https://jabotransit.vercel.app  
 **Showroom Armada 3D (360° Interaktif):** https://jabotransit.vercel.app/showroom-3d  
@@ -18,19 +18,19 @@
 
 ---
 
-## Fitur Utama (v3.2.0)
+## Fitur Utama (v3.3.0)
 
-### 1. Perencanaan Rute Multimoda & Multi-Titik (`A → B → C → D → E`)
-- **Door-to-Door Bebas:** Mulai, singgah, atau akhiri perjalanan dari **Lokasi Saya (GPS)**, **ketik alamat/mall/kawasan bebas** (OpenStreetMap Nominatim), **Pilih Langsung di Peta**, **Tujuan Populer 1-Klik** (GBK, ICE BSD, PIK 2, JIExpo, JIS, Bandara Soetta, Kota Tua, dll.), atau **stasiun/halte resmi**.
+### 1. Perencanaan Rute Multimoda, Multi-Titik (`A → B → C → D → E`) & Rute Favorit
+- **Door-to-Door Bebas & Simpan Rute Favorit (1-Klik):** Mulai, singgah, atau akhiri perjalanan dari **Lokasi Saya (GPS)**, **alamat/mall bebas**, **Pilih Langsung di Peta**, **Tujuan Populer 1-Klik**, atau **stasiun/halte resmi**. Simpan rute harian Anda dengan tombol **Simpan** agar muncul di strip **Rute Favorit Tersimpan** tanpa perlu login.
 - **Rute Multi-Titik (hingga 5 lokasi) & Kalkulator Titik Temu:** Rangkai perjalanan berantai dengan tarif & waktu terhitung otomatis antar etape, atau gunakan tab **Titik Temu** untuk mencari stasiun pertemuan paling adil dari 2–4 lokasi asal berbeda.
-- **Pencocokan Feeder Mikrotrans (`JAK`) Otomatis:** Untuk titik asal/tujuan di luar stasiun (radius 650 m dari koridor GTFS), sistem otomatis mencocokkan rute **Mikrotrans JAK (`Rp 0 Gratis`)** atau **Non-BRT** lengkap dengan jalur jalan asli.
-- **3 Prioritas + Mode Teduh + Ramah Lift + Hemat Bulanan & CO2:** Pilih **Tercepat**, **Termurah**, atau **Minim Transit**; aktifkan **Utamakan Jalur Teduh & Minim Jalan** saat hujan; lihat badge **Ramah Lift / Aksesibilitas**, perbandingan **hemat biaya bulanan**, serta estimasi **pengurangan emisi CO2**.
+- **Pencocokan Feeder Mikrotrans (`JAK`) & Non-BRT Otomatis:** Otomatis menjembatani rute **Mikrotrans JAK (`Rp 0 Gratis`)** dan **Non-BRT** (termasuk sambungan seperti Koridor 9 Jembatan Dua → Grogol Grab → `8K` → SMAN 65) dengan geometri jalan asli.
+- **3 Prioritas + Badge Transit Beratap & Estimasi Jalan Kaki + Ramah Lift + CO2:** Pilih **Tercepat**, **Termurah**, atau **Minim Transit**; aktifkan **Utamakan Jalur Teduh** saat hujan; lihat badge tegas **Transit Beratap · Aman Hujan** beserta menit & jarak jalan antarhalte, badge **Ramah Lift**, perbandingan **hemat biaya bulanan**, serta estimasi **pengurangan emisi CO2**.
 
-### 2. Peta Interaktif 2D/3D WebGL Real-Jakarta, Showroom 3D, Suara PA & Analisis Heatmap
+### 2. Peta Interaktif 2D/3D WebGL Real-Jakarta, Kamera 360°, Showroom 3D & Auto-Cache
 - **3 Gaya Peta + Gedung 3D Pastel & Aspal Abu-Abu Bersih:** Pilihan tema **Bersih** (CARTO Voyager dengan aspal abu-abu arsitektural), **Detail** (OpenFreeMap Liberty), dan **Malam** (OpenFreeMap Fiord), ditambah gedung 3D beratap pastel 6 warna & gedung pencakar langit berketinggian nyata.
-- **18 Armada 3D Real-Jakarta + Showroom 360° (`/showroom-3d`):** KRL Merah–Putih kepala rata + pantograf, KAI Diesel CC206 + K3 (Merak & Walahar), MRT Ratangga aerodinamis ala Whoosh, LRT Jabodebek & Jakarta, KA Bandara, Bus Transjakarta Biru Single & Gandeng 18m, BYD EV, Metrotrans, Royaltrans, Bus Wisata 2 Lantai, BisKita, Tayo, BSD Link, DAMRI, dan JakLingko — dapat diputar 360° di halaman **Showroom Armada 3D**.
-- **Dunia Kota 3D Hidup:** Rel kereta berbatu ballast + bantalan + rel baja ganda, jalan layang beton LRT/MRT, 3 jenis pohon realistis (Trembesi, Ketapang Kencana, Palem Raja), **Zebra Cross + Lampu Lalu Lintas 3 warna menyala + Rambu Lalu Lintas**, 6 karakter pejalan kaki yang menyeberang tepat di atas Zebra Cross saat lampu merah, mobil/taksi/ojol di jalur aspal, serta 3 spesies burung terbang tinggi.
-- **Mode Ikuti Armada 3D + Pemberhentian Realistis + Audio & Pengumuman PA Bahasa Indonesia:** Kereta/bus melambat mulus dan berhenti sejenak di tiap stasiun/halte dengan bel stasiun, suara kabin/rel/lalu lintas prosedural Web Audio, pengumuman PA Bahasa Indonesia, kecepatan simulasi **`1× / 5× / 10× / 15×`**, serta buka-tutup menu **Layer** tanpa memutus mode mengikuti.
+- **18 Armada 3D Real-Jakarta + Showroom 360° (`/showroom-3d`):** KRL Merah–Putih kepala rata + pantograf, KAI Diesel CC206 + K3 (Merak & Walahar), MRT Ratangga aerodinamis, LRT Jabodebek & Jakarta, KA Bandara, Bus Transjakarta Biru Single & Gandeng 18m, BYD EV, Metrotrans, Royaltrans, Bus Wisata 2 Lantai, BisKita, Tayo, BSD Link, DAMRI, dan JakLingko — dapat diputar 360° di halaman **Showroom Armada 3D**.
+- **Dunia Kota 3D Hidup & Trase Tol Akurat:** Rel kereta berbatu ballast + bantalan + rel baja ganda, jalan layang beton LRT/MRT, 3 spesies pohon realistis, **Zebra Cross + Lampu Lalu Lintas 3 warna menyala + Rambu Lalu Lintas**, 6 karakter pejalan kaki menyeberang di Zebra Cross saat lampu merah, serta trase tol akurat (**P11 penuh Tol Jagorawi via Baranangsiang–Bellanova Sentul–Citeureup–Cibubur Junction–Pancoran–Blok M**, **S11 Tol Serpong–Kunciran–Jakarta–Tangerang**, **B25 Tol Becakayu**).
+- **Mode Ikuti Armada 3D + Putar 360° & Zoom Bebas + Audio PA Bahasa Indonesia:** Putar kamera bebas 360° & *tilt* langsung dengan geser layar + zoom bebas di HP/desktop tanpa memutus mode mengikuti, lengkap dengan pemberhentian stasiun realistis, bel + suara PA Bahasa Indonesia, kecepatan **`1× / 5× / 10× / 15×`**, serta pembaruan cache Service Worker otomatis (`v3.3.0`).
 - **Animasi Cuaca Real-Time di Peta:** Overlay `<canvas>` ultra-ringan yang otomatis menampilkan efek gerimis, hujan, atau hujan petir langsung di peta sesuai data cuaca Open-Meteo (bisa ON/OFF dari menu **Layer**).
 - **Analisis Peta Transum (GPU Heatmap):** Visualisasi **Kepadatan Rute** (dengan daftar 5 hub terpadat yang bisa diklik) dan **Jarak Jalan ke Halte** (stasiun rel maupun seluruh 7.200+ halte GTFS).
 - **Overlay 241 Rute GTFS & Peta Skematik Rel (SVG):** Tampilkan seluruh 241 rute Mikrotrans/Non-BRT langsung di peta, atau beralih instan (*0ms*) ke **Diagram Skematik Rel** bergaya *Swiss wayfinding* dengan *pinch-to-zoom* 60fps.

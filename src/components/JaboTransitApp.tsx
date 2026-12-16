@@ -8,6 +8,7 @@ import {
   ArrowRight,
   ArrowUpDown,
   Banknote,
+  Bookmark,
   BookOpen,
   Briefcase,
   ChevronDown,
@@ -347,6 +348,7 @@ export default function JaboTransitApp() {
     "home" | "work" | "campus" | null
   >(null);
   const [recentTrips, setRecentTrips] = useState<RecentTrip[]>([]);
+  const [favoriteTrips, setFavoriteTrips] = useState<RecentTrip[]>([]);
   const hasHydratedRef = useRef(false);
 
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
@@ -485,6 +487,28 @@ export default function JaboTransitApp() {
             }))
             .slice(0, 5);
           setRecentTrips(cleanRec);
+        }
+      }
+      const savedFav = localStorage.getItem("jabotran_favorite_trips_v1");
+      if (savedFav) {
+        const parsedFav = JSON.parse(savedFav);
+        if (Array.isArray(parsedFav)) {
+          const cleanFav = parsedFav
+            .filter(
+              (item): item is RecentTrip =>
+                Boolean(item) &&
+                typeof item.id === "string" &&
+                isValidPoint(item.origin) &&
+                isValidPoint(item.dest)
+            )
+            .map((item) => ({
+              ...item,
+              via: Array.isArray(item.via)
+                ? item.via.filter(isValidPoint)
+                : undefined,
+            }))
+            .slice(0, 8);
+          setFavoriteTrips(cleanFav);
         }
       }
     } catch {
@@ -808,6 +832,59 @@ export default function JaboTransitApp() {
     } catch {
       // ignore
     }
+  };
+
+  const currentTripFavKey = useMemo(() => {
+    if (!originPoint || !destPoint) return null;
+    const pts = [originPoint, ...viaPoints, destPoint];
+    return pts
+      .map(
+        (p) =>
+          p.stationId ??
+          `${p.name}:${p.lat.toFixed(3)},${p.lng.toFixed(3)}`
+      )
+      .join("->");
+  }, [originPoint, viaPoints, destPoint]);
+
+  const isCurrentTripFavorite = Boolean(
+    currentTripFavKey && favoriteTrips.some((f) => f.id === currentTripFavKey)
+  );
+
+  const toggleFavoriteTrip = useCallback(() => {
+    if (!originPoint || !destPoint || !currentTripFavKey) return;
+    setFavoriteTrips((prev) => {
+      const exists = prev.some((f) => f.id === currentTripFavKey);
+      const next = exists
+        ? prev.filter((f) => f.id !== currentTripFavKey)
+        : [
+            {
+              id: currentTripFavKey,
+              origin: originPoint,
+              dest: destPoint,
+              via: viaPoints.length > 0 ? viaPoints : undefined,
+              timestamp: Date.now(),
+            },
+            ...prev,
+          ].slice(0, 8);
+      try {
+        localStorage.setItem("jabotran_favorite_trips_v1", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, [originPoint, destPoint, viaPoints, currentTripFavKey]);
+
+  const removeFavoriteTrip = (id: string) => {
+    setFavoriteTrips((prev) => {
+      const next = prev.filter((f) => f.id !== id);
+      try {
+        localStorage.setItem("jabotran_favorite_trips_v1", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   };
 
   const activeRoute =
@@ -1891,12 +1968,79 @@ export default function JaboTransitApp() {
                         onOpenLiveReports={handleOpenLiveReports}
                         onFocusStation={handleFocusStation}
                         onStartNavigation={handleStartNavigation}
+                        isFavorite={isCurrentTripFavorite}
+                        onToggleFavorite={toggleFavoriteTrip}
                       />
                     );
                   })
                 )}
               </div>
               ) : null}
+
+              {/* Saved Favorite Routes (1-Click Bookmark Strip) */}
+              {favoriteTrips.length > 0 && (
+                <div className="bg-amber-50/55 rounded-xl border border-amber-200/80 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-amber-900 inline-flex items-center gap-1">
+                      <Bookmark className="w-3 h-3 fill-amber-500 text-amber-600" />
+                      Rute Favorit Tersimpan ({favoriteTrips.length})
+                    </span>
+                  </div>
+                  <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                    {favoriteTrips.map((item) => (
+                      <div
+                        key={item.id}
+                        className="inline-flex items-center gap-1 shrink-0 pl-2.5 pr-1 py-1 rounded-xl bg-white border border-amber-200 hover:border-amber-500 text-[11px] font-bold text-zinc-800 transition shadow-2xs"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWaypoints([
+                              item.origin,
+                              ...(item.via ?? []),
+                              item.dest,
+                            ]);
+                            setSelectedRouteIndex(0);
+                            sidebarScrollRef.current?.scrollTo({
+                              top: 0,
+                              behavior: "smooth",
+                            });
+                          }}
+                          className="inline-flex items-center gap-1"
+                        >
+                          <span className="truncate max-w-[115px]">
+                            {item.origin.name.replace(
+                              /^(Stasiun|Halte TJ|MRT|LRTJ|LRT|Terminal)\s+/i,
+                              ""
+                            )}
+                          </span>
+                          {item.via && item.via.length > 0 && (
+                            <span className="text-[9.5px] font-extrabold text-sky-700 bg-sky-50 px-1 rounded shrink-0">
+                              +{item.via.length}
+                            </span>
+                          )}
+                          <ArrowRight className="w-3 h-3 text-amber-600 shrink-0" />
+                          <span className="truncate max-w-[115px]">
+                            {item.dest.name.replace(
+                              /^(Stasiun|Halte TJ|MRT|LRTJ|LRT|Terminal)\s+/i,
+                              ""
+                            )}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeFavoriteTrip(item.id)}
+                          aria-label="Hapus rute favorit"
+                          title="Hapus dari favorit"
+                          className="p-0.5 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 transition"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Popular Destinations 1-Tap Shortcut (Konser, Wisata, Mall & Bandara) */}
               <div className="bg-white rounded-xl border border-zinc-200 p-3 space-y-2.5">

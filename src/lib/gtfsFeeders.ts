@@ -1,3 +1,4 @@
+import { APP_VERSION } from "./appVersion";
 import { haversineKm } from "./routing";
 import { Station, TransitMode } from "./types";
 
@@ -97,7 +98,7 @@ export async function loadGtfsNetwork(): Promise<GtfsNetworkData | null> {
   if (cachedGtfs) return cachedGtfs;
   if (inflightPromise) return inflightPromise;
 
-  inflightPromise = fetch("/data/tj-gtfs-network.json")
+  inflightPromise = fetch(`/data/tj-gtfs-network.json?v=${APP_VERSION}`)
     .then(async (res) => {
       if (!res.ok) return null;
       const data = (await res.json()) as GtfsNetworkData;

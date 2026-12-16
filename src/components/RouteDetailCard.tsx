@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Bike,
+  Bookmark,
   Bus,
   Car,
   Check,
@@ -75,6 +76,8 @@ interface RouteDetailCardProps {
   onOpenLiveReports?: () => void;
   onSwitchToAmariOnly?: () => void;
   isAmariOnlyMode?: boolean;
+  isFavorite?: boolean;
+  onToggleFavorite?: () => void;
 }
 
 const EMPTY_VIA: LocationPoint[] = [];
@@ -99,6 +102,8 @@ function RouteDetailCard({
   onOpenLiveReports,
   onSwitchToAmariOnly,
   isAmariOnlyMode = false,
+  isFavorite = false,
+  onToggleFavorite,
 }: RouteDetailCardProps) {
   const [expandedStops, setExpandedStops] = useState<Record<number, boolean>>(
     {}
@@ -509,11 +514,21 @@ function RouteDetailCard({
                 ? "Langsung"
                 : `${route.transferCount}x transit`}
             </span>
+            {route.transferCount > 0 &&
+              route.legs
+                .filter((l) => l.type === "transfer")
+                .every((l) => l.covered) && (
+                <span className="text-[9.5px] font-extrabold px-1 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 shrink-0">
+                  Teduh
+                </span>
+              )}
           </div>
           <div className="flex items-center gap-1 justify-end">
             <Footprints className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
             <span>
-              {route.totalWalkMeters > 0 ? `${route.totalWalkMeters} m` : "0 m"}
+              {route.totalWalkMeters > 0
+                ? `±${Math.max(1, Math.round(route.totalWalkMeters / 75))}m (${route.totalWalkMeters} m)`
+                : "0 m"}
             </span>
           </div>
         </div>
@@ -522,19 +537,50 @@ function RouteDetailCard({
       {/* Expanded Details */}
       {isSelected && (
         <div className="px-3.5 pb-4 pt-3 bg-[#F6F5F1] border-t border-zinc-200 space-y-3.5">
-          {/* Primary Live Trip Navigator CTA (Mode Mulai Jalan + Alarm Turun GPS) */}
-          {onStartNavigation && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onStartNavigation();
-              }}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-extrabold transition shadow-xs"
-            >
-              <Navigation className="w-3.5 h-3.5 text-emerald-400" />
-              Mulai Jalan + Alarm Stasiun Turun (GPS)
-            </button>
+          {/* Primary Live Trip Navigator CTA + 1-Click Save Favorite Route */}
+          {(onStartNavigation || onToggleFavorite) && (
+            <div className="flex items-center gap-1.5">
+              {onStartNavigation && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onStartNavigation();
+                  }}
+                  className="flex-1 min-w-0 inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-extrabold transition shadow-xs"
+                >
+                  <Navigation className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="truncate">Mulai Jalan + Alarm GPS</span>
+                </button>
+              )}
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFavorite();
+                  }}
+                  title={
+                    isFavorite
+                      ? "Hapus dari Rute Favorit"
+                      : "Simpan rute ini ke Rute Favorit (1-klik)"
+                  }
+                  aria-pressed={isFavorite}
+                  className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs font-extrabold transition shrink-0 ${
+                    isFavorite
+                      ? "bg-amber-50 border-amber-400 text-amber-900"
+                      : "bg-white border-zinc-200 hover:border-zinc-900 text-zinc-800"
+                  }`}
+                >
+                  <Bookmark
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      isFavorite ? "fill-amber-500 text-amber-600" : "text-zinc-500"
+                    }`}
+                  />
+                  <span>{isFavorite ? "Tersimpan" : "Simpan"}</span>
+                </button>
+              )}
+            </div>
           )}
 
           {/* Quick Share Actions (WhatsApp + PNG Card for WA/IG/X + Copy Text + Copy URL) */}
@@ -919,30 +965,61 @@ function RouteDetailCard({
                 return (
                   <div
                     key={`transfer-${idx}`}
-                    className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-xs"
+                    className={`rounded-lg border p-2.5 text-xs ${
+                      leg.covered
+                        ? "bg-emerald-50/75 border-emerald-200"
+                        : "bg-amber-50 border-amber-200"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="font-bold text-amber-950 flex items-center gap-1.5">
-                        <Footprints className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <div
+                        className={`font-bold flex items-center gap-1.5 ${
+                          leg.covered ? "text-emerald-950" : "text-amber-950"
+                        }`}
+                      >
+                        <Footprints
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            leg.covered ? "text-emerald-700" : "text-amber-700"
+                          }`}
+                        />
                         <span>{leg.facility}</span>
                       </div>
-                      <span className="text-[11px] font-semibold text-amber-900 tabular-nums shrink-0">
-                        ±{leg.walkMinutes} mnt ({leg.distanceMeters} m)
+                      <span
+                        className={`text-[10.5px] font-extrabold px-1.5 py-0.5 rounded tabular-nums shrink-0 ${
+                          leg.covered
+                            ? "bg-white border border-emerald-200 text-emerald-900"
+                            : "bg-white border border-amber-200 text-amber-900"
+                        }`}
+                      >
+                        Jalan ±{leg.walkMinutes} mnt ({leg.distanceMeters} m)
                       </span>
                     </div>
-                    <div className="mt-1 flex items-center gap-2 text-[10.5px] text-amber-800">
-                      <span className="inline-flex items-center gap-1 font-medium">
-                        <Umbrella className="w-3 h-3" />
+                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap text-[10.5px]">
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded font-bold ${
+                          leg.covered
+                            ? "bg-emerald-700 text-white"
+                            : "bg-amber-200/80 text-amber-950"
+                        }`}
+                      >
+                        <Umbrella className="w-3 h-3 shrink-0" />
                         {leg.covered
-                          ? "Jalur beratap / teduh"
-                          : "Sebagian area terbuka"}
+                          ? "Transit Beratap · Aman Hujan"
+                          : "Area Terbuka · Siapkan Payung"}
                       </span>
-                      <span>|</span>
-                      <span className="tabular-nums">
+                      <span
+                        className={`tabular-nums font-semibold ${
+                          leg.covered ? "text-emerald-800" : "text-amber-800"
+                        }`}
+                      >
                         {sched.startClock}–{sched.endClock}
                       </span>
                     </div>
-                    <p className="text-[11px] text-amber-950/85 mt-1.5 leading-relaxed">
+                    <p
+                      className={`text-[11px] mt-1.5 leading-relaxed ${
+                        leg.covered ? "text-emerald-950/85" : "text-amber-950/85"
+                      }`}
+                    >
                       {leg.instructions}
                     </p>
                   </div>

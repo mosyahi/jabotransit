@@ -238,6 +238,17 @@ export default function HelpCenterClient() {
   // FAQ state
   const [faqQuery, setFaqQuery] = useState("");
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [openChangelogVersions, setOpenChangelogVersions] = useState<string[]>([
+    CHANGELOG_RELEASES[0]?.version ?? `v${APP_VERSION}`,
+  ]);
+
+  const toggleChangelogVersion = (version: string) => {
+    setOpenChangelogVersions((prev) =>
+      prev.includes(version)
+        ? prev.filter((v) => v !== version)
+        : [...prev, version]
+    );
+  };
 
   // Public Suggestion Board state (lazy-loaded only when user opens "saran" tab!)
   const [posts, setPosts] = useState<PublicSuggestion[]>([]);
@@ -687,11 +698,11 @@ export default function HelpCenterClient() {
               );
             })}
 
-            {/* Version History / Changelog Card */}
-            <section className="bg-white rounded-2xl border border-zinc-200 p-4 sm:p-5 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center shrink-0">
+            {/* Version History / Changelog Card (Clean Collapsible Timeline) */}
+            <section className="bg-white rounded-2xl border border-zinc-200 p-4 sm:p-5 space-y-4">
+              <div className="flex items-start sm:items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-center justify-center shrink-0">
                     <History className="w-4 h-4" />
                   </div>
                   <div>
@@ -699,52 +710,104 @@ export default function HelpCenterClient() {
                       Riwayat Pembaruan JaboTransit
                     </h2>
                     <p className="text-[11.5px] text-zinc-500">
-                      Versi aktif saat ini: v{APP_VERSION}
+                      Versi aktif saat ini: <strong className="text-zinc-800">v{APP_VERSION}</strong> · Cache otomatis diperbarui
                     </p>
                   </div>
                 </div>
-                <span className="text-[10.5px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-600 text-white shrink-0">
-                  v{APP_VERSION}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10.5px] font-extrabold px-2.5 py-1 rounded-full bg-emerald-600 text-white shrink-0">
+                    v{APP_VERSION} Terbaru
+                  </span>
+                </div>
               </div>
 
-              <div className="space-y-3 pt-1 border-t border-zinc-100">
-                {CHANGELOG_RELEASES.map((rel, rIdx) => (
-                  <div
-                    key={rel.version}
-                    className={`rounded-xl p-3.5 space-y-1.5 border ${
-                      rIdx === 0
-                        ? "bg-emerald-50/45 border-emerald-200"
-                        : "bg-[#FAF9F7] border-zinc-200"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span
-                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded ${
-                          rIdx === 0
-                            ? "bg-emerald-700 text-white"
-                            : "bg-zinc-900 text-white"
-                        }`}
+              <div className="relative space-y-2.5 pt-2 border-t border-zinc-100">
+                {CHANGELOG_RELEASES.map((rel, rIdx) => {
+                  const isLatest = rIdx === 0;
+                  const isOpen = openChangelogVersions.includes(rel.version);
+                  const tagColors: Record<string, string> = {
+                    "Perbaikan Jalur": "bg-amber-100 text-amber-900 border-amber-200",
+                    "Fitur Baru": "bg-emerald-100 text-emerald-900 border-emerald-200",
+                    "3D & Kamera": "bg-sky-100 text-sky-900 border-sky-200",
+                    "Cuaca & Info": "bg-cyan-100 text-cyan-900 border-cyan-200",
+                    "Performa & Cache": "bg-zinc-200 text-zinc-800 border-zinc-300",
+                  };
+
+                  return (
+                    <div
+                      key={rel.version}
+                      className={`rounded-2xl border overflow-hidden transition ${
+                        isLatest
+                          ? "bg-emerald-50/40 border-emerald-200 shadow-2xs"
+                          : "bg-[#FAF9F7] border-zinc-200"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleChangelogVersion(rel.version)}
+                        aria-expanded={isOpen}
+                        className="w-full text-left p-3.5 sm:p-4 flex items-start justify-between gap-3 hover:bg-black/[0.02] transition"
                       >
-                        {rel.version}
-                      </span>
-                      <span className="text-xs font-extrabold text-zinc-900">
-                        {rel.label}
-                      </span>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`text-[11px] font-extrabold px-2 py-0.5 rounded-md tabular-nums ${
+                                isLatest
+                                  ? "bg-emerald-700 text-white"
+                                  : "bg-zinc-900 text-white"
+                              }`}
+                            >
+                              {rel.version}
+                            </span>
+                            {isLatest && (
+                              <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-200">
+                                Aktif
+                              </span>
+                            )}
+                            <span className="text-[10.5px] font-semibold text-zinc-500">
+                              {rel.date} · {rel.items.length} pembaruan
+                            </span>
+                          </div>
+                          <div className="text-xs sm:text-[13px] font-extrabold text-zinc-950 leading-snug">
+                            {rel.label}
+                          </div>
+                          <p className="text-[11.5px] text-zinc-600 leading-relaxed">
+                            {rel.summary}
+                          </p>
+                        </div>
+                        <ChevronDown
+                          className={`w-4 h-4 text-zinc-500 shrink-0 mt-1 transition-transform duration-200 ${
+                            isOpen ? "rotate-180" : ""
+                          }`}
+                        />
+                      </button>
+
+                      {isOpen && (
+                        <div className="px-3.5 sm:px-4 pb-3.5 sm:pb-4 pt-2 border-t border-zinc-200/70 bg-white/80 space-y-2">
+                          {rel.items.map((item, iIdx) => (
+                            <div
+                              key={`${rel.version}-${iIdx}`}
+                              className="flex items-start gap-2 text-[12px] sm:text-[12.5px] text-zinc-700 leading-relaxed"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-1" />
+                              <div className="min-w-0 space-y-0.5">
+                                <span
+                                  className={`inline-block text-[9.5px] font-extrabold px-1.5 py-0.25 rounded border mr-1.5 align-middle ${
+                                    tagColors[item.tag] ??
+                                    "bg-zinc-100 text-zinc-700 border-zinc-200"
+                                  }`}
+                                >
+                                  {item.tag}
+                                </span>
+                                <span className="align-middle">{item.text}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    <ul className="space-y-1 pt-0.5">
-                      {rel.highlights.map((hl) => (
-                        <li
-                          key={hl}
-                          className="flex items-start gap-1.5 text-[12.5px] text-zinc-700 leading-relaxed"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
-                          <span>{hl}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
 

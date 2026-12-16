@@ -1,15 +1,15 @@
+import { APP_VERSION } from "./appVersion";
 import { CoreRoadShapesMap, setCoreRoadShapes } from "./transitData";
 
 let shapesPromise: Promise<CoreRoadShapesMap | null> | null = null;
 const liveRoadPathCache = new Map<string, [number, number][] | null>();
 
 /**
- * Lazy-load pre-baked real-street road shapes for all 31 non-rail corridors
- * (Transjakarta BRT 1-14, Transjabodetabek, Mikrotrans) — only 11.3 KB gzipped.
+ * Lazy-load pre-baked real-street road shapes for all corridors (version-keyed for instant cache updates).
  */
 export function loadCoreRoadShapes(): Promise<CoreRoadShapesMap | null> {
   if (!shapesPromise) {
-    shapesPromise = fetch("/data/core-road-shapes.json?v=9")
+    shapesPromise = fetch(`/data/core-road-shapes.json?v=${APP_VERSION}`)
       .then((res) => (res.ok ? (res.json() as Promise<CoreRoadShapesMap>) : null))
       .then((data) => {
         if (data && typeof data === "object") {
