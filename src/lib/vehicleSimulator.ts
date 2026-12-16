@@ -605,7 +605,147 @@ export function computeSimulatedVehicles(
     }
   }
 
+  resolveFleetCollisions(tracks, vehicles);
   return vehicles;
+}
+
+const ELEVATED_LINE_IDS = new Set([
+  "lrtjkt-1",
+  "lrtjbd-cibubur",
+  "lrtjbd-bekasi",
+  "tj-kor13",
+]);
+
+function approxVehicleElevated(v: SimulatedVehicle, track: IndexedLineTrack): boolean {
+  if (ELEVATED_LINE_IDS.has(v.lineId)) return true;
+  if (v.lineId === "mrt-ns" && track.totalMeters > 0) {
+    return v.headDistMeters / track.totalMeters <= 0.51;
+  }
+  return false;
+}
+
+function headingDiffDeg(a: number, b: number): number {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+/**
+ * Lightweight O(N) spatial anti-collision & safe-headway solver:
+ * - Prevents same-direction trains on shared trunks (e.g. LRT Bekasi & Cibubur on Dukuh Atas–Cawang,
+ *   or KRL lines through Manggarai/Sudirman) from overlapping/clipping into each other.
+ * - Prevents same-direction buses on shared streets and perpendicular intersection-crossing buses
+ *   from colliding by smoothly yielding the trailing/lower-priority vehicle back along its track.
+ */
+function resolveFleetCollisions(
+  tracks: IndexedLineTrack[],
+  vehicles: SimulatedVehicle[]
+): void {
+  if (vehicles.length < 2) return;
+  const CELL_SCALE = 550; // ~200m buckets
+
+  for (let pass = 0; pass < 2; pass++) {
+    const grid = new Map<string, number[]>();
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      const gx = Math.floor(v.lng * CELL_SCALE);
+      const gy = Math.floor(v.lat * CELL_SCALE);
+      const key = `${gx}:${gy}`;
+      let arr = grid.get(key);
+      if (!arr) {
+        arr = [];
+        grid.set(key, arr);
+      }
+      arr.push(i);
+    }
+
+    for (let i = 0; i < vehicles.length; i++) {
+      const a = vehicles[i];
+      const trackA = tracks[a.trackIndex];
+      if (!trackA) continue;
+      const elevA = approxVehicleElevated(a, trackA);
+      const gx = Math.floor(a.lng * CELL_SCALE);
+      const gy = Math.floor(a.lat * CELL_SCALE);
+
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const bucket = grid.get(`${gx + dx}:${gy + dy}`);
+          if (!bucket) continue;
+          for (let bi = 0; bi < bucket.length; bi++) {
+            const j = bucket[bi];
+            if (j <= i) continue;
+            const b = vehicles[j];
+            if (a.isRail !== b.isRail) continue;
+            const trackB = tracks[b.trackIndex];
+            if (!trackB) continue;
+            if (elevA !== approxVehicleElevated(b, trackB)) continue;
+
+            const dLngM = (b.lng - a.lng) * METERS_PER_DEG_LNG;
+            const dLatM = (b.lat - a.lat) * METERS_PER_DEG_LAT;
+            const distM = Math.hypot(dLngM, dLatM);
+            const hDiff = headingDiffDeg(a.bearing, b.bearing);
+
+            // Opposing traffic (headingDiff > 138°) passes cleanly on separate parallel lanes!
+            if (hDiff > 138) continue;
+
+            if (hDiff <= 42) {
+              // Same-direction headway check (full train length + safety buffer, or 30m for buses)
+              const specA = REAL_FLEET_SPECS[a.mode];
+              const specB = REAL_FLEET_SPECS[b.mode];
+              const lenA = a.isRail
+                ? specA.carCount * (specA.carLengthM + specA.gapM) * 1.15
+                : specA.carLengthM * 1.45;
+              const lenB = b.isRail
+                ? specB.carCount * (specB.carLengthM + specB.gapM) * 1.15
+                : specB.carLengthM * 1.45;
+              const minSepM = a.isRail
+                ? Math.min(185, Math.max(lenA, lenB) + 22)
+                : Math.max(28, Math.max(lenA, lenB) + 12);
+
+              if (distM >= minSepM) continue;
+
+              // Determine which vehicle is trailing using dot product along heading
+              const radA = (a.bearing * Math.PI) / 180;
+              const fwdA = dLngM * Math.sin(radA) + dLatM * Math.cos(radA);
+              // If fwdA > 0, B is ahead of A -> yield A backward; else B is behind A -> yield B backward
+              const trailing = fwdA > 0 ? a : b;
+              const tTrack = fwdA > 0 ? trackA : trackB;
+              const deficit = minSepM - distM + 2;
+              const nextDist =
+                trailing.direction === "reverse"
+                  ? Math.min(tTrack.totalMeters - 2, trailing.headDistMeters + deficit)
+                  : Math.max(2, trailing.headDistMeters - deficit);
+
+              trailing.headDistMeters = nextDist;
+              const s = sampleTrackAtMeters(
+                tTrack,
+                nextDist,
+                trailing.direction === "reverse"
+              );
+              trailing.lng = s.lng;
+              trailing.lat = s.lat;
+              trailing.bearing = s.bearing;
+            } else if (!a.isRail && distM < 19) {
+              // Perpendicular road intersection: yield bus B smoothly behind the junction!
+              const deficit = 21 - distM;
+              const nextDist =
+                b.direction === "reverse"
+                  ? Math.min(trackB.totalMeters - 2, b.headDistMeters + deficit)
+                  : Math.max(2, b.headDistMeters - deficit);
+              b.headDistMeters = nextDist;
+              const s = sampleTrackAtMeters(
+                trackB,
+                nextDist,
+                b.direction === "reverse"
+              );
+              b.lng = s.lng;
+              b.lat = s.lat;
+              b.bearing = s.bearing;
+            }
+          }
+        }
+      }
+    }
+  }
 }
 
 export function vehiclesToGeoJson(

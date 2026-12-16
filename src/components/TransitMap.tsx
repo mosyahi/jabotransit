@@ -318,7 +318,8 @@ function declutterOverviewBasemap(map: maplibregl.Map, isDark = false) {
       continue;
     }
 
-    // Restyle harsh neon-yellow CARTO Voyager roads into clean architectural cool-gray asphalt in Light mode!
+    // Restyle basemap roads in Light/3D mode so asphalt (slate gray) contrasts clearly
+    // against crisp bright sidewalk curbs & dashed lane markings (zero extra CPU cost!)
     if (
       !isDark &&
       l.type === "line" &&
@@ -342,22 +343,197 @@ function declutterOverviewBasemap(map: maplibregl.Map, isDark = false) {
 
       try {
         if (/casing|outline|border/.test(idLow)) {
+          // Bright concrete sidewalk / curb border framing the darker asphalt roadway
           map.setPaintProperty(
             l.id,
             "line-color",
-            /motorway|trunk|primary/.test(idLow) ? "#94A3B8" : "#CBD5E1"
+            /motorway|trunk|primary/.test(idLow) ? "#FFFFFF" : "#F8FAFC"
           );
         } else if (/motorway|trunk/.test(idLow)) {
-          map.setPaintProperty(l.id, "line-color", "#CBD5E1");
+          map.setPaintProperty(l.id, "line-color", "#7E8A9C");
         } else if (/primary/.test(idLow)) {
-          map.setPaintProperty(l.id, "line-color", "#D5DCE6");
+          map.setPaintProperty(l.id, "line-color", "#8F9BAD");
         } else if (/secondary|tertiary/.test(idLow)) {
-          map.setPaintProperty(l.id, "line-color", "#E2E8F0");
+          map.setPaintProperty(l.id, "line-color", "#A5B0C0");
         } else {
-          map.setPaintProperty(l.id, "line-color", "#EAEFF5");
+          map.setPaintProperty(l.id, "line-color", "#BCC5D2");
         }
       } catch {
         // ignore immutable paint expressions
+      }
+    }
+  }
+
+  // Inject crisp GPU-native sidewalk halo & dashed white asphalt lane markings at close zoom (z >= 15.5)
+  if (!isDark) {
+    let firstRoadLayerId: string | undefined;
+    let lastRoadLayerId: string | undefined;
+    let roadSourceId: string | undefined;
+    let roadSourceLayer: string | undefined;
+
+    for (const l of style.layers) {
+      if (
+        l.type !== "line" ||
+        l.id.startsWith("network-") ||
+        l.id.startsWith("jabotran-") ||
+        l.id.startsWith("route-") ||
+        l.id.startsWith("gtfs-")
+      ) {
+        continue;
+      }
+      const idLow = l.id.toLowerCase();
+      const srcLayer =
+        "source-layer" in l && typeof l["source-layer"] === "string"
+          ? l["source-layer"]
+          : "";
+      if (
+        srcLayer.toLowerCase() === "transportation" &&
+        !/rail|ferry|path|foot|cycle|track|pier/.test(idLow)
+      ) {
+        if (!firstRoadLayerId) {
+          firstRoadLayerId = l.id;
+          roadSourceId = "source" in l && typeof l.source === "string" ? l.source : undefined;
+          roadSourceLayer = srcLayer;
+        }
+        lastRoadLayerId = l.id;
+      }
+    }
+
+    if (roadSourceId && roadSourceLayer && firstRoadLayerId && lastRoadLayerId) {
+      // 1. Concrete Sidewalk (Trotoar) apron right beneath road asphalt at close zoom!
+      if (!map.getLayer("jabotran-road-sidewalk-outer")) {
+        try {
+          map.addLayer(
+            {
+              id: "jabotran-road-sidewalk-outer",
+              type: "line",
+              source: roadSourceId,
+              "source-layer": roadSourceLayer,
+              minzoom: 15.2,
+              filter: [
+                "in",
+                ["get", "class"],
+                ["literal", ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"]],
+              ],
+              layout: { "line-join": "round", "line-cap": "round" },
+              paint: {
+                "line-color": "#D4D2C8",
+                "line-width": [
+                  "interpolate",
+                  ["exponential", 1.7],
+                  ["zoom"],
+                  15.5,
+                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 12, ["secondary", "tertiary"], 9.5, 6.5],
+                  18,
+                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 30, ["secondary", "tertiary"], 23, 15],
+                  20,
+                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 64, ["secondary", "tertiary"], 48, 30],
+                ],
+                "line-opacity": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  15.2,
+                  0,
+                  16.2,
+                  0.92,
+                ],
+              },
+            },
+            firstRoadLayerId
+          );
+          map.addLayer(
+            {
+              id: "jabotran-road-sidewalk-inner",
+              type: "line",
+              source: roadSourceId,
+              "source-layer": roadSourceLayer,
+              minzoom: 15.2,
+              filter: [
+                "in",
+                ["get", "class"],
+                ["literal", ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"]],
+              ],
+              layout: { "line-join": "round", "line-cap": "round" },
+              paint: {
+                "line-color": "#F3F2EC",
+                "line-width": [
+                  "interpolate",
+                  ["exponential", 1.7],
+                  ["zoom"],
+                  15.5,
+                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 10.6, ["secondary", "tertiary"], 8.2, 5.4],
+                  18,
+                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 27, ["secondary", "tertiary"], 20.5, 13],
+                  20,
+                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 58, ["secondary", "tertiary"], 43, 26],
+                ],
+                "line-opacity": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  15.2,
+                  0,
+                  16.2,
+                  0.98,
+                ],
+              },
+            },
+            firstRoadLayerId
+          );
+        } catch {
+          // ignore if tile schema differs
+        }
+      }
+
+      // 2. Crisp dashed white lane markings (Marka Jalan) right on top of major asphalt roads!
+      const afterLastIdx = style.layers.findIndex((x) => x.id === lastRoadLayerId) + 1;
+      const beforeMarkingsId = style.layers[afterLastIdx]?.id;
+      if (!map.getLayer("jabotran-road-markings")) {
+        try {
+          map.addLayer(
+            {
+              id: "jabotran-road-markings",
+              type: "line",
+              source: roadSourceId,
+              "source-layer": roadSourceLayer,
+              minzoom: 16.0,
+              filter: [
+                "in",
+                ["get", "class"],
+                ["literal", ["motorway", "trunk", "primary", "secondary"]],
+              ],
+              layout: { "line-join": "round", "line-cap": "butt" },
+              paint: {
+                "line-color": "#FFFFFF",
+                "line-width": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  16,
+                  0.9,
+                  18.5,
+                  1.8,
+                  20,
+                  2.6,
+                ],
+                "line-dasharray": [3.5, 4.5],
+                "line-opacity": [
+                  "interpolate",
+                  ["linear"],
+                  ["zoom"],
+                  16.0,
+                  0,
+                  17.0,
+                  0.78,
+                ],
+              },
+            },
+            beforeMarkingsId
+          );
+        } catch {
+          // ignore if tile schema differs
+        }
       }
     }
   }

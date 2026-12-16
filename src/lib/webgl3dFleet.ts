@@ -20,6 +20,7 @@ import {
   buildLuxuryLrtOrAirportCarMesh,
   buildLuxuryMrtCarMesh,
   buildModernHalteMesh,
+  buildModernRailStationMesh,
   buildRailCatenaryMastMesh,
   buildRealJakartaBusMesh,
   buildRealKrlCarMesh,
@@ -57,13 +58,13 @@ const VIADUCT_ANCHOR_LAT = -6.22;
 
 export const ELEVATED_LINE_HEIGHTS: Record<
   string,
-  { heightM: number; maxFraction?: number }
+  { heightM: number; maxFraction?: number; rampEnds?: boolean }
 > = {
   "lrtjkt-1": { heightM: 9.6 },
   "lrtjbd-cibubur": { heightM: 9.8 },
   "lrtjbd-bekasi": { heightM: 9.8 },
   "mrt-ns": { heightM: 9.2, maxFraction: 0.49 },
-  "tj-kor13": { heightM: 8.6 },
+  "tj-kor13": { heightM: 8.6, rampEnds: true },
 };
 
 export function getVehicleElevationM(
@@ -72,6 +73,15 @@ export function getVehicleElevationM(
 ): number {
   const cfg = ELEVATED_LINE_HEIGHTS[lineId];
   if (!cfg) return 0;
+  if (cfg.rampEnds) {
+    const rampFrac = 0.018;
+    if (progressFraction < rampFrac) {
+      return Math.max(0.15, cfg.heightM * (progressFraction / rampFrac));
+    }
+    if (progressFraction > 1 - rampFrac) {
+      return Math.max(0.15, cfg.heightM * ((1 - progressFraction) / rampFrac));
+    }
+  }
   if (cfg.maxFraction !== undefined) {
     if (progressFraction > cfg.maxFraction + 0.04) return 0;
     if (progressFraction > cfg.maxFraction) {
@@ -82,6 +92,11 @@ export function getVehicleElevationM(
   return cfg.heightM;
 }
 
+/**
+ * Builds seamless, continuous mitered concrete elevated viaducts with smooth curved turns,
+ * gradual end descent ramps (so no elevated deck hangs cut-off in mid-air), closed end caps,
+ * and deduplicated shared LRT trunks (Dukuh Atas -> Cawang).
+ */
 function buildElevatedViaductMesh(tracks: IndexedLineTrack[]): MeshBuilder {
   const b = new MeshBuilder();
   const anchorMerc = maplibregl.MercatorCoordinate.fromLngLat(
@@ -102,126 +117,257 @@ function buildElevatedViaductMesh(tracks: IndexedLineTrack[]): MeshBuilder {
     const cfg = ELEVATED_LINE_HEIGHTS[track.line.id];
     if (!cfg || track.coords.length < 2) continue;
 
-    const deckZ = cfg.heightM;
     const deckThick = 1.65;
     const halfW = track.isRail ? 5.6 : 4.9;
     const maxDist =
       cfg.maxFraction !== undefined
-        ? track.totalMeters * cfg.maxFraction
+        ? track.totalMeters * Math.min(1, cfg.maxFraction + 0.04)
         : track.totalMeters;
+
     // Deduplicate shared Dukuh Atas -> Cawang viaduct deck between LRT Bekasi & LRT Cibubur!
     let minDist = 0;
     if (track.line.id === "lrtjbd-cibubur") {
-      const cawangStop = track.stopFractions.find((s) => s.stationId === "lrt-cawang");
+      const cawangStop = track.stopFractions.find(
+        (s) => s.stationId === "lrtjbd-cawang" || s.stationId === "lrt-cawang"
+      );
       if (cawangStop) {
         minDist = cawangStop.frac * track.totalMeters;
       }
     }
 
-    let pillarAccum = 24;
+    // 1. Collect raw local vertices within [minDist, maxDist] with exact elevation z
+    type VPt = { x: number; y: number; z: number };
+    const rawPts: VPt[] = [];
+    const totalM = Math.max(1, track.totalMeters);
 
-    for (let i = 1; i < track.coords.length; i++) {
-      const segEndDist = track.cumDistMeters[i];
-      if (segEndDist < minDist) continue;
-      if (segEndDist > maxDist) break;
+    for (let i = 0; i < track.coords.length; i++) {
+      const d = track.cumDistMeters[i];
+      if (d < minDist - 2) continue;
+      if (d > maxDist + 2) break;
+      const frac = Math.max(0, Math.min(1, d / totalM));
+      const [lx, ly] = toLocal(track.coords[i][0], track.coords[i][1]);
+      const z = Math.max(0.25, getVehicleElevationM(track.line.id, frac));
+      if (
+        rawPts.length === 0 ||
+        Math.hypot(lx - rawPts[rawPts.length - 1].x, ly - rawPts[rawPts.length - 1].y) >= 3.5
+      ) {
+        rawPts.push({ x: lx, y: ly, z });
+      }
+    }
+    if (rawPts.length < 2) continue;
 
-      const [x0, y0] = toLocal(track.coords[i - 1][0], track.coords[i - 1][1]);
-      const [x1, y1] = toLocal(track.coords[i][0], track.coords[i][1]);
-      const dx = x1 - x0;
-      const dy = y1 - y0;
-      const segLen = Math.hypot(dx, dy);
-      if (segLen < 1.5) continue;
+    // 2. Smooth sharp bends via single-pass bounded corner bevel so curved decks connect seamlessly!
+    const pts: VPt[] = [rawPts[0]];
+    for (let i = 1; i < rawPts.length - 1; i++) {
+      const p0 = rawPts[i - 1];
+      const p1 = rawPts[i];
+      const p2 = rawPts[i + 1];
+      const d1 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const d2 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (d1 < 2 || d2 < 2) {
+        pts.push(p1);
+        continue;
+      }
+      const dot =
+        ((p1.x - p0.x) * (p2.x - p1.x) + (p1.y - p0.y) * (p2.y - p1.y)) /
+        (d1 * d2);
+      if (dot < 0.975 && d1 > 8 && d2 > 8) {
+        const cut = Math.min(14, d1 * 0.32, d2 * 0.32);
+        const f1 = cut / d1;
+        const f2 = cut / d2;
+        pts.push({
+          x: p1.x - (p1.x - p0.x) * f1,
+          y: p1.y - (p1.y - p0.y) * f1,
+          z: p1.z - (p1.z - p0.z) * f1,
+        });
+        pts.push({
+          x: p1.x + (p2.x - p1.x) * f2,
+          y: p1.y + (p2.y - p1.y) * f2,
+          z: p1.z + (p2.z - p1.z) * f2,
+        });
+      } else {
+        pts.push(p1);
+      }
+    }
+    pts.push(rawPts[rawPts.length - 1]);
 
-      const px = (-dy / segLen) * halfW;
-      const py = (dx / segLen) * halfW;
+    // 3. Compute continuous mitered perpendicular vector (mx, my) at every vertex so ZERO corner gaps appear!
+    const miters: Array<{ mx: number; my: number; nx: number; ny: number }> = [];
+    for (let i = 0; i < pts.length; i++) {
+      let n1x = 0,
+        n1y = 0,
+        n2x = 0,
+        n2y = 0;
+      if (i > 0) {
+        const dx = pts[i].x - pts[i - 1].x;
+        const dy = pts[i].y - pts[i - 1].y;
+        const l = Math.hypot(dx, dy) || 1;
+        n1x = -dy / l;
+        n1y = dx / l;
+      }
+      if (i < pts.length - 1) {
+        const dx = pts[i + 1].x - pts[i].x;
+        const dy = pts[i + 1].y - pts[i].y;
+        const l = Math.hypot(dx, dy) || 1;
+        n2x = -dy / l;
+        n2y = dx / l;
+      }
+      if (i === 0) {
+        miters.push({ mx: n2x, my: n2y, nx: n2x, ny: n2y });
+      } else if (i === pts.length - 1) {
+        miters.push({ mx: n1x, my: n1y, nx: n1x, ny: n1y });
+      } else {
+        const ax = n1x + n2x;
+        const ay = n1y + n2y;
+        const al = Math.hypot(ax, ay);
+        if (al < 0.15) {
+          miters.push({ mx: n1x, my: n1y, nx: n1x, ny: n1y });
+        } else {
+          const ux = ax / al;
+          const uy = ay / al;
+          const denom = Math.max(0.7, ux * n1x + uy * n1y);
+          const scale = Math.min(1.4, 1 / denom);
+          miters.push({ mx: ux * scale, my: uy * scale, nx: ux, ny: uy });
+        }
+      }
+    }
 
-      const zTop = deckZ;
-      const zBot = deckZ - deckThick;
-      const zRail = deckZ + 0.55;
+    // 4. Emit seamless ribbon quads (deck top, soffit, left/right parapets, continuous twin track rails)
+    const deckTopColor = track.isRail ? "#E5E7EB" : "#8F9BAD";
+    const stripeColor = track.isRail ? "#475569" : "#005AA7";
+    let pillarAccum = 22;
 
+    for (let i = 1; i < pts.length; i++) {
+      const p0 = pts[i - 1];
+      const p1 = pts[i];
+      const m0 = miters[i - 1];
+      const m1 = miters[i];
+      const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      if (segLen < 0.8) continue;
+
+      const lx0 = p0.x - m0.mx * halfW,
+        ly0 = p0.y - m0.my * halfW;
+      const rx0 = p0.x + m0.mx * halfW,
+        ry0 = p0.y + m0.my * halfW;
+      const lx1 = p1.x - m1.mx * halfW,
+        ly1 = p1.y - m1.my * halfW;
+      const rx1 = p1.x + m1.mx * halfW,
+        ry1 = p1.y + m1.my * halfW;
+
+      const zTop0 = p0.z;
+      const zBot0 = Math.max(0, p0.z - deckThick);
+      const zRail0 = p0.z + 0.62;
+      const zTop1 = p1.z;
+      const zBot1 = Math.max(0, p1.z - deckThick);
+      const zRail1 = p1.z + 0.62;
+
+      // Top concrete/asphalt deck
       b.addQuad(
-        [x0 - px, y0 - py, zTop],
-        [x0 + px, y0 + py, zTop],
-        [x1 + px, y1 + py, zTop],
-        [x1 - px, y1 - py, zTop],
-        "#E5E7EB",
+        [lx0, ly0, zTop0],
+        [rx0, ry0, zTop0],
+        [rx1, ry1, zTop1],
+        [lx1, ly1, zTop1],
+        deckTopColor,
         [0, 0, 1]
       );
+      // Bottom soffit
       b.addQuad(
-        [x0 + px, y0 + py, zBot],
-        [x0 - px, y0 - py, zBot],
-        [x1 - px, y1 - py, zBot],
-        [x1 + px, y1 + py, zBot],
+        [rx0, ry0, zBot0],
+        [lx0, ly0, zBot0],
+        [lx1, ly1, zBot1],
+        [rx1, ry1, zBot1],
         "#94A3B8",
         [0, 0, -1]
       );
-      const lnX = -dy / segLen,
-        lnY = dx / segLen;
+      // Right & left side parapets
+      const lnX = (m0.nx + m1.nx) * 0.5;
+      const lnY = (m0.ny + m1.ny) * 0.5;
+      const lnL = Math.hypot(lnX, lnY) || 1;
       b.addQuad(
-        [x0 + px, y0 + py, zBot],
-        [x1 + px, y1 + py, zBot],
-        [x1 + px, y1 + py, zRail],
-        [x0 + px, y0 + py, zRail],
+        [rx0, ry0, zBot0],
+        [rx1, ry1, zBot1],
+        [rx1, ry1, zRail1],
+        [rx0, ry0, zRail0],
         "#D1D5DB",
-        [lnX, lnY, 0]
+        [lnX / lnL, lnY / lnL, 0]
       );
       b.addQuad(
-        [x1 - px, y1 - py, zBot],
-        [x0 - px, y0 - py, zBot],
-        [x0 - px, y0 - py, zRail],
-        [x1 - px, y1 - py, zRail],
+        [lx1, ly1, zBot1],
+        [lx0, ly0, zBot0],
+        [lx0, ly0, zRail0],
+        [lx1, ly1, zRail1],
         "#CBD5E1",
-        [-lnX, -lnY, 0]
+        [-lnX / lnL, -lnY / lnL, 0]
       );
 
+      // Continuous twin rails / busway lanes on top of deck
       const rOff = halfW * 0.44;
-      const rx = (-dy / segLen) * rOff;
-      const ry = (dx / segLen) * rOff;
-      const rw = (-dy / segLen) * 0.4;
-      const rwy = (dx / segLen) * 0.4;
+      const rw = 0.42;
       for (const sgn of [-1, 1]) {
-        const ox = rx * sgn;
-        const oy = ry * sgn;
+        const c0x = p0.x + m0.mx * rOff * sgn;
+        const c0y = p0.y + m0.my * rOff * sgn;
+        const c1x = p1.x + m1.mx * rOff * sgn;
+        const c1y = p1.y + m1.my * rOff * sgn;
         b.addQuad(
-          [x0 + ox - rw, y0 + oy - rwy, zTop + 0.05],
-          [x0 + ox + rw, y0 + oy + rwy, zTop + 0.05],
-          [x1 + ox + rw, y1 + oy + rwy, zTop + 0.05],
-          [x1 + ox - rw, y1 + oy - rwy, zTop + 0.05],
-          "#475569",
+          [c0x - m0.mx * rw, c0y - m0.my * rw, zTop0 + 0.06],
+          [c0x + m0.mx * rw, c0y + m0.my * rw, zTop0 + 0.06],
+          [c1x + m1.mx * rw, c1y + m1.my * rw, zTop1 + 0.06],
+          [c1x - m1.mx * rw, c1y - m1.my * rw, zTop1 + 0.06],
+          stripeColor,
           [0, 0, 1]
         );
       }
 
+      // Ground concrete piers only where deck is comfortably above ground (zBot > 1.8m)
       let cursor = pillarAccum;
       while (cursor <= segLen) {
         const t = cursor / segLen;
-        const cx = x0 + dx * t;
-        const cy = y0 + dy * t;
-        const rad = 1.45;
-        const sides = 6;
-        for (let s = 0; s < sides; s++) {
-          const a0 = (s / sides) * Math.PI * 2;
-          const a1 = ((s + 1) / sides) * Math.PI * 2;
-          const c0 = Math.cos(a0),
-            s0 = Math.sin(a0);
-          const c1 = Math.cos(a1),
-            s1 = Math.sin(a1);
-          const nx = (c0 + c1) * 0.5;
-          const ny = (s0 + s1) * 0.5;
-          const nlen = Math.hypot(nx, ny) || 1;
-          b.addQuad(
-            [cx + c0 * rad, cy + s0 * rad, 0],
-            [cx + c1 * rad, cy + s1 * rad, 0],
-            [cx + c1 * rad, cy + s1 * rad, zBot + 0.1],
-            [cx + c0 * rad, cy + s0 * rad, zBot + 0.1],
-            "#94A3B8",
-            [nx / nlen, ny / nlen, 0]
-          );
+        const cx = p0.x + (p1.x - p0.x) * t;
+        const cy = p0.y + (p1.y - p0.y) * t;
+        const zB = zBot0 + (zBot1 - zBot0) * t;
+        if (zB > 1.8) {
+          const rad = 1.4;
+          const sides = 6;
+          for (let s = 0; s < sides; s++) {
+            const a0 = (s / sides) * Math.PI * 2;
+            const a1 = ((s + 1) / sides) * Math.PI * 2;
+            const c0 = Math.cos(a0),
+              s0 = Math.sin(a0);
+            const c1 = Math.cos(a1),
+              s1 = Math.sin(a1);
+            const nx = (c0 + c1) * 0.5;
+            const ny = (s0 + s1) * 0.5;
+            const nlen = Math.hypot(nx, ny) || 1;
+            b.addQuad(
+              [cx + c0 * rad, cy + s0 * rad, 0],
+              [cx + c1 * rad, cy + s1 * rad, 0],
+              [cx + c1 * rad, cy + s1 * rad, zB + 0.15],
+              [cx + c0 * rad, cy + s0 * rad, zB + 0.15],
+              "#94A3B8",
+              [nx / nlen, ny / nlen, 0]
+            );
+          }
         }
         cursor += 34;
       }
       pillarAccum = cursor - segLen;
     }
+
+    // 5. Solid End-Cap Closures at start & end of viaduct so geometry is never open/hollow
+    const addEndCap = (p: VPt, m: { mx: number; my: number }, flip: boolean) => {
+      const zB = Math.max(0, p.z - deckThick);
+      const lx = p.x - m.mx * halfW,
+        ly = p.y - m.my * halfW;
+      const rx = p.x + m.mx * halfW,
+        ry = p.y + m.my * halfW;
+      if (flip) {
+        b.addQuad([rx, ry, zB], [lx, ly, zB], [lx, ly, p.z + 0.62], [rx, ry, p.z + 0.62], "#94A3B8", [0, 1, 0]);
+      } else {
+        b.addQuad([lx, ly, zB], [rx, ry, zB], [rx, ry, p.z + 0.62], [lx, ly, p.z + 0.62], "#94A3B8", [0, -1, 0]);
+      }
+    };
+    addEndCap(pts[0], miters[0], false);
+    addEndCap(pts[pts.length - 1], miters[miters.length - 1], true);
   }
 
   return b;
@@ -516,7 +662,8 @@ export function createWebGL3DFleetLayer(
       meshes.set("prop:lamp-road", buildCurvedStreetLampMesh().upload(gl));
       meshes.set("prop:pole-catenary", buildRailCatenaryMastMesh().upload(gl));
       meshes.set("prop:shelter-brt", buildModernHalteMesh(false).upload(gl));
-      meshes.set("prop:shelter-rail", buildModernHalteMesh(true).upload(gl));
+      meshes.set("prop:station-rail-ground", buildModernRailStationMesh(false).upload(gl));
+      meshes.set("prop:station-rail-elevated", buildModernRailStationMesh(true).upload(gl));
       meshes.set("prop:zebra-crossing", buildZebraCrossingMesh(7.6).upload(gl));
       meshes.set("prop:traffic-red", buildTrafficLightMesh("red").upload(gl));
       meshes.set("prop:traffic-yellow", buildTrafficLightMesh("yellow").upload(gl));
@@ -647,7 +794,10 @@ export function createWebGL3DFleetLayer(
         gl.uniform2f(uRot, 0, -1);
         gl.uniform1f(uIsViaduct, 1.0);
         gl.uniform2f(uCamLocal, camLocalX, camLocalY);
-        gl.uniform1f(uViaductRadius, zoom >= 17.5 ? 280.0 : 420.0);
+        gl.uniform1f(
+          uViaductRadius,
+          zoom >= 18.0 ? 360.0 : zoom >= 16.0 ? 540.0 : 850.0
+        );
         drawMesh(gl, viaductMesh);
       }
 
@@ -747,12 +897,23 @@ export function createWebGL3DFleetLayer(
         for (let li = 0; li < styleLayers.length; li++) {
           const sl = styleLayers[li];
           if (sl.type !== "line") continue;
-          if (sl.id.startsWith("network-") || sl.id.startsWith("jabotran-")) continue;
+          if (
+            sl.id.startsWith("network-") ||
+            (sl.id.startsWith("jabotran-") && sl.id !== "jabotran-road-markings")
+          ) {
+            continue;
+          }
+          const idLow = sl.id.toLowerCase();
+          // Exclude outer sidewalk/casing strokes so sidewalks are permitted while asphalt lanes are strictly blocked!
+          if (/casing|outline|border|sidewalk|rail|ferry|path|foot|cycle/.test(idLow)) {
+            continue;
+          }
           const srcLayer =
             "source-layer" in sl && typeof sl["source-layer"] === "string"
               ? sl["source-layer"]
               : "";
           if (
+            sl.id === "jabotran-road-markings" ||
             /road|street|highway|transport|motorway|trunk|primary|secondary|tertiary|bridge/i.test(
               `${sl.id} ${srcLayer}`
             )
@@ -760,7 +921,8 @@ export function createWebGL3DFleetLayer(
             checkLayersRoad.push(sl.id);
           }
         }
-        let budgetChecksThisFrame = 28;
+        const roadPadPx = zoom >= 18.5 ? 12 : zoom >= 17.0 ? 8 : 5;
+        let budgetChecksThisFrame = 36;
 
         const isSafeSpot = (
           uid: number,
@@ -823,7 +985,7 @@ export function createWebGL3DFleetLayer(
 
         gl.uniform1f(uIsViaduct, 0.0);
 
-        // (a) Realistic Trees, Curved Street Lamps, Rail LAA Masts & Busway Signs (0 wall, track, or yellow-road collisions!)
+        // (a) Realistic Trees, Curved Street Lamps, Rail LAA Masts & Busway Signs (0 wall, track, or asphalt-road collisions!)
         let drawnProps = 0;
         const maxProps = isSmallViewport ? 64 : 96;
         for (
@@ -835,7 +997,19 @@ export function createWebGL3DFleetLayer(
           if (p.lng < wMin || p.lng > wMax || p.lat < sMin || p.lat > sMax) {
             continue;
           }
-          if (!isSafeSpot(p.uid, p.lng, p.lat, true, 3, true)) continue;
+          const isTree = p.kind.startsWith("tree-");
+          if (
+            !isSafeSpot(
+              p.uid,
+              p.lng,
+              p.lat,
+              true,
+              isTree ? roadPadPx + 2 : roadPadPx,
+              true
+            )
+          ) {
+            continue;
+          }
 
           drawInstance(
             `prop:${p.kind}`,
@@ -848,8 +1022,9 @@ export function createWebGL3DFleetLayer(
           drawnProps++;
         }
 
-        // (a2) Authentic Zebra Crossings + Live-Cycling 3-Aspect Traffic Lights + Rambu Penyeberangan + Crossing Pedestrians!
+        // (a2) Authentic Zebra Crossings + Live-Cycling 3-Aspect Traffic Lights + Bus/Car-Aware Crossing Pedestrians!
         const activeRedCrossings: Array<{ lng: number; lat: number }> = [];
+        const activePedestrians: Array<{ lng: number; lat: number }> = [];
         let drawnCrossings = 0;
         const maxCrossings = isSmallViewport ? 8 : 14;
         for (
@@ -861,14 +1036,14 @@ export function createWebGL3DFleetLayer(
           if (cr.lng < wMin || cr.lng > wMax || cr.lat < sMin || cr.lat > sMax) {
             continue;
           }
-          // Zebra cross sits on road (not inside a building or rail track)
+          // Zebra cross sits on road (not inside a building)
           if (!isSafeSpot(cr.uid, cr.lng, cr.lat, false, 4, false)) continue;
 
           // Real traffic signal cycle: 26s total -> 0..10s RED (pedestrians cross!), 10..13s YELLOW, 13..26s GREEN (cars flow!)
           const cycle = (nowSec + cr.phaseOffsetSec) % 26;
           const signal: "red" | "yellow" | "green" =
             cycle < 10 ? "red" : cycle < 13 ? "yellow" : "green";
-          if (signal === "red") {
+          if (signal === "red" || signal === "yellow") {
             activeRedCrossings.push({ lng: cr.lng, lat: cr.lat });
           }
 
@@ -882,8 +1057,8 @@ export function createWebGL3DFleetLayer(
             propZoomScale
           );
 
-          // 2. Cantilevered Traffic Light (Lampu Lalu Lintas) on sidewalk edge
-          if (isSafeSpot(cr.uid + 60_000, cr.poleLng, cr.poleLat, true, 3, false)) {
+          // 2. Cantilevered Traffic Light (Lampu Lalu Lintas) strictly on sidewalk edge (OFF asphalt!)
+          if (isSafeSpot(cr.uid + 60_000, cr.poleLng, cr.poleLat, true, Math.max(4, roadPadPx - 2), true)) {
             drawInstance(
               `prop:traffic-${signal}`,
               cr.poleLng,
@@ -894,8 +1069,8 @@ export function createWebGL3DFleetLayer(
             );
           }
 
-          // 3. Indonesian Yellow Crosswalk Sign on opposite sidewalk edge
-          if (isSafeSpot(cr.uid + 70_000, cr.signLng, cr.signLat, true, 3, false)) {
+          // 3. Indonesian Yellow Crosswalk Sign strictly on opposite sidewalk edge (OFF asphalt!)
+          if (isSafeSpot(cr.uid + 70_000, cr.signLng, cr.signLat, true, Math.max(4, roadPadPx - 2), true)) {
             drawInstance(
               "prop:sign-crosswalk",
               cr.signLng,
@@ -906,17 +1081,29 @@ export function createWebGL3DFleetLayer(
             );
           }
 
-          // 4. Pedestrians crossing STRICTLY ON TOP OF THE ZEBRA CROSSING when light is RED!
+          // 4. Pedestrians cross ONLY when light is RED AND NO transit bus is within 26m of the crossing!
+          let busApproaching = false;
+          for (let vi = 0; vi < curVehicles.length; vi++) {
+            const bv = curVehicles[vi];
+            if (bv.isRail) continue;
+            const bdx = (bv.lng - cr.lng) * METERS_PER_DEG_LNG;
+            const bdy = (bv.lat - cr.lat) * METERS_PER_DEG_LAT;
+            if (bdx * bdx + bdy * bdy < 26 * 26) {
+              busApproaching = true;
+              break;
+            }
+          }
+
           const rad = (cr.bearing * Math.PI) / 180;
           const sinB = Math.sin(rad);
           const cosB = Math.cos(rad);
           const persona = PERSONAS[cr.personaIndex % PERSONAS.length];
-          if (signal === "red") {
-            // Walk smoothly from left curb (-3.8m) to right curb (+3.8m) across zebra stripes
-            const tCross = Math.min(1, cycle / 9.0);
-            const crossOffM = -3.8 + tCross * 7.6;
+          if (signal === "red" && !busApproaching) {
+            const tCross = Math.min(1, cycle / 8.8);
+            const crossOffM = -3.9 + tCross * 7.8;
             const pxLng = cr.lng + (crossOffM * cosB) / METERS_PER_DEG_LNG;
             const pxLat = cr.lat - (crossOffM * sinB) / METERS_PER_DEG_LAT;
+            activePedestrians.push({ lng: pxLng, lat: pxLat });
             drawInstance(
               `human:${persona}:${(walkFrame + i) % MAP_ANIM_FRAMES}`,
               pxLng,
@@ -926,9 +1113,10 @@ export function createWebGL3DFleetLayer(
               1.44 * propZoomScale
             );
           } else {
-            // Wait politely on the sidewalk curb beside the zebra crossing while light is green for cars!
-            const waitLng = cr.lng + (-4.4 * cosB) / METERS_PER_DEG_LNG;
-            const waitLat = cr.lat - (-4.4 * sinB) / METERS_PER_DEG_LAT;
+            // Wait safely on the outer sidewalk curb beside the zebra crossing
+            const waitLng = cr.lng + (-4.9 * cosB) / METERS_PER_DEG_LNG;
+            const waitLat = cr.lat - (-4.9 * sinB) / METERS_PER_DEG_LAT;
+            activePedestrians.push({ lng: waitLng, lat: waitLat });
             drawInstance(
               `human:${persona}:0`,
               waitLng,
@@ -942,7 +1130,7 @@ export function createWebGL3DFleetLayer(
           drawnCrossings++;
         }
 
-        // (b) 3D Halte & Station Canopies — STRICTLY aligned parallel to track & NEVER overlapping rail/road!
+        // (b) 3D Rail Stations (Open-Span Twin Platforms flanking tracks) & BRT Halte Canopies
         let drawnCanopies = 0;
         const maxCanopies = 10;
         for (
@@ -955,10 +1143,32 @@ export function createWebGL3DFleetLayer(
             continue;
           }
 
+          // Rail stations use open-span twin platforms centered directly on the track so trains
+          // glide cleanly BETWEEN the two side platforms — NEVER on top of any station roof!
+          if (st.isRail) {
+            drawInstance(
+              st.elevM > 0
+                ? "prop:station-rail-elevated"
+                : "prop:station-rail-ground",
+              st.lng,
+              st.lat,
+              st.elevM,
+              st.bearing,
+              propZoomScale * 0.96
+            );
+            drawnCanopies++;
+            continue;
+          }
+
+          // Skip ground BRT shelter if sitting directly underneath an elevated viaduct deck
+          if (st.nearViaduct && st.elevM === 0) {
+            continue;
+          }
+
           const rad = (st.bearing * Math.PI) / 180;
           const sinB = Math.sin(rad);
           const cosB = Math.cos(rad);
-          const sideM = st.elevM > 0 ? 7.6 : st.isRail ? 8.2 : 5.6;
+          const sideM = st.elevM > 0 ? 6.9 : 6.4;
 
           let chosenLng: number | null = null;
           let chosenLat: number | null = null;
@@ -967,7 +1177,6 @@ export function createWebGL3DFleetLayer(
             const cLat = st.lat - (sgn * sideM * sinB) / METERS_PER_DEG_LAT;
             const cacheId = sgn > 0 ? st.uid : st.uid + 50_000;
             if (st.elevM > 0) {
-              // Elevated side-platform parallel to viaduct outer edge (NEVER across tracks!)
               if (isSafeSpot(cacheId, cLng, cLat, false, 4, false)) {
                 chosenLng = cLng;
                 chosenLat = cLat;
@@ -975,10 +1184,10 @@ export function createWebGL3DFleetLayer(
               }
               continue;
             }
-            const endFwdLng = cLng + (8.0 * sinB) / METERS_PER_DEG_LNG;
-            const endFwdLat = cLat + (8.0 * cosB) / METERS_PER_DEG_LAT;
-            const endBackLng = cLng - (8.0 * sinB) / METERS_PER_DEG_LNG;
-            const endBackLat = cLat - (8.0 * cosB) / METERS_PER_DEG_LAT;
+            const endFwdLng = cLng + (7.5 * sinB) / METERS_PER_DEG_LNG;
+            const endFwdLat = cLat + (7.5 * cosB) / METERS_PER_DEG_LAT;
+            const endBackLng = cLng - (7.5 * sinB) / METERS_PER_DEG_LNG;
+            const endBackLat = cLat - (7.5 * cosB) / METERS_PER_DEG_LAT;
             if (
               isSafeSpot(cacheId, cLng, cLat, true, 7, false) &&
               isSafeSpot(cacheId + 25_000, endFwdLng, endFwdLat, true, 6, false) &&
@@ -992,18 +1201,18 @@ export function createWebGL3DFleetLayer(
 
           if (chosenLng !== null && chosenLat !== null) {
             drawInstance(
-              st.isRail ? "prop:shelter-rail" : "prop:shelter-brt",
+              "prop:shelter-brt",
               chosenLng,
               chosenLat,
               st.elevM,
               st.bearing,
-              propZoomScale * 0.88
+              propZoomScale * 0.9
             );
             drawnCanopies++;
           }
         }
 
-        // (c) Sidewalk Pedestrians — STRICTLY validated OFF all road lanes, rail tracks & buildings!
+        // (c) Sidewalk Pedestrians — STRICTLY validated OFF all asphalt lanes, rail tracks & buildings at EVERY walk endpoint!
         let drawnPeds = 0;
         const maxPeds = isSmallViewport ? 14 : 22;
         for (
@@ -1015,18 +1224,28 @@ export function createWebGL3DFleetLayer(
           if (wk.lng < wMin || wk.lng > wMax || wk.lat < sMin || wk.lat > sMax) {
             continue;
           }
-          // avoidTracks=true AND avoidRoads=true so NO walker ever strolls in the middle of a yellow road!
-          if (!isSafeSpot(wk.uid, wk.lng, wk.lat, true, 5, true)) continue;
-
           const rad = (wk.bearing * Math.PI) / 180;
           const sinB = Math.sin(rad);
           const cosB = Math.cos(rad);
+          const endFwdLng = wk.lng + (3.2 * sinB) / METERS_PER_DEG_LNG;
+          const endFwdLat = wk.lat + (3.2 * cosB) / METERS_PER_DEG_LAT;
+          const endBackLng = wk.lng - (3.2 * sinB) / METERS_PER_DEG_LNG;
+          const endBackLat = wk.lat - (3.2 * cosB) / METERS_PER_DEG_LAT;
+          if (
+            !isSafeSpot(wk.uid, wk.lng, wk.lat, true, roadPadPx, true) ||
+            !isSafeSpot(wk.uid + 40_000, endFwdLng, endFwdLat, true, roadPadPx, true) ||
+            !isSafeSpot(wk.uid + 80_000, endBackLng, endBackLat, true, roadPadPx, true)
+          ) {
+            continue;
+          }
+
           const phase = nowSec * (0.45 + (i % 3) * 0.1) + wk.seed * 14;
-          const walkOffsetAlong = Math.sin(phase) * 4.5;
+          const walkOffsetAlong = Math.sin(phase) * 3.0;
           const walkDir =
             Math.cos(phase) >= 0 ? wk.bearing : (wk.bearing + 180) % 360;
           const pedLng = wk.lng + (walkOffsetAlong * sinB) / METERS_PER_DEG_LNG;
           const pedLat = wk.lat + (walkOffsetAlong * cosB) / METERS_PER_DEG_LAT;
+          activePedestrians.push({ lng: pedLng, lat: pedLat });
 
           const persona = PERSONAS[wk.personaIndex % PERSONAS.length];
           const frameIdx = (walkFrame + i) % MAP_ANIM_FRAMES;
@@ -1051,6 +1270,7 @@ export function createWebGL3DFleetLayer(
           "amb:moto-dark",
           "amb:car-red",
         ];
+        const drawnAmbientCars: Array<{ lng: number; lat: number }> = [];
         let drawnCars = 0;
         const maxCars = isSmallViewport ? 14 : 22;
         for (
@@ -1063,7 +1283,7 @@ export function createWebGL3DFleetLayer(
           if (!track) continue;
 
           const speedMps = 7.4 + (r % 4) * 1.3;
-          const spacingM = 150;
+          const spacingM = 155;
           const slots = Math.min(34, Math.max(3, Math.floor(rt.totalMeters / spacingM)));
           for (let sIdx = 0; sIdx < slots && drawnCars < maxCars; sIdx++) {
             const reverse = sIdx % 2 === 1;
@@ -1082,33 +1302,54 @@ export function createWebGL3DFleetLayer(
             const rad = (sample.bearing * Math.PI) / 180;
             const sinB = Math.sin(rad);
             const cosB = Math.cos(rad);
-            // Tight centerline road lane (±1.55m) so cars stay strictly inside the asphalt carriageway!
-            const laneShiftM = 1.55;
+            // Authentic Indonesian left-hand carriageway lane (-2.05m) so opposing cars pass with wide clearance!
+            const laneShiftM = -2.05;
             const cLng = sample.lng + (laneShiftM * cosB) / METERS_PER_DEG_LNG;
             const cLat = sample.lat - (laneShiftM * sinB) / METERS_PER_DEG_LAT;
 
-            // Skip if directly inside a 3D building footprint or overlapping a RED zebra crossing with crossing pedestrians!
+            // Skip/yield cleanly before ANY red/yellow zebra crossing OR any active pedestrian (0 pedestrian hits!)
             let blocked = false;
             for (let ri = 0; ri < activeRedCrossings.length; ri++) {
               const rc = activeRedCrossings[ri];
-              if (
-                Math.abs(rc.lng - cLng) < 0.0001 &&
-                Math.abs(rc.lat - cLat) < 0.0001
-              ) {
+              const dxM = (rc.lng - cLng) * METERS_PER_DEG_LNG;
+              const dyM = (rc.lat - cLat) * METERS_PER_DEG_LAT;
+              if (dxM * dxM + dyM * dyM < 24 * 24) {
                 blocked = true;
                 break;
               }
             }
+            if (!blocked) {
+              for (let pi = 0; pi < activePedestrians.length; pi++) {
+                const ped = activePedestrians[pi];
+                const dxM = (ped.lng - cLng) * METERS_PER_DEG_LNG;
+                const dyM = (ped.lat - cLat) * METERS_PER_DEG_LAT;
+                if (dxM * dxM + dyM * dyM < 15 * 15) {
+                  blocked = true;
+                  break;
+                }
+              }
+            }
+            if (!blocked) {
+              // Zero car-to-car collisions across overlapping road corridors (18m safe clearance!)
+              for (let ci = 0; ci < drawnAmbientCars.length; ci++) {
+                const oc = drawnAmbientCars[ci];
+                const dxM = (oc.lng - cLng) * METERS_PER_DEG_LNG;
+                const dyM = (oc.lat - cLat) * METERS_PER_DEG_LAT;
+                if (dxM * dxM + dyM * dyM < 18 * 18) {
+                  blocked = true;
+                  break;
+                }
+              }
+            }
             if (blocked) continue;
-            // Skip if directly overlapping a transit bus on the same road
+            // Skip if directly overlapping a transit bus on the same road (24m safe clearance)
             let nearBus = false;
             for (let vi = 0; vi < curVehicles.length; vi++) {
               const bv = curVehicles[vi];
               if (bv.isRail) continue;
-              if (
-                Math.abs(bv.lng - cLng) < 0.00016 &&
-                Math.abs(bv.lat - cLat) < 0.00016
-              ) {
+              const dxM = (bv.lng - cLng) * METERS_PER_DEG_LNG;
+              const dyM = (bv.lat - cLat) * METERS_PER_DEG_LAT;
+              if (dxM * dxM + dyM * dyM < 24 * 24) {
                 nearBus = true;
                 break;
               }
@@ -1129,6 +1370,7 @@ export function createWebGL3DFleetLayer(
               }
             }
 
+            drawnAmbientCars.push({ lng: cLng, lat: cLat });
             drawInstance(
               ambKeys[(r + sIdx) % ambKeys.length],
               cLng,
@@ -1189,8 +1431,10 @@ export function createWebGL3DFleetLayer(
         const spec = REAL_FLEET_SPECS[v.mode];
         const reverse = v.direction === "reverse";
         const carLen = spec.carLengthM * 0.96;
-        // Tight lane offsets so buses & trains NEVER clip adjacent buildings or walls!
-        const lateralLaneShiftM = v.isRail ? 1.95 : 1.45;
+        // Authentic Indonesian left-hand lane separation:
+        // - Trains at -2.45m (exact match to twin viaduct rails at ±2.46m -> 4.90m opposing separation!)
+        // - Buses at -1.95m (3.90m opposing separation -> 0 side-clipping when passing!)
+        const lateralLaneShiftM = v.isRail ? -2.45 : -1.95;
 
         const zoomScale =
           zoom < 16.5 ? 1.22 + ((16.5 - zoom) / 2.7) * 0.45 : 1.18;

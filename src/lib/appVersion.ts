@@ -1,7 +1,7 @@
-export const APP_VERSION = "3.4.0";
-export const APP_VERSION_SHORT = "v3.4";
+export const APP_VERSION = "3.5.0";
+export const APP_VERSION_SHORT = "v3.5";
 export const APP_CODENAME =
-  "Audit Koridor Tol & Feeder, Panduan Peron & Pintu Keluar, Onboarding & Kartu PNG 9:16";
+  "Realisme Kota 3D: Aspal & Trotoar, Stasiun Peron Ganda, Viaduct Mulus & Anti-Tabrakan";
 
 export type ChangelogTag =
   | "Perbaikan Jalur"
@@ -24,6 +24,39 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: "v3.5.0",
+    date: "Desember 2026",
+    label: "Realisme 3D Menyeluruh: Aspal & Trotoar, Viaduct Mulus, Stasiun Peron Ganda & Anti-Tabrakan",
+    summary:
+      "Peningkatan besar presisi & realisme peta 3D dalam 4 fase: penghapusan belokan tajam & jalur memotong taman, kontras aspal–trotoar–marka, jalur layang tanpa patahan, desain ulang Stasiun Rel ber-peron sisi ganda, sinkronisasi zebra cross tanpa pohon di tengah jalan, serta sistem anti-tabrakan armada di lajur kiri Indonesia.",
+    items: [
+      {
+        tag: "Perbaikan Jalur",
+        text: "Pelurusan 52 segmen jalan & pembersihan seluruh belokan tajam (hairpin) pada D21, S11, T11, TAYO 1, BSD Link, BisKita Cikarang (mulai dari Jl. Yos Sudarso), KRL Merak, serta Bundaran Grogol (TJ 3/8/9 kini melengkung mulus di aspal tanpa memotong taman bundaran atau lintasan rel).",
+      },
+      {
+        tag: "3D & Kamera",
+        text: "Pembedaan visual jalan yang jauh lebih tegas pada tema Bersih: aspal abu-abu gelap/sedang kontras terhadap trotoar terang (sidewalk curb) lengkap dengan marka garis putus-putus putih berbasis GPU.",
+      },
+      {
+        tag: "3D & Kamera",
+        text: "Jalur layang (viaduct) LRT, MRT, dan TJ Koridor 13 dibangun ulang sebagai pita kontinyu mulus dengan belokan bevel tanpa celah terputus, ramp naik-turun realistis, serta desain baru Stasiun Rel 3D ber-peron sisi ganda terbuka (kereta melaju rapi di antara peron, tidak lagi di atas atap) & halte BRT yang tidak menembus dek layang.",
+      },
+      {
+        tag: "3D & Kamera",
+        text: "Pembersihan penuh pohon, lampu jalan, dan rambu dari badan jalan & area zebra cross (spatial exclusion grid 24 m + deteksi aspal adaptif), serta sinkronisasi pejalan kaki, lampu lalu lintas, bus, dan mobil ambient agar pejalan kaki menunggu saat kendaraan melintas dan mobil berhenti di zebra cross merah/kuning.",
+      },
+      {
+        tag: "3D & Kamera",
+        text: "Sistem Anti-Tabrakan Armada & Lajur Kiri Indonesia: jarak aman otomatis antar kereta searah, bus searah, persimpangan bus, hingga mobil ambient (deduplikasi 18 m & jarak aman bus 24 m) dengan offset lajur kiri pas di atas rel ganda viaduct (±2,45 m) sehingga armada berpapasan mulus tanpa bersenggolan.",
+      },
+      {
+        tag: "Performa & Cache",
+        text: "Pembaruan Service Worker jabotran-shell-v3.5.0 dengan pembersihan cache otomatis agar seluruh pengguna langsung menerima geometri jalan & peningkatan 3D terbaru tanpa menambah beban bundle.",
+      },
+    ],
+  },
   {
     version: "v3.4.0",
     date: "Desember 2026",

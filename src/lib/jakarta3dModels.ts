@@ -1955,19 +1955,99 @@ export function buildRailCatenaryMastMesh(): MeshBuilder {
 
 export function buildModernHalteMesh(isRail = false): MeshBuilder {
   const b = new MeshBuilder();
-  const len = isRail ? 19.0 : 14.5;
-  const w = isRail ? 4.0 : 3.2;
+  const len = isRail ? 20.0 : 15.0;
+  const w = isRail ? 3.8 : 3.2;
   const trim = isRail ? "#DC2626" : "#005AA7";
+  const accent = isRail ? "#991B1B" : "#0369A1";
 
-  b.addBox(0, 0, 0.42, w, len, 0.84, "#E2E8F0");
-  b.addBox(0, 0, 0.86, w * 0.96, len * 0.98, 0.08, "#94A3B8");
-  for (const py of [-len * 0.36, 0, len * 0.36]) {
-    b.addCylinderZ(-w * 0.36, py, 0.86, 3.7, 0.13, 0.13, "#64748B", 6, false, false);
-    b.addCylinderZ(w * 0.36, py, 0.86, 3.7, 0.13, 0.13, "#64748B", 6, false, false);
+  // Raised concrete platform deck + yellow tactile safety strip on road-facing edge (-X)
+  b.addBox(0, 0, 0.44, w, len, 0.88, "#E2E8F0");
+  b.addBox(0, 0, 0.9, w * 0.98, len * 0.98, 0.06, "#CBD5E1");
+  b.addBox(-w * 0.44, 0, 0.94, 0.22, len * 0.94, 0.03, "#FACC15");
+
+  // Clean access ramps at both ends
+  b.addSlopedPrism(w * 0.86, len * 0.5, len * 0.5 + 2.4, len * 0.5, len * 0.5 + 0.2, 0.04, 0.88, "#CBD5E1");
+  b.addSlopedPrism(w * 0.86, -len * 0.5 - 2.4, -len * 0.5, -len * 0.5 - 0.2, -len * 0.5, 0.04, 0.88, "#CBD5E1");
+
+  // Slender architectural dark-steel columns
+  for (const py of [-len * 0.38, -len * 0.13, len * 0.13, len * 0.38]) {
+    b.addCylinderZ(-w * 0.36, py, 0.9, 3.65, 0.11, 0.11, "#334155", 6, false, false);
+    b.addCylinderZ(w * 0.36, py, 0.9, 3.65, 0.11, 0.11, "#334155", 6, false, false);
   }
-  b.addBox(0, 0, 1.9, 0.14, len * 0.72, 1.7, "#BAE6FD");
-  b.addSlopedPrism(w * 1.12, -len * 0.51, len * 0.51, -len * 0.49, len * 0.49, 3.7, 4.2, "#F1F5F9");
-  b.addBox(0, 0, 3.66, w * 1.14, len * 1.03, 0.14, trim);
+
+  // Translucent blue glass Platform Screen Doors (PSD) & back windscreen
+  b.addBox(-w * 0.42, 0, 1.85, 0.1, len * 0.78, 1.65, "#BAE6FD");
+  b.addBox(w * 0.42, 0, 1.95, 0.1, len * 0.84, 1.85, "#E0F2FE");
+  // Dark steel doorway frames along PSD
+  for (const py of [-len * 0.24, 0, len * 0.24]) {
+    b.addBox(-w * 0.43, py, 1.85, 0.14, 1.35, 1.7, "#1E293B");
+  }
+
+  // Modern cantilevered canopy roof with crisp Jakarta fascia band & skylight
+  b.addSlopedPrism(w * 1.18, -len * 0.53, len * 0.53, -len * 0.48, len * 0.48, 3.65, 4.12, "#F8FAFC");
+  b.addBox(0, 0, 3.62, w * 1.2, len * 1.06, 0.18, trim);
+  b.addBox(0, 0, 4.14, w * 0.42, len * 0.72, 0.06, accent);
+  return b;
+}
+
+/**
+ * Authentic Jakarta Twin-Platform Open-Span Rail Station (KRL / MRT / LRT).
+ * Centered at x = 0 on the twin-track centerline:
+ * - Wide 8.0m unobstructed central track corridor (x = -4.0..+4.0) so trains & pantographs
+ *   ALWAYS glide cleanly BETWEEN the platforms — NEVER on top of a roof!
+ * - Twin side platforms (x = ±5.7m) with high cantilevered canopies (z = 4.6..5.2m),
+ *   yellow tactile safety edges, glass windscreens, and full support piers for elevated stations.
+ */
+export function buildModernRailStationMesh(isElevated = false): MeshBuilder {
+  const b = new MeshBuilder();
+  const len = isElevated ? 26.0 : 24.0;
+  const platW = 3.1;
+  const platX = 5.75; // Inner edge at ±4.2m -> 8.4m clear open center for opposing trains (±3.1m)!
+  const fascia = isElevated ? "#0B3B66" : "#DC2626";
+  const accent = isElevated ? "#0EA5E9" : "#991B1B";
+
+  for (const sgn of [-1, 1]) {
+    const cx = sgn * platX;
+    const innerX = sgn * (platX - platW * 0.46);
+    const outerX = sgn * (platX + platW * 0.44);
+
+    // Concrete platform slab + dark stone top + bright yellow tactile safety line facing tracks
+    b.addBox(cx, 0, 0.52, platW, len, 1.04, "#E2E8F0");
+    b.addBox(cx, 0, 1.06, platW * 0.98, len * 0.98, 0.06, "#CBD5E1");
+    b.addBox(innerX, 0, 1.1, 0.24, len * 0.96, 0.03, "#FACC15");
+
+    // Outer glass safety parapet / windscreen
+    b.addBox(outerX, 0, 2.0, 0.12, len * 0.9, 1.75, "#BAE6FD");
+    b.addBox(outerX, 0, 1.18, 0.22, len * 0.92, 0.26, "#64748B");
+
+    // Tall slender steel canopy columns positioned strictly on outer platform half (never near trains!)
+    for (const py of [-len * 0.38, -len * 0.13, len * 0.13, len * 0.38]) {
+      b.addCylinderZ(cx + sgn * 0.65, py, 1.06, 4.65, 0.14, 0.12, "#334155", 6, false, false);
+    }
+
+    // High cantilevered platform canopy (ONLY over side platform |x| = 4.05..7.55, clear above 4.65m!)
+    const roofCenterX = sgn * (platX + 0.1);
+    const roofW = platW + 0.55;
+    b.addBox(roofCenterX, 0, 4.72, roofW, len * 1.04, 0.2, "#F8FAFC");
+    b.addBox(roofCenterX, 0, 4.58, roofW + 0.08, len * 1.05, 0.16, fascia);
+    b.addBox(roofCenterX, 0, 4.86, roofW * 0.45, len * 0.8, 0.08, accent);
+
+    // Subtle concourse support beam & ground piers for elevated MRT/LRT stations
+    if (isElevated) {
+      b.addBox(cx, 0, -0.55, platW * 0.94, len * 0.96, 1.1, "#94A3B8");
+      for (const py of [-len * 0.34, len * 0.34]) {
+        b.addCylinderZ(cx + sgn * 0.35, py, -9.8, -1.0, 0.72, 0.62, "#94A3B8", 6, false, false);
+      }
+    }
+  }
+
+  // Elevated transverse concrete cross-beams linking the twin side platforms beneath the viaduct deck
+  if (isElevated) {
+    for (const py of [-len * 0.34, 0, len * 0.34]) {
+      b.addBox(0, py, -1.25, platX * 2 + 1.4, 1.6, 1.1, "#94A3B8");
+    }
+  }
+
   return b;
 }
 

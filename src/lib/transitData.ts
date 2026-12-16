@@ -4495,8 +4495,8 @@ function sanitizeCorridorPolyline(
       const minLeg = Math.min(d1, d2);
 
       const isBacktrack =
-        turn > (isRail ? 95 : 130) &&
-        minLeg < (isRail ? 235 : 100) &&
+        turn > (isRail ? 95 : 132) &&
+        minLeg < (isRail ? 235 : 320) &&
         dDirect < Math.max(d1, d2) * 1.18;
 
       const isShortDetour =
@@ -4624,7 +4624,22 @@ export function buildLineCoordinates(line: TransitLine): [number, number][] {
         ? [nextSt.lng, nextSt.lat]
         : undefined;
     const inPt = coords.length > 0 ? coords[coords.length - 1] : undefined;
-    if (!shouldSkipSidewaysHubPin(isRail, inPt, stPt, outPt)) {
+    // For road/bus corridors, avoid pulling a diagonal chord off-road onto a rail station roof/track at terminal stops
+    const skipTerminalOffroadPin =
+      !isRail &&
+      ((i === 0 &&
+        nextVia &&
+        nextVia.length > 0 &&
+        coordDistM(stPt, nextVia[0]) > 14 &&
+        coordDistM(stPt, nextVia[0]) < 280) ||
+        (i === line.stops.length - 1 &&
+          inPt !== undefined &&
+          coordDistM(inPt, stPt) > 14 &&
+          coordDistM(inPt, stPt) < 280));
+    if (
+      !skipTerminalOffroadPin &&
+      !shouldSkipSidewaysHubPin(isRail, inPt, stPt, outPt)
+    ) {
       coords.push(stPt);
     }
   }
@@ -4678,7 +4693,25 @@ export function buildSegmentCoordinates(
           ? [nextSt.lng, nextSt.lat]
           : undefined;
       const inPt = coords.length > 0 ? coords[coords.length - 1] : undefined;
-      if (!isMiddle || !shouldSkipSidewaysHubPin(isRail, inPt, stPt, outPt)) {
+      const startVia =
+        i === startIdx && startIdx < endIdx
+          ? getSegmentVia(line.id, i + 1, line.stops[i + 1].via)
+          : undefined;
+      const skipEndPin =
+        !isRail &&
+        ((i === startIdx &&
+          startVia &&
+          startVia.length > 0 &&
+          coordDistM(stPt, startVia[0]) > 14 &&
+          coordDistM(stPt, startVia[0]) < 280) ||
+          (i === endIdx &&
+            inPt !== undefined &&
+            coordDistM(inPt, stPt) > 14 &&
+            coordDistM(inPt, stPt) < 280));
+      if (
+        !skipEndPin &&
+        (!isMiddle || !shouldSkipSidewaysHubPin(isRail, inPt, stPt, outPt))
+      ) {
         coords.push(stPt);
       }
     }
@@ -4707,7 +4740,25 @@ export function buildSegmentCoordinates(
           ? [nextSt.lng, nextSt.lat]
           : undefined;
       const inPt = coords.length > 0 ? coords[coords.length - 1] : undefined;
-      if (!isMiddle || !shouldSkipSidewaysHubPin(isRail, inPt, stPt, outPt)) {
+      const startViaRev =
+        i === startIdx && startIdx > endIdx
+          ? getSegmentVia(line.id, i, line.stops[i].via)
+          : undefined;
+      const skipEndPinRev =
+        !isRail &&
+        ((i === startIdx &&
+          startViaRev &&
+          startViaRev.length > 0 &&
+          coordDistM(stPt, startViaRev[startViaRev.length - 1]) > 14 &&
+          coordDistM(stPt, startViaRev[startViaRev.length - 1]) < 280) ||
+          (i === endIdx &&
+            inPt !== undefined &&
+            coordDistM(inPt, stPt) > 14 &&
+            coordDistM(inPt, stPt) < 280));
+      if (
+        !skipEndPinRev &&
+        (!isMiddle || !shouldSkipSidewaysHubPin(isRail, inPt, stPt, outPt))
+      ) {
         coords.push(stPt);
       }
     }

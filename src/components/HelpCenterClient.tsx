@@ -70,11 +70,11 @@ const GUIDE_ITEMS = [
   {
     step: "02",
     icon: Network,
-    title: "Peta 3D, Kamera 360°, Cuaca 14 Wilayah & Peta Skematik",
+    title: "Peta 3D Real-Jakarta, Kamera 360°, Cuaca 14 Wilayah & Peta Skematik",
     summary:
-      "Buka tombol Layer (di HP) atau Layer & Analisis (di Desktop) untuk mengatur gaya peta (Bersih / Detail / Malam), 18 model armada 3D nyata, overlay 241 rute Mikrotrans GTFS, Analisis Heatmap, dan Animasi Cuaca Hujan real-time 14 wilayah Jabodetabek+.",
+      "Buka tombol Layer (di HP) atau Layer & Analisis (di Desktop) untuk mengatur gaya peta (Bersih dengan aspal–trotoar–marka tegas / Detail / Malam), 18 model armada 3D anti-tabrakan di lajur kiri Indonesia, stasiun peron ganda & viaduct mulus, overlay 241 rute Mikrotrans GTFS, Analisis Heatmap, serta Animasi Cuaca Hujan real-time 14 wilayah Jabodetabek+.",
     tips: [
-      "Klik tombol 3D lalu klik armada dan tekan Ikuti Armada 3D untuk kamera putar 360° & zoom bebas lengkap dengan pengumuman suara stasiun.",
+      "Klik tombol 3D lalu klik kereta/bus dan tekan Ikuti Armada 3D untuk kamera putar 360° & zoom bebas lengkap dengan pemberhentian stasiun dan pengumuman suara.",
       "Kunjungi /showroom-3d untuk melihat dan memutar 360° seluruh 18 model kendaraan khas Jabodetabek.",
       "Animasi hujan di peta menyesuaikan cuaca wilayah lokasi/peta aktif dan bisa dimatikan kapan saja di menu Layer.",
     ],

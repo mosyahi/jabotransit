@@ -111,8 +111,8 @@ const SLIDES: GuideSlide[] = [
       {
         icon: Box,
         iconColor: "text-sky-700",
-        title: "Kota 3D lengkap & tetap enteng",
-        desc: "Rel berbatu, jalan aspal bersih, halte BRT, zebra cross, lampu lalu lintas, dan pilihan gaya Bersih / Detail / Malam.",
+        title: "Kota 3D realistis & tertib lajur kiri",
+        desc: "Aspal & trotoar kontras, rel layang mulus, stasiun peron ganda, zebra cross tersinkron lampu merah, serta anti-tabrakan antar armada.",
       },
       {
         icon: Volume2,

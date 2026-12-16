@@ -1,4 +1,4 @@
-# JaboTransit v3.4.0 — Peta & Panduan Transportasi Umum Jabodetabek
+# JaboTransit v3.5.0 — Peta & Panduan Transportasi Umum Jabodetabek
 
 **Live Production:** https://jabotransit.vercel.app  
 **Showroom Armada 3D (360° Interaktif):** https://jabotransit.vercel.app/showroom-3d  
@@ -13,12 +13,12 @@
 ## Ringkasan Keunggulan & Performa
 - **100% Gratis Selamanya (*Zero Paid APIs*):** Peta vektor CARTO Voyager & OpenFreeMap, geocoding OSM Nominatim, routing jalan OSRM, cuaca Open-Meteo, GTFS resmi PT Transportasi Jakarta (CC BY 4.0), diagram skematik SVG lokal, dan Supabase Free tier.
 - **Ringan & Responsif di HP maupun Desktop:** *Dynamic code splitting* (`TransitMap`, `SchematicRailMap`, `LiveTripNavigator`, `LiveDashboardPanel`, `GtfsLinesExplorer`, `MeetInMiddlePanel`, `NearbyStopsPanel` dimuat *on-demand*), adaptif 2D/3D WebGL throttling, zero re-render saat zoom/pan, dan 0% CPU untuk animasi cuaca saat cerah.
-- **Presisi Geometri Jalan & Rel Asli:** Seluruh 54 koridor (rel KRL/MRT/LRT/KA Bandara/Merak/Walahar maupun koridor bus BRT/Transjabodetabek/feeder daerah) mengikuti kelokan jalur rel & jalan raya OpenStreetMap/OSRM.
+- **Presisi Geometri Jalan & Rel Asli (Zero Hairpins):** Seluruh 54 koridor (rel KRL/MRT/LRT/KA Bandara/Merak/Walahar maupun koridor bus BRT/Transjabodetabek/feeder daerah) telah diaudit mengikuti kelokan jalur rel & jalan raya OpenStreetMap/OSRM tanpa belokan tajam atau memotong taman.
 - **PWA *Installable* & Mode Offline Bawah Tanah:** Bisa dipasang ke layar utama HP; pencarian rute, panduan tarif, direktori 241 rute GTFS, dan Peta Skematik Rel tetap berfungsi meski sinyal hilang di terowongan MRT bawah tanah.
 
 ---
 
-## Fitur Utama (v3.4.0)
+## Fitur Utama (v3.5.0)
 
 ### 1. Perencanaan Rute Multimoda, Info Peron & Pintu Keluar, Multi-Titik & Rute Favorit
 - **Door-to-Door Bebas & Simpan Rute Favorit (1-Klik):** Mulai, singgah, atau akhiri perjalanan dari **Lokasi Saya (GPS)**, **alamat/mall bebas**, **Pilih Langsung di Peta**, **Tujuan Populer 1-Klik**, atau **stasiun/halte resmi**. Simpan rute harian Anda dengan tombol **Simpan** agar muncul di strip **Rute Favorit Tersimpan** tanpa perlu login.
@@ -27,11 +27,11 @@
 - **Pencocokan Feeder Mikrotrans (`JAK`) & Non-BRT Otomatis:** Otomatis menjembatani rute **Mikrotrans JAK (`Rp 0 Gratis`)** dan **Non-BRT** (termasuk sambungan seperti Koridor 9 Jembatan Dua → Grogol Grab → `8K` → SMAN 65) dengan geometri jalan asli.
 - **3 Prioritas + Badge Transit Beratap & Estimasi Jalan Kaki + Ramah Lift + CO2:** Pilih **Tercepat**, **Termurah**, atau **Minim Transit**; aktifkan **Utamakan Jalur Teduh** saat hujan; lihat badge tegas **Transit Beratap · Aman Hujan** beserta menit & jarak jalan antarhalte, badge **Ramah Lift**, perbandingan **hemat biaya bulanan**, serta estimasi **pengurangan emisi CO2**.
 
-### 2. Peta Interaktif 2D/3D WebGL Real-Jakarta, Kamera 360°, Showroom 3D & Auto-Cache
-- **3 Gaya Peta + Gedung 3D Pastel & Aspal Abu-Abu Bersih:** Pilihan tema **Bersih** (CARTO Voyager dengan aspal abu-abu arsitektural), **Detail** (OpenFreeMap Liberty), dan **Malam** (OpenFreeMap Fiord), ditambah gedung 3D beratap pastel 6 warna & gedung pencakar langit berketinggian nyata.
+### 2. Peta Interaktif 2D/3D WebGL Real-Jakarta, Kamera 360°, Anti-Tabrakan & Showroom 3D
+- **3 Gaya Peta + Gedung 3D Pastel & Kontras Aspal–Trotoar–Marka:** Pilihan tema **Bersih** (CARTO Voyager dengan aspal abu-abu arsitektural kontras terhadap trotoar terang & garis marka putus-putus putih berbasis GPU), **Detail** (OpenFreeMap Liberty), dan **Malam** (OpenFreeMap Fiord), ditambah gedung 3D beratap pastel 6 warna & gedung pencakar langit berketinggian nyata.
 - **18 Armada 3D Real-Jakarta + Showroom 360° (`/showroom-3d`):** KRL Merah–Putih kepala rata + pantograf, KAI Diesel CC206 + K3 (Merak & Walahar), MRT Ratangga aerodinamis, LRT Jabodebek & Jakarta, KA Bandara, Bus Transjakarta Biru Single & Gandeng 18m, BYD EV, Metrotrans, Royaltrans, Bus Wisata 2 Lantai, BisKita, Tayo, BSD Link, DAMRI, dan JakLingko — dapat diputar 360° di halaman **Showroom Armada 3D**.
-- **Dunia Kota 3D Hidup & Trase Tol Akurat:** Rel kereta berbatu ballast + bantalan + rel baja ganda, jalan layang beton LRT/MRT, 3 spesies pohon realistis, **Zebra Cross + Lampu Lalu Lintas 3 warna menyala + Rambu Lalu Lintas**, 6 karakter pejalan kaki menyeberang di Zebra Cross saat lampu merah, serta trase tol akurat (**P11 penuh Tol Jagorawi**, **B11 Summarecon Bekasi – LRT Bekasi Barat – Cawang**, **T11 Terminal Poris Plawad – Tol Jak-Tang – Slipi**, **S11 Tol Serpong – JORR – Jak-Tang**, **D21 UI – TB Simatupang – Lebak Bulus**, **B25 Tol Becakayu**).
-- **Mode Ikuti Armada 3D + Putar 360° & Zoom Bebas + Audio PA Bahasa Indonesia:** Putar kamera bebas 360° & *tilt* langsung dengan geser layar + zoom bebas di HP/desktop tanpa memutus mode mengikuti, lengkap dengan pemberhentian stasiun realistis, bel + suara PA Bahasa Indonesia, kecepatan **`1× / 5× / 10× / 15×`**, serta pembaruan cache Service Worker otomatis (`v3.4.0`).
+- **Dunia Kota 3D Hidup, Stasiun Peron Ganda, Viaduct Mulus & Anti-Tabrakan:** Rel kereta berbatu ballast + bantalan + rel baja ganda, jalur layang beton (*continuous mitered viaduct*) dengan belokan bevel mulus + ramp naik-turun, **Stasiun Rel 3D ber-peron sisi ganda terbuka** (kereta melaju rapi di antara peron), halte BRT modern bebas tabrakan dek layang, 3 spesies pohon bebas dari badan jalan, **Zebra Cross + Lampu Lalu Lintas 3 warna tersinkron** (pejalan kaki menunggu saat kendaraan lewat & mobil berhenti saat merah/kuning), serta **sistem anti-tabrakan armada di lajur kiri Indonesia** (jarak aman antar kereta, bus, persimpangan, dan mobil ambient).
+- **Mode Ikuti Armada 3D + Putar 360° & Zoom Bebas + Audio PA Bahasa Indonesia:** Putar kamera bebas 360° & *tilt* langsung dengan geser layar + zoom bebas di HP/desktop tanpa memutus mode mengikuti, lengkap dengan pemberhentian stasiun realistis, bel + suara PA Bahasa Indonesia, kecepatan **`1× / 5× / 10× / 15×`**, serta pembaruan cache Service Worker otomatis (`v3.5.0`).
 - **Animasi Cuaca Real-Time di Peta:** Overlay `<canvas>` ultra-ringan yang otomatis menampilkan efek gerimis, hujan, atau hujan petir langsung di peta sesuai data cuaca Open-Meteo (bisa ON/OFF dari menu **Layer**).
 - **Analisis Peta Transum (GPU Heatmap):** Visualisasi **Kepadatan Rute** (dengan daftar 5 hub terpadat yang bisa diklik) dan **Jarak Jalan ke Halte** (stasiun rel maupun seluruh 7.200+ halte GTFS).
 - **Overlay 241 Rute GTFS & Peta Skematik Rel (SVG):** Tampilkan seluruh 241 rute Mikrotrans/Non-BRT langsung di peta, atau beralih instan (*0ms*) ke **Diagram Skematik Rel** bergaya *Swiss wayfinding* dengan *pinch-to-zoom* 60fps.
@@ -82,7 +82,7 @@
 | **Peta Skematik & Cuaca** | Custom Interactive SVG (Octilinear 45°/90°) + Lightweight HTML5 `<canvas>` Rain Overlay |
 | **Routing Engine** | Client-side Multi-Modal Time-Aware Dijkstra (`src/lib/routing.ts`) |
 | **Geocoding & Jalan** | OpenStreetMap Nominatim (`/api/geocode`) + OSRM road shapes (`/api/road-path`) |
-| **Cuaca & Status Live** | Open-Meteo API 6 Wilayah (proxied & cached via `/api/live-info`) |
+| **Cuaca & Status Live** | Open-Meteo API 14 Wilayah Jabodetabek+ (proxied & cached via `/api/live-info`) |
 | **Database & Realtime** | Supabase PostgreSQL + Server-only Write API + RLS + Realtime (`/api/reports`, `/api/community`, `/api/presence`) |
 | **Data GTFS Resmi** | Feed GTFS Statis PT Transportasi Jakarta (CC BY 4.0) via `npm run sync:gtfs` |
 | **PWA & Notifikasi** | Next.js `manifest.ts` + Custom Service Worker (`public/sw.js`) + Web Notifications API |
@@ -108,26 +108,29 @@ jabodetabek-transit/
 │   │   ├── api/
 │   │   │   ├── community/route.ts     # Papan saran & upvote (server-validated + rate-limit)
 │   │   │   ├── geocode/route.ts       # Pencarian alamat & reverse geocoding (Nominatim)
-│   │   │   ├── live-info/route.ts     # Cuaca 6 wilayah Jabodetabek, status WIB & update 2026
+│   │   │   ├── live-info/route.ts     # Cuaca 14 wilayah Jabodetabek+, status WIB & update 2026
 │   │   │   ├── presence/route.ts      # Pengunjung aktif online & rekap total akses
 │   │   │   ├── reports/route.ts       # GET/POST/PATCH laporan lapangan + rate-limiter
 │   │   │   ├── road-path/route.ts     # Proxy jalur jalan akses awal/akhir (OSRM)
 │   │   │   └── v1/network/route.ts    # Public Read-Only Network API (JSON + CORS)
-│   │   ├── bantuan/page.tsx           # Pusat Bantuan, FAQ, Changelog v3.1.0 & Papan Saran
+│   │   ├── bantuan/page.tsx           # Pusat Bantuan, FAQ, Changelog v3.5.0 & Papan Saran
 │   │   ├── jalur/                     # Direktori lengkap 54 koridor & halaman SEO per koridor
+│   │   ├── showroom-3d/page.tsx       # Halaman interaktif Showroom 18 Armada 3D (putar 360°)
 │   │   ├── tujuan/page.tsx            # Panduan destinasi populer (GBK, PIK 2, ICE BSD, Bandara)
 │   │   ├── manifest.ts                # Web App Manifest PWA
 │   │   ├── layout.tsx                 # Metadata SEO, JSON-LD, font & viewport
 │   │   └── page.tsx                   # Entry point aplikasi utama
 │   ├── components/
 │   │   ├── JaboTransitApp.tsx         # Shell utama, 5-tab mobile nav, swipeable bottom sheet
-│   │   ├── TransitMap.tsx             # Peta MapLibre GL 2D/3D, armada, chase view & heatmap
+│   │   ├── TransitMap.tsx             # Peta MapLibre GL 2D/3D, aspal/trotoar/marka & heatmap
+│   │   ├── Showroom3DClient.tsx       # Viewer WebGL Showroom 18 Armada 3D & diorama 360°
+│   │   ├── WelcomeGuideModal.tsx      # Panduan Cepat interaktif 6-slide + Diorama 3D
 │   │   ├── WeatherMapOverlay.tsx      # Overlay animasi hujan/gerimis/petir real-time (<canvas>)
 │   │   ├── LiveDashboardPanel.tsx     # Menu Live 4 sub-tab (Ringkasan, Laporan, Cuaca, Update)
 │   │   ├── LiveReportsBoard.tsx       # Papan laporan lapangan Supabase Realtime + isi cepat
 │   │   ├── LiveTripNavigator.tsx      # Panduan Perjalanan Live, Notif HP Live & Alarm GPS
 │   │   ├── LiveVisitorBadge.tsx       # Indikator online sekarang & total kunjungan tercatat
-│   │   ├── RouteDetailCard.tsx        # Kartu rute, tarif, peron, hemat CO2, PNG & WA share
+│   │   ├── RouteDetailCard.tsx        # Kartu rute, peron, pintu keluar, CO2, PNG 4:5/9:16 & WA
 │   │   ├── SchematicRailMap.tsx       # Diagram Skematik Rel SVG (lazy-load, pinch-zoom)
 │   │   ├── StationSearchInput.tsx     # Input pencarian stasiun, alamat, GPS & pilih peta
 │   │   ├── GtfsLinesExplorer.tsx      # Direktori 241 rute GTFS TJ & JAK (lazy-load)
@@ -137,18 +140,20 @@ jabodetabek-transit/
 │   │   ├── SaweriaSupportToast.tsx    # Dukungan sukarela non-intrusif via Saweria
 │   │   └── PwaInstallControl.tsx      # Registrasi SW, tombol Install PWA & indikator offline
 │   └── lib/
-│       ├── appVersion.ts              # Versi aplikasi (v3.1.0) & catatan rilis terstruktur
-│       ├── transitData.ts             # 223 stasiun inti, 54 koridor 8 moda & link transit
+│       ├── appVersion.ts              # Versi aplikasi (v3.5.0) & catatan rilis terstruktur
+│       ├── transitData.ts             # 228 stasiun inti, 54 koridor 8 moda & link transit
 │       ├── routing.ts                 # Mesin Dijkstra multimoda, multi-titik, KA Lokal & tarif
-│       ├── vehicleSimulator.ts        # Simulator jadwal armada 8 moda berbasis waktu WIB
-│       ├── webgl3dFleet.ts            # Custom WebGL 3D low-poly multi-gerbong & bus layer
+│       ├── vehicleSimulator.ts        # Simulator jadwal armada WIB + anti-collision solver
+│       ├── webgl3dFleet.ts            # Custom WebGL 3D armada, viaduct mulus & lajur kiri
+│       ├── jakarta3dModels.ts         # 18 model armada 3D, Stasiun Rel peron ganda & halte BRT
+│       ├── world3dProps.ts            # Generator properti kota 3D, pohon, rambu & zebra cross
 │       ├── departureBoard.ts          # Generator papan keberangkatan real-time per stasiun
 │       ├── parkAndRide.ts             # Direktori parkir resmi (Park & Ride) dekat stasiun
-│       ├── routeCardImage.ts          # Generator kartu ringkasan rute gambar PNG (Canvas)
+│       ├── routeCardImage.ts          # Generator kartu Boarding Pass PNG (4:5 & 9:16)
 │       ├── popularDestinations.ts     # Direktori destinasi populer 1-klik
 │       ├── gtfsFeeders.ts             # Loader JSON GTFS & pencocokan feeder Mikrotrans JAK
 │       ├── roadShapes.ts              # Loader geometri OSM/OSRM & jalur akses jalan
-│       ├── commuterTips.ts            # Panduan peron hub sibuk & hitung mundur kereta terakhir
+│       ├── commuterTips.ts            # Panduan peron 23 hub, pintu keluar 83 hub & kereta terakhir
 │       ├── liveReportMatcher.ts       # Pencocokan laporan lapangan ke rute yang dipilih
 │       ├── supabase.ts                # Klien Supabase browser/server & helper waktu relatif
 │       └── types.ts                   # Tipe TypeScript jaringan, rute, cuaca & status live
@@ -221,10 +226,10 @@ JaboTransit menyediakan endpoint JSON read-only yang di-cache di Vercel Edge CDN
 
 | Endpoint | Format & Cache | Isi Data |
 | :--- | :--- | :--- |
-| `GET /api/v1/network` | Static JSON (`s-maxage=86400`) | 8 moda, 223 stasiun/halte inti, 54 koridor utama, transfer links & destinasi populer |
+| `GET /api/v1/network` | Static JSON (`s-maxage=86400`) | 8 moda, 228 stasiun/halte inti, 54 koridor utama, transfer links & destinasi populer |
 | `GET /data/tj-gtfs-network.json` | Static CDN JSON | 241 rute & 7.045 titik halte resmi GTFS Transjakarta + Mikrotrans JAK |
 | `GET /data/core-road-shapes.json` | Static CDN JSON | Geometri rel & jalan asli OSM/OSRM untuk seluruh koridor utama |
-| `GET /api/live-info` | Edge Cache (`s-maxage=60`) | Jam WIB, status operasional, cuaca 6 wilayah Jabodetabek & update 2026 |
+| `GET /api/live-info` | Edge Cache (`s-maxage=60`) | Jam WIB, status operasional, cuaca 14 wilayah Jabodetabek+ & update 2026 |
 | `GET /api/reports` | Edge Cache (`s-maxage=10`) | Feed read-only laporan kondisi lapangan 24 jam terakhir |
 
 ---
