@@ -78,9 +78,10 @@ import RouteDetailCard from "./RouteDetailCard";
 import PwaInstallControl from "./PwaInstallControl";
 import LiveVisitorBadge from "./LiveVisitorBadge";
 import SaweriaSupportToast from "./SaweriaSupportToast";
-import WelcomeGuideModal, {
-  WELCOME_GUIDE_STORAGE_KEY,
-} from "./WelcomeGuideModal";
+const WELCOME_GUIDE_STORAGE_KEY = "jabotran_welcome_guide_seen_v34";
+const WelcomeGuideModal = dynamic(() => import("./WelcomeGuideModal"), {
+  ssr: false,
+});
 import {
   getResolvedGtfsStops,
   GtfsNetworkData,
@@ -3708,10 +3709,12 @@ export default function JaboTransitApp() {
         </Link>
       </nav>
 
-      <WelcomeGuideModal
-        open={showWelcomeGuide}
-        onClose={handleCloseWelcomeGuide}
-      />
+      {showWelcomeGuide && (
+        <WelcomeGuideModal
+          open={showWelcomeGuide}
+          onClose={handleCloseWelcomeGuide}
+        />
+      )}
     </div>
   );
 }

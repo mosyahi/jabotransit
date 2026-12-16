@@ -49,7 +49,7 @@
 - **Update 2026:** Ringkasan pembaruan jaringan terbaru (Lin Merak & Walahar, B25 Becakayu, KA Bandara Rawa Buaya, LRTJ 1B Manggarai, Stasiun Jatake, Progres MRT 2A) dengan tombol **Lihat di Peta →**.
 
 ### 5. Panduan Cepat Pengguna Baru, Kartu Rute PNG (4:5 & 9:16), WA & Pusat Bantuan (`/bantuan`)
-- **Panduan Cepat Fitur Lengkap (Onboarding 1× Tampil):** Memandu pengguna baru dalam 6 kartu visual ringkas agar langsung paham cara pakai rute multimoda, peta 3D, jalur teduh, alarm GPS, AMARI 24 jam, dan mode offline PWA (dapat dibuka ulang lewat tombol buku di header).
+- **Panduan Cepat Interaktif 6-Slide (Onboarding 1× Tampil):** Tampilan editorial bersih & *mobile-friendly* dengan animasi khusus sesuai topik pada tiap slide (rute & peron, Diorama Live 3D identik `/showroom-3d` yang bisa diputar 360°, skybridge teduh & cuaca 14 wilayah, simulasi Alarm GPS + Notif HP, Guard AMARI 24 Jam, hingga Kartu PNG & Offline PWA — dapat dibuka ulang kapan saja lewat tombol ikon buku di header).
 - **Kartu Rute PNG Boarding Pass (`Feed / WA 4:5` & `IG Story 9:16`):** Hasilkan gambar PNG beresolusi tinggi dengan alur warna moda, badge Transit Beratap, hemat biaya & CO2, tips pintu keluar tujuan, dan tautan **`https://jabotransit.vercel.app`**, plus kirim WA, salin teks, dan *deep-link*.
 - **Pusat Bantuan (`/bantuan`), Direktori Jalur (`/jalur`) & Tujuan Populer (`/tujuan`):** Lengkap dengan panduan interaktif, FAQ terbaru, **Laporan Versi (Changelog Accordion)**, serta **Papan Saran & Keluhan Komunitas** berfitur upvote.
 

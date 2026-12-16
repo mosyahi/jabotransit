@@ -41,7 +41,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
       },
       {
         tag: "Fitur Baru",
-        text: "Panduan Cepat Fitur Lengkap (Onboarding 1× tampil) untuk pengguna baru agar dalam sekilas langsung mengenal seluruh fitur utama JaboTransit (rute multimoda, 3D & suara stasiun, jalur teduh, alarm GPS, AMARI 24 jam, hingga offline PWA) — dapat dibuka ulang kapan saja lewat tombol ikon buku di header.",
+        text: "Panduan Cepat Interaktif 6-Slide (1× tampil untuk pengguna baru, bisa dibuka ulang dari ikon buku di header): tampilan editorial bersih mobile-friendly dengan animasi khusus sesuai topik di tiap slide (jalur rute & peron, Diorama Live 3D identik Showroom 3D yang bisa diputar 360°, skybridge teduh hujan & cuaca 14 wilayah, simulasi alarm GPS + notif HP, guard AMARI 24 jam, hingga preview Boarding Pass PNG & Peta Skematik).",
       },
       {
         tag: "Fitur Baru",

@@ -198,6 +198,10 @@ const FAQ_ITEMS = [
     a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 54 koridor utama dan 228 stasiun/halte inti (100% KRL Jabodetabek + Commuter Line Merak & Walahar, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara termasuk Rawa Buaya, Transjakarta BRT 1–14, Transjabodetabek tol lengkap, hingga feeder BisKita, Tayo, BSD Link & DAMRI) lengkap dengan jam operasional, panduan peron, pintu keluar, dan tarif.",
   },
   {
+    q: "Bagaimana cara membuka ulang Panduan Cepat fitur JaboTransit?",
+    a: "Ketuk tombol ikon buku di pojok kanan atas header peta utama untuk membuka ulang Panduan Cepat interaktif 6-slide lengkap dengan ilustrasi animasi rute, diorama 3D putar 360°, jalur teduh, alarm GPS, AMARI 24 jam, dan kartu PNG.",
+  },
+  {
     q: "Bagaimana cara membagikan rute sebagai gambar ke WhatsApp, IG Story, atau X?",
     a: "Pada kartu hasil rute yang terbuka, ketuk tombol Kartu PNG lalu pilih format Feed / WA (4:5) atau IG Story (9:16). JaboTransit langsung membuat kartu bergaya boarding pass lengkap dengan alur moda, estimasi waktu, tarif, badge jalur teduh, dan tautan https://jabotransit.vercel.app.",
   },
