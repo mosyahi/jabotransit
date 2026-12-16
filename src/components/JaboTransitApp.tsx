@@ -2780,6 +2780,27 @@ export default function JaboTransitApp() {
           {/* ==================== TAB 4: TARIFF & HUBS ==================== */}
           {activeTab === "info" && (
             <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setShowWelcomeGuide(true)}
+                className="w-full flex items-center justify-between gap-2.5 rounded-xl bg-white hover:bg-[#FAF9F7] border border-zinc-200 hover:border-zinc-900 px-3.5 py-2.5 text-left transition"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-[#F5F4F0] border border-zinc-200/80 flex items-center justify-center shrink-0">
+                    <BookOpen className="w-4 h-4 text-zinc-800" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-zinc-900">
+                      Panduan Cepat Fitur (6 Slide)
+                    </div>
+                    <div className="text-[11px] text-zinc-500 truncate">
+                      Lihat ulang tur interaktif rute, 3D, teduh &amp; GPS
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+              </button>
+
               <div className="rounded-xl bg-white border border-zinc-200 border-l-4 border-l-emerald-700 p-3.5">
                 <div className="flex items-center gap-1.5 font-extrabold text-xs text-zinc-900">
                   <ShieldCheck className="w-4 h-4 text-emerald-700" />
@@ -3128,6 +3149,16 @@ export default function JaboTransitApp() {
                     ? `${activeLocalWeather.tempC}°C`
                     : "Live"}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowWelcomeGuide(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-zinc-200 shadow-xs text-[11px] font-bold text-zinc-800 shrink-0"
+                title="Buka Panduan Cepat Fitur JaboTransit"
+              >
+                <BookOpen className="w-3 h-3 text-emerald-700 shrink-0" />
+                <span>Panduan</span>
               </button>
             </div>
           </div>

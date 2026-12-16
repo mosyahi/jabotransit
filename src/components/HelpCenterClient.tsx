@@ -199,7 +199,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Bagaimana cara membuka ulang Panduan Cepat fitur JaboTransit?",
-    a: "Ketuk tombol ikon buku di pojok kanan atas header peta utama untuk membuka ulang Panduan Cepat interaktif 6-slide lengkap dengan ilustrasi animasi rute, diorama 3D putar 360°, jalur teduh, alarm GPS, AMARI 24 jam, dan kartu PNG.",
+    a: "Di Desktop ketuk tombol ikon buku di pojok kanan atas header; di HP ketuk chip Panduan pada baris tombol atas peta atau tombol Panduan Cepat Fitur (6 Slide) di tab Tarif & Hub.",
   },
   {
     q: "Bagaimana cara membagikan rute sebagai gambar ke WhatsApp, IG Story, atau X?",
