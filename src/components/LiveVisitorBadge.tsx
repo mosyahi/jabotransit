@@ -238,7 +238,7 @@ export default function LiveVisitorBadge({
   if (!data) {
     return (
       <span
-        className="inline-flex items-center gap-1 text-[10.5px] text-zinc-400 tabular-nums"
+        className="inline-flex items-center gap-1 text-[10.5px] text-zinc-600 tabular-nums"
         aria-live="polite"
       >
         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/60" />
@@ -270,7 +270,7 @@ export default function LiveVisitorBadge({
       </span>
       <span className="text-zinc-300">·</span>
       <span className="inline-flex items-center gap-1 text-zinc-600 font-medium">
-        <Users className="w-3 h-3 text-zinc-400 shrink-0" />
+        <Users className="w-3 h-3 text-zinc-500 shrink-0" />
         <span>
           {formatCompactId(data.totalVisits)}
           {compact ? "" : " akses"}

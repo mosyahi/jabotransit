@@ -1896,7 +1896,7 @@ export default function JaboTransitApp() {
                           onClick={() => removeFavoriteTrip(item.id)}
                           aria-label="Hapus rute favorit"
                           title="Hapus dari favorit"
-                          className="p-0.5 rounded-md text-zinc-400 hover:text-red-600 hover:bg-red-50 transition"
+                          className="p-0.5 rounded-md text-zinc-500 hover:text-red-600 hover:bg-red-50 transition"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -2088,7 +2088,7 @@ export default function JaboTransitApp() {
                                 type="button"
                                 onClick={() => removeSavedSlot(slot)}
                                 aria-label={`Hapus ${label}`}
-                                className="text-zinc-400 hover:text-zinc-700"
+                                className="text-zinc-500 hover:text-zinc-800"
                               >
                                 <X className="w-3 h-3" />
                               </button>
@@ -2186,7 +2186,7 @@ export default function JaboTransitApp() {
                   <span className="text-[10.5px] font-bold uppercase tracking-wider text-zinc-500">
                     Rute Populer &amp; Terbaru 2026
                   </span>
-                  <span className="text-[10px] text-zinc-400 font-medium">
+                  <span className="text-[10px] text-zinc-600 font-medium">
                     Geser →
                   </span>
                 </div>
@@ -2242,7 +2242,7 @@ export default function JaboTransitApp() {
                     <button
                       type="button"
                       onClick={clearRecentTrips}
-                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-zinc-400 hover:text-zinc-700"
+                      className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-zinc-600 hover:text-zinc-900"
                     >
                       <Trash2 className="w-3 h-3" />
                       Hapus
@@ -2278,7 +2278,7 @@ export default function JaboTransitApp() {
                             +{item.via.length}
                           </span>
                         )}
-                        <ArrowRight className="w-3 h-3 text-zinc-400 shrink-0" />
+                        <ArrowRight className="w-3 h-3 text-zinc-500 shrink-0" />
                         <span className="truncate max-w-[115px]">
                           {item.dest.name.replace(
                             /^(Stasiun|Halte TJ|MRT|LRTJ|LRT)\s+/i,
@@ -2497,7 +2497,7 @@ export default function JaboTransitApp() {
                               </p>
                               <div className="flex items-center flex-wrap gap-2 mt-1.5 text-[10.5px] text-zinc-600 tabular-nums">
                                 <span className="inline-flex items-center gap-1">
-                                  <Clock className="w-3 h-3 text-zinc-400" />
+                                  <Clock className="w-3 h-3 text-zinc-500" />
                                   {line.firstDeparture}–{line.lastDeparture}
                                 </span>
                                 <span>|</span>
@@ -2509,7 +2509,7 @@ export default function JaboTransitApp() {
                                 <span>{line.stops.length} titik</span>
                               </div>
                             </div>
-                            <div className="text-zinc-400 pt-1 shrink-0">
+                            <div className="text-zinc-500 pt-1 shrink-0">
                               {isOpen ? (
                                 <ChevronUp className="w-4 h-4" />
                               ) : (
@@ -2573,7 +2573,7 @@ export default function JaboTransitApp() {
                                           </span>
                                         )}
                                         {stop.minutesFromPrev > 0 && (
-                                          <span className="text-[10px] text-zinc-400 tabular-nums">
+                                          <span className="text-[10px] text-zinc-600 tabular-nums">
                                             +{stop.minutesFromPrev}m
                                           </span>
                                         )}
@@ -2727,7 +2727,7 @@ export default function JaboTransitApp() {
               <span className="px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold shrink-0">
                 {APP_VERSION_SHORT}
               </span>
-              <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+              <Search className="w-4 h-4 text-zinc-500 shrink-0" />
             </button>
 
             <div className="no-scrollbar pointer-events-auto flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -2840,7 +2840,7 @@ export default function JaboTransitApp() {
                   className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition border shrink-0 ${
                     enabled
                       ? "bg-white text-zinc-900 border-zinc-300 hover:border-zinc-900 shadow-2xs"
-                      : "bg-zinc-50/70 text-zinc-400 border-transparent hover:text-zinc-600"
+                      : "bg-zinc-50/70 text-zinc-600 border-transparent hover:text-zinc-900"
                   }`}
                 >
                   <span
@@ -3095,7 +3095,7 @@ export default function JaboTransitApp() {
                       <Clock className="w-3 h-3 text-emerald-700" />
                       Keberangkatan Berikutnya
                     </span>
-                    <span className="text-zinc-400 font-semibold tabular-nums">
+                    <span className="text-zinc-600 font-semibold tabular-nums">
                       Jadwal WIB
                     </span>
                   </div>
@@ -3131,7 +3131,7 @@ export default function JaboTransitApp() {
                           <span className="text-[12px] font-extrabold text-emerald-700">
                             {dep.etaMinutes} mnt
                           </span>
-                          <span className="text-[10.5px] font-medium text-zinc-400">
+                          <span className="text-[10.5px] font-medium text-zinc-600">
                             {dep.departureClock}
                           </span>
                         </div>
@@ -3142,7 +3142,7 @@ export default function JaboTransitApp() {
               )}
 
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600 mb-1.5">
                   Koridor yang Melayani
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -3167,7 +3167,7 @@ export default function JaboTransitApp() {
               {selectedStation.facilities &&
                 selectedStation.facilities.length > 0 && (
                   <div>
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600 mb-1.5">
                       Fasilitas Tersedia
                     </div>
                     <div className="flex flex-wrap gap-1">
@@ -3243,7 +3243,7 @@ export default function JaboTransitApp() {
 
               {selectedStationTransfers.length > 0 && (
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600 mb-1.5">
                     Terhubung Jalan Kaki ke
                   </div>
                   <div className="space-y-1.5">
@@ -3373,7 +3373,7 @@ export default function JaboTransitApp() {
                 if (id !== "lines") setSelectedLineId(null);
               }}
               className={`relative flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-bold transition ${
-                active ? "text-zinc-950" : "text-zinc-400"
+                active ? "text-zinc-950" : "text-zinc-600"
               }`}
             >
               {active && (

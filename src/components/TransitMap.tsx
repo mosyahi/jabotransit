@@ -206,9 +206,27 @@ function TransitMap({
   const [gtfsNetData, setGtfsNetData] = useState<GtfsNetworkData | null>(null);
   const [gtfsLoading, setGtfsLoading] = useState(false);
   const [is3D, setIs3D] = useState(false);
+  const [hasUserInteracted, setHasUserInteracted] = useState(false);
   const zoomTextRef = useRef<HTMLSpanElement | null>(null);
   const isMapInteractingRef = useRef(false);
   const [showVehicles, setShowVehicles] = useState(false);
+
+  // Defer continuous animation loops until first user interaction so initial load TBT stays ultra-low
+  useEffect(() => {
+    if (hasUserInteracted) return;
+    const activate = () => setHasUserInteracted(true);
+    const opts: AddEventListenerOptions = { passive: true, once: true };
+    window.addEventListener("pointerdown", activate, opts);
+    window.addEventListener("touchstart", activate, opts);
+    window.addEventListener("wheel", activate, opts);
+    window.addEventListener("keydown", activate, opts);
+    return () => {
+      window.removeEventListener("pointerdown", activate);
+      window.removeEventListener("touchstart", activate);
+      window.removeEventListener("wheel", activate);
+      window.removeEventListener("keydown", activate);
+    };
+  }, [hasUserInteracted]);
   const [simSpeed, setSimSpeed] = useState<1 | 5 | 10 | 15>(1);
   const [audioMuted, setAudioMuted] = useState(false);
   const [paBannerText, setPaBannerText] = useState<string | null>(null);
@@ -671,6 +689,7 @@ function TransitMap({
   }, []);
 
   const handleToggle3D = useCallback(() => {
+    setHasUserInteracted(true);
     if (is3DRef.current && followingIdRef.current) {
       stopFollowingVehicle(true);
       return;
@@ -2282,25 +2301,43 @@ function TransitMap({
     let active = true;
     let lastTick = 0;
     const tickWorld = (nowPerf: number) => {
-      if (!active) return;
-      if (
-        !document.hidden &&
-        map.getZoom() >= 15.1 &&
-        nowPerf - lastTick >= 33
-      ) {
+      if (!active || document.hidden) {
+        rafId = 0;
+        return;
+      }
+      if (map.getZoom() >= 15.1 && nowPerf - lastTick >= 33) {
         lastTick = nowPerf;
         map.triggerRepaint();
       }
       rafId = requestAnimationFrame(tickWorld);
     };
-    rafId = requestAnimationFrame(tickWorld);
+    const startLoop = () => {
+      if (!active || document.hidden || rafId !== 0) return;
+      rafId = requestAnimationFrame(tickWorld);
+    };
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) stopLoop();
+      else startLoop();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    startLoop();
     return () => {
       active = false;
-      cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopLoop();
     };
   }, [mapReady, showVehicles, is3D, showWorld3D]);
 
-  // Silky 60 FPS requestAnimationFrame vehicle animation loop (pure WebGL 3D low-poly + auto-pause)
+  // Smart vehicle simulation loop:
+  // - Initial 2D load before interaction: 1× static snapshot only (zero RAF / zero interval = ultra-low TBT)
+  // - Active 2D normal mode: lightweight 1.35s interval (no continuous 60fps RAF)
+  // - 3D / Chase Follow / Fast-Sim: silky 30–60fps requestAnimationFrame with true visibilitychange auto-pause
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -2336,6 +2373,79 @@ function TransitMap({
       simTimeRef.current = Date.now();
     }
 
+    const push2dSnapshot = (advanceDtMs: number) => {
+      if (advanceDtMs > 0) {
+        simTimeRef.current += advanceDtMs * simSpeed;
+      }
+      const zoom = map.getZoom();
+      const vehicles = computeSimulatedVehicles(
+        simulationTracks,
+        visibleModes,
+        simTimeRef.current
+      );
+      const mapLookup = vehiclesMapRef.current;
+      mapLookup.clear();
+      for (let i = 0; i < vehicles.length; i++) {
+        mapLookup.set(vehicles[i].id, vehicles[i]);
+      }
+      const vpBounds =
+        zoom >= 12.2
+          ? (() => {
+              const b = map.getBounds();
+              return {
+                west: b.getWest(),
+                south: b.getSouth(),
+                east: b.getEast(),
+                north: b.getNorth(),
+              };
+            })()
+          : null;
+      const live2d = map.getSource("sim-vehicles") as
+        | maplibregl.GeoJSONSource
+        | undefined;
+      if (live2d) {
+        live2d.setData(vehiclesToGeoJson(vehicles, vpBounds));
+      }
+      const selId = selectedVehicleIdRef.current;
+      if (selId) {
+        const updatedSel = mapLookup.get(selId);
+        if (updatedSel) setSelectedVehicle(updatedSel);
+      }
+    };
+
+    const needsContinuousRaf =
+      is3D || Boolean(followingVehicleId) || simSpeed > 1;
+
+    // 1. Always render one immediate snapshot so icons are immediately visible
+    push2dSnapshot(0);
+
+    // 2. Idle 2D before first user interaction: zero RAF, zero interval
+    if (!needsContinuousRaf && !hasUserInteracted) {
+      return;
+    }
+
+    // 3. Active 2D normal mode: calm 1.35s interval instead of 60fps RAF
+    if (!needsContinuousRaf) {
+      let lastIntervalAt = performance.now();
+      const intervalId = window.setInterval(() => {
+        if (
+          typeof document !== "undefined" &&
+          (document.hidden || isMapInteractingRef.current)
+        ) {
+          lastIntervalAt = performance.now();
+          return;
+        }
+        const nowPerf = performance.now();
+        const dtMs = Math.min(2500, Math.max(0, nowPerf - lastIntervalAt));
+        lastIntervalAt = nowPerf;
+        push2dSnapshot(dtMs);
+      }, 1350);
+      return () => {
+        window.clearInterval(intervalId);
+      };
+    }
+
+    // 4. 3D / Chase Follow / Fast-Sim: silky 30–60fps requestAnimationFrame loop
     let rafId = 0;
     let active = true;
     let lastRealTick = performance.now();
@@ -2344,11 +2454,8 @@ function TransitMap({
     let lastReactSync = 0;
 
     const animateFrame = (nowPerf: number) => {
-      if (!active) return;
-
-      if (typeof document !== "undefined" && document.hidden) {
-        lastRealTick = nowPerf;
-        rafId = requestAnimationFrame(animateFrame);
+      if (!active || (typeof document !== "undefined" && document.hidden)) {
+        rafId = 0;
         return;
       }
 
@@ -2356,13 +2463,9 @@ function TransitMap({
       const zoom = map.getZoom();
       const in3DModelRange = is3DRef.current && zoom >= 13.8;
 
-      // Decoupled smart pacing:
-      // - Pure WebGL 3D (zoom >= 13.8 in 3D): silky 30 FPS normal / 60 FPS chase or fast-sim
-      // - MapLibre 2D GeoJSON setData(): dynamically throttled by zoom so Web Worker never stalls!
-      //   (At overview zoom < 12.2 at 1×, a train moves ~0.4 px/s, so 500ms = 2 Hz is butter-smooth & cuts CPU ~93%!)
       const gap3dMs = in3DModelRange ? (simSpeed === 1 && !folId ? 32 : 16) : Infinity;
       const gap2dMs = in3DModelRange
-        ? 850 // 2D sprites are hidden in 3D; only refresh hit-targets & labels slowly
+        ? 850
         : simSpeed > 1
         ? 75
         : zoom < 12.2
@@ -2391,7 +2494,6 @@ function TransitMap({
         simTimeRef.current
       );
 
-      // Reuse Map in-place to avoid per-frame GC allocations
       const mapLookup = vehiclesMapRef.current;
       mapLookup.clear();
       for (let i = 0; i < vehicles.length; i++) {
@@ -2445,7 +2547,6 @@ function TransitMap({
         );
       }
 
-      // Throttle React info-card updates to ~2 Hz so smooth WebGL never triggers React re-render overhead
       const selId = selectedVehicleIdRef.current;
       if (selId && nowPerf - lastReactSync >= 500) {
         lastReactSync = nowPerf;
@@ -2455,7 +2556,6 @@ function TransitMap({
         }
       }
 
-      // Cinematic close-up forward-looking Chase Camera + Live Ambient Soundscape & Station PA Voice
       if (folId) {
         const target = mapLookup.get(folId);
         if (target) {
@@ -2482,7 +2582,6 @@ function TransitMap({
             const yawOff = orbitYawOffsetRef.current;
             const effectiveBearing =
               (((chaseBearingRef.current + yawOff) % 360) + 360) % 360;
-            // Taper forward look-ahead cleanly to 0m when orbiting sideways/front so 360° spin pivots right around the vehicle!
             const yawRad = (yawOff * Math.PI) / 180;
             const lookAheadBlend = Math.max(0, Math.cos(yawRad));
             const aheadMeters = (target.isRail ? 54 : 36) * lookAheadBlend;
@@ -2530,12 +2629,38 @@ function TransitMap({
       rafId = requestAnimationFrame(animateFrame);
     };
 
-    rafId = requestAnimationFrame(animateFrame);
+    const startRaf = () => {
+      if (!active || document.hidden || rafId !== 0) return;
+      lastRealTick = performance.now();
+      rafId = requestAnimationFrame(animateFrame);
+    };
+    const stopRaf = () => {
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) stopRaf();
+      else startRaf();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    startRaf();
     return () => {
       active = false;
-      cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopRaf();
     };
-  }, [mapReady, showVehicles, simSpeed, simulationTracks, visibleModes]);
+  }, [
+    mapReady,
+    showVehicles,
+    simSpeed,
+    simulationTracks,
+    visibleModes,
+    is3D,
+    followingVehicleId,
+    hasUserInteracted,
+  ]);
 
   const selectedLineMeta = selectedVehicle
     ? LINE_MAP[selectedVehicle.lineId] ?? null
@@ -2589,6 +2714,7 @@ function TransitMap({
       <WeatherMapOverlay
         weatherCode={weatherCode}
         enabled={showWeatherAnim}
+        active={hasUserInteracted}
         isDark={isDark}
       />
 
@@ -3687,6 +3813,7 @@ function TransitMap({
                   followGraceUntilRef.current = performance.now() + 720;
                   followingIdRef.current = selectedVehicle.id;
                   chaseBearingRef.current = selectedVehicle.bearing;
+                  setHasUserInteracted(true);
                   setFollowingVehicleId(selectedVehicle.id);
                   if (!is3D) {
                     exitLiteFor3D();

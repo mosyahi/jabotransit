@@ -167,7 +167,7 @@ export default function StationSearchInput({
             if (!e.target.value) onChange(null);
           }}
           placeholder={placeholder}
-          className="w-full pl-9 pr-8 py-2.5 text-[13px] font-medium bg-[#F6F5F1] border border-zinc-200 rounded-xl text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:bg-white focus:border-zinc-900 transition"
+          className="w-full pl-9 pr-8 py-2.5 text-[13px] font-medium bg-[#F6F5F1] border border-zinc-200 rounded-xl text-zinc-900 placeholder:text-zinc-500 focus:outline-none focus:bg-white focus:border-zinc-900 transition"
         />
         {query ? (
           <button
@@ -178,12 +178,12 @@ export default function StationSearchInput({
               setOpen(true);
             }}
             aria-label={`Hapus input ${badgeText}`}
-            className="absolute right-2 p-1 text-zinc-400 hover:text-zinc-700 rounded-md hover:bg-zinc-200/60"
+            className="absolute right-2 p-1 text-zinc-500 hover:text-zinc-800 rounded-md hover:bg-zinc-200/60"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         ) : (
-          <Search className="absolute right-2.5 w-3.5 h-3.5 text-zinc-400 pointer-events-none" />
+          <Search className="absolute right-2.5 w-3.5 h-3.5 text-zinc-500 pointer-events-none" />
         )}
       </div>
 
@@ -223,7 +223,7 @@ export default function StationSearchInput({
           {/* Section 1: Transit Stations / Stops */}
           {filteredStations.length > 0 && (
             <div>
-              <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+              <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-600">
                 Stasiun & Halte Transum
               </div>
               {filteredStations.map((station) => (
@@ -246,7 +246,7 @@ export default function StationSearchInput({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <TrainFront className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                      <TrainFront className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
                       <span className="text-[12.5px] font-semibold text-zinc-900 truncate">
                         {station.name}
                       </span>
@@ -336,7 +336,7 @@ export default function StationSearchInput({
           {/* Section 2: Arbitrary Jabodetabek Addresses / Landmarks via OpenStreetMap */}
           {(geoLoading || geoResults.length > 0) && (
             <div className="border-t border-zinc-200">
-              <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-400 flex items-center justify-between">
+              <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-zinc-600 flex items-center justify-between">
                 <span>Lokasi / Alamat di Luar Stasiun</span>
                 {geoLoading && <Loader2 className="w-3 h-3 animate-spin" />}
               </div>

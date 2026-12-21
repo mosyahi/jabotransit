@@ -5,6 +5,7 @@ import React, { useEffect, useRef } from "react";
 interface WeatherMapOverlayProps {
   weatherCode: number | null;
   enabled: boolean;
+  active?: boolean;
   isDark?: boolean;
 }
 
@@ -20,15 +21,16 @@ export function getWeatherEffectKind(
 
 /**
  * Feather-light HTML5 Canvas rain/drizzle/storm overlay synced to live Open-Meteo WMO codes.
- * Zero DOM particles, 1x DPR, capped ~30 FPS, auto-pauses when hidden or sunny (0% CPU when clear).
+ * Zero DOM particles, 1x DPR, capped ~30 FPS, deferred until user interaction & auto-pauses when hidden.
  */
 export default function WeatherMapOverlay({
   weatherCode,
   enabled,
+  active = true,
   isDark = false,
 }: WeatherMapOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const kind = enabled ? getWeatherEffectKind(weatherCode) : "none";
+  const kind = enabled && active ? getWeatherEffectKind(weatherCode) : "none";
 
   useEffect(() => {
     if (kind === "none") return;
@@ -70,13 +72,14 @@ export default function WeatherMapOverlay({
     }));
 
     let rafId = 0;
+    let alive = true;
     let lastDraw = 0;
     let nextFlashAt = performance.now() + 4500 + Math.random() * 5000;
     let flashAlpha = 0;
 
     const tick = (now: number) => {
-      if (typeof document !== "undefined" && document.hidden) {
-        rafId = requestAnimationFrame(tick);
+      if (!alive || (typeof document !== "undefined" && document.hidden)) {
+        rafId = 0;
         return;
       }
       if (now - lastDraw < 33) {
@@ -127,9 +130,26 @@ export default function WeatherMapOverlay({
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    const startLoop = () => {
+      if (!alive || document.hidden || rafId !== 0) return;
+      rafId = requestAnimationFrame(tick);
+    };
+    const stopLoop = () => {
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) stopLoop();
+      else startLoop();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    startLoop();
     return () => {
-      cancelAnimationFrame(rafId);
+      alive = false;
+      document.removeEventListener("visibilitychange", onVisibility);
+      stopLoop();
       ro?.disconnect();
     };
   }, [kind, isDark]);
