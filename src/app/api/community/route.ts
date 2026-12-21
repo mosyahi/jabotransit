@@ -5,6 +5,7 @@ import {
   getSupabaseServerClient,
 } from "@/lib/supabase";
 import { moderateUserText } from "@/lib/contentModeration";
+import { checkApiRateLimit, getClientIp } from "@/lib/rateLimit";
 
 const COMMUNITY_CATEGORIES = [
   "Fitur Baru",
@@ -41,34 +42,9 @@ interface PublicCommunityPost {
 
 const POST_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const UPVOTE_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
-const postBuckets = new Map<string, number[]>();
-const upvoteBuckets = new Map<string, number[]>();
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
-function isRateLimited(
-  bucketMap: Map<string, number[]>,
-  ip: string,
-  maxRequests: number,
-  windowMs: number
-): boolean {
-  const now = Date.now();
-  const prev = (bucketMap.get(ip) ?? []).filter((t) => now - t < windowMs);
-  if (prev.length >= maxRequests) {
-    bucketMap.set(ip, prev);
-    return true;
-  }
-  prev.push(now);
-  bucketMap.set(ip, prev);
-  return false;
-}
 
 function sanitizeText(input: unknown, maxLen: number): string {
   if (typeof input !== "string") return "";
@@ -179,7 +155,9 @@ export async function POST(request: NextRequest) {
   }
 
   const ip = getClientIp(request);
-  if (isRateLimited(postBuckets, ip, 3, POST_WINDOW_MS)) {
+  if (
+    await checkApiRateLimit(supabase, "community:post", ip, 3, POST_WINDOW_MS)
+  ) {
     return NextResponse.json(
       {
         error:
@@ -303,7 +281,15 @@ export async function PATCH(request: NextRequest) {
   }
 
   const ip = getClientIp(request);
-  if (isRateLimited(upvoteBuckets, ip, 20, UPVOTE_WINDOW_MS)) {
+  if (
+    await checkApiRateLimit(
+      supabase,
+      "community:upvote",
+      ip,
+      20,
+      UPVOTE_WINDOW_MS
+    )
+  ) {
     return NextResponse.json(
       { error: "Terlalu banyak dukungan dalam waktu singkat. Coba lagi nanti." },
       { status: 429 }

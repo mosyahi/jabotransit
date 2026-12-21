@@ -13,9 +13,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { parseTransitNetwork } from "./lib/parseTransitNetwork.mjs";
 
 const ROOT = process.cwd();
-const TRANSIT_DATA_PATH = path.join(ROOT, "src", "lib", "transitData.ts");
 const GTFS_DIR = path.join(ROOT, "data", "gtfs-raw");
 const OUT_PATH = path.join(ROOT, "public", "data", "core-road-shapes.json");
 
@@ -39,6 +39,7 @@ const CORE_TO_GTFS_CODE = {
   "tjabo-p11": "P11",
   "tjabo-b11": "B11",
   "tjabo-b41": "B41",
+  "tjabo-b51": "B51",
   "tjabo-d11": "D11",
   "tjabo-d21": "D21",
   "tjabo-d41": "D41",
@@ -273,52 +274,12 @@ function sliceFromGtfsShapes(shapes, fromLngLat, toLngLat) {
   return simplified.slice(1, -1);
 }
 
-function parseStationsAndRoadLines(src) {
-  const stations = {};
-  const stStart = src.indexOf("export const STATIONS");
-  const linesStart = src.indexOf("export const TRANSIT_LINES");
-  const stBlock = src.slice(stStart, linesStart);
-
-  const stRegex =
-    /id:\s*"([^"]+)"[\s\S]*?lat:\s*(-?\d+\.\d+),\s*lng:\s*(-?\d+\.\d+)/g;
-  let m;
-  while ((m = stRegex.exec(stBlock))) {
-    stations[m[1]] = { lat: Number(m[2]), lng: Number(m[3]) };
-  }
-
-  const linesEnd = src.indexOf("export const TRANSFER_LINKS", linesStart);
-  const linesBlock = src.slice(linesStart, linesEnd);
-  const chunks = linesBlock.split(/\r?\n  \{\r?\n    id:/);
-
-  const roadLines = [];
-  for (const chunk of chunks.slice(1)) {
-    const id = (chunk.match(/^\s*"([^"]+)"/) || [])[1];
-    const mode = (chunk.match(/mode:\s*"([^"]+)"/) || [])[1];
-    if (!id || !ROAD_MODES.has(mode)) continue;
-
-    const stopsMatch = chunk.match(/stops:\s*\[([\s\S]*?)\]\s*,?\s*\r?\n  \}/);
-    if (!stopsMatch) continue;
-
-    const stops = [];
-    const stopItemRegex =
-      /\{\s*stationId:\s*"([^"]+)"(?:[^}]*?via:\s*(\[[\s\S]*?\]))?[^}]*\}/g;
-    let sm;
-    while ((sm = stopItemRegex.exec(stopsMatch[1]))) {
-      let via = [];
-      if (sm[2]) {
-        const pairRegex = /\[\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*\]/g;
-        let pm;
-        while ((pm = pairRegex.exec(sm[2]))) {
-          via.push([Number(pm[1]), Number(pm[2])]);
-        }
-      }
-      stops.push({ stationId: sm[1], via });
-    }
-    if (stops.length >= 2) {
-      roadLines.push({ id, mode, stops });
-    }
-  }
-  return { stations, roadLines };
+function loadRoadLinesAndStations() {
+  const { stationMap, lines } = parseTransitNetwork(ROOT);
+  const roadLines = lines.filter(
+    (l) => ROAD_MODES.has(l.mode) && l.stops.length >= 2
+  );
+  return { stations: stationMap, roadLines };
 }
 
 async function fetchOsrmSegment(waypointsLngLat) {
@@ -383,8 +344,7 @@ async function routeSegmentOsrm(fromLngLat, viaList, toLngLat) {
 }
 
 async function main() {
-  const src = fs.readFileSync(TRANSIT_DATA_PATH, "utf8");
-  const { stations, roadLines } = parseStationsAndRoadLines(src);
+  const { stations, roadLines } = loadRoadLinesAndStations();
   const gtfsShapesByCode = loadGtfsShapesByCode();
 
   console.log(

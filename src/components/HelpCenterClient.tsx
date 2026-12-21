@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { moderateUserText } from "@/lib/contentModeration";
 import { APP_VERSION, CHANGELOG_RELEASES } from "@/lib/appVersion";
+import { SITE_URL } from "@/lib/siteConfig";
 
 type HelpTab = "panduan" | "faq" | "saran" | "keluhan";
 
@@ -143,7 +144,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Apakah jadwal dan posisi kereta bersifat real-time atau estimasi?",
-    a: "Perhitungan rute menggunakan data resmi jaringan stasiun/halte 2026 (228 stasiun & halte inti — termasuk KRL Merak & Walahar, Transjabodetabek tol P11/S11/B11/B25/T11/T31/D21, feeder BisKita, Tayo, BSD Link & DAMRI — plus 7.045 titik GTFS Transjakarta) dengan jadwal interval jam sibuk/non-sibuk (WIB). Untuk kondisi lapangan aktual seperti kepadatan atau gangguan fasilitas, cek tab Info Live yang diperbarui secara gotong royong oleh komuter.",
+    a: "Perhitungan rute menggunakan data resmi jaringan stasiun/halte 2026 (258 stasiun & halte inti — termasuk KRL Merak & Walahar, Transjabodetabek tol B51/P11/S11/B11/B25/T11/T31/D21, feeder BisKita, Tayo, BSD Link & DAMRI — plus 7.045 titik GTFS Transjakarta) dengan jadwal interval jam sibuk/non-sibuk (WIB). Untuk kondisi lapangan aktual seperti kepadatan, hujan, atau pantauan banjir (PetaBencana.id), cek tab Info Live.",
   },
   {
     q: "Bagaimana cara kerja tarif integrasi JakLingko dan Mikrotrans Rp 0?",
@@ -195,7 +196,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Di mana saya bisa melihat daftar lengkap semua stasiun KRL, MRT, LRT, dan halte Transjakarta?",
-    a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 54 koridor utama dan 228 stasiun/halte inti (100% KRL Jabodetabek + Commuter Line Merak & Walahar, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara termasuk Rawa Buaya, Transjakarta BRT 1–14, Transjabodetabek tol lengkap, hingga feeder BisKita, Tayo, BSD Link & DAMRI) lengkap dengan jam operasional, panduan peron, pintu keluar, dan tarif.",
+    a: "Buka tab Jalur di peta utama atau kunjungi halaman Direktori Jalur (/jalur) untuk melihat seluruh 55 koridor utama dan 258 stasiun/halte inti (100% KRL Jabodetabek + Commuter Line Merak & Walahar, MRT, LRT Jabodebek, LRT Jakarta, KA Bandara termasuk Rawa Buaya, Transjakarta BRT 1–14, Transjabodetabek tol lengkap termasuk B51 Cikarang–Cawang, hingga feeder BisKita, Tayo, BSD Link & DAMRI) lengkap dengan jam operasional, panduan peron, pintu keluar, dan tarif.",
   },
   {
     q: "Bagaimana cara membuka ulang Panduan Cepat fitur JaboTransit?",
@@ -203,7 +204,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Bagaimana cara membagikan rute sebagai gambar ke WhatsApp, IG Story, atau X?",
-    a: "Pada kartu hasil rute yang terbuka, ketuk tombol Kartu PNG lalu pilih format Feed / WA (4:5) atau IG Story (9:16). JaboTransit langsung membuat kartu bergaya boarding pass lengkap dengan alur moda, estimasi waktu, tarif, badge jalur teduh, dan tautan https://jabotransit.vercel.app.",
+    a: `Pada kartu hasil rute yang terbuka, ketuk tombol Kartu PNG lalu pilih format Feed / WA (4:5) atau IG Story (9:16). JaboTransit langsung membuat kartu bergaya boarding pass lengkap dengan alur moda, estimasi waktu, tarif, badge jalur teduh, dan tautan ${SITE_URL}.`,
   },
   {
     q: "Apakah naik Commuter Line Merak (Rangkasbitung–Merak) dan Walahar (Cikarang–Purwakarta) bisa tap kartu KMT / e-Money?",

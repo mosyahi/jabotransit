@@ -11,6 +11,7 @@ import {
   Bookmark,
   BookOpen,
   Briefcase,
+  Calculator,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -74,10 +75,40 @@ import {
   TransitMode,
 } from "@/lib/types";
 import StationSearchInput from "./StationSearchInput";
-import RouteDetailCard from "./RouteDetailCard";
 import PwaInstallControl from "./PwaInstallControl";
 import LiveVisitorBadge from "./LiveVisitorBadge";
-import SaweriaSupportToast from "./SaweriaSupportToast";
+
+const RouteDetailCard = dynamic(() => import("./RouteDetailCard"), {
+  ssr: false,
+  loading: () => (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4 min-h-[260px] flex items-center justify-center text-xs text-zinc-500">
+      Memuat rincian rute...
+    </div>
+  ),
+});
+
+const CommuteBudgetCard = dynamic(() => import("./CommuteBudgetCard"), {
+  ssr: false,
+  loading: () => (
+    <div className="rounded-xl border border-zinc-200 bg-white p-3 min-h-[120px] flex items-center justify-center text-xs text-zinc-500">
+      Memuat kalkulator ongkos komuter...
+    </div>
+  ),
+});
+
+const TransitGuideTab = dynamic(() => import("./TransitGuideTab"), {
+  ssr: false,
+  loading: () => (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4 min-h-[320px] flex items-center justify-center text-xs text-zinc-500">
+      Memuat panduan &amp; informasi tarif...
+    </div>
+  ),
+});
+
+const SaweriaSupportToast = dynamic(() => import("./SaweriaSupportToast"), {
+  ssr: false,
+});
+
 const WELCOME_GUIDE_STORAGE_KEY = "jabotran_welcome_guide_seen_v34";
 const WelcomeGuideModal = dynamic(() => import("./WelcomeGuideModal"), {
   ssr: false,
@@ -92,6 +123,7 @@ import {
   LiveReportItem,
   matchLiveReportsToRoute,
 } from "@/lib/liveReportMatcher";
+import { matchFloodsToRoute } from "@/lib/floodMatcher";
 import {
   DESTINATION_CATEGORY_LABELS,
   DestinationCategory,
@@ -101,6 +133,8 @@ import {
 import { getParkAndRideInfo } from "@/lib/parkAndRide";
 import { APP_VERSION, APP_VERSION_SHORT } from "@/lib/appVersion";
 import { getNextDeparturesForStation } from "@/lib/departureBoard";
+import { useLiveTransitData } from "@/hooks/useLiveTransitData";
+import { useTransitFavorites } from "@/hooks/useTransitFavorites";
 
 const LiveTripNavigator = dynamic(() => import("./LiveTripNavigator"), {
   ssr: false,
@@ -336,27 +370,32 @@ export default function JaboTransitApp() {
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [mapPickTarget, setMapPickTarget] = useState<number | null>(null);
 
-  // Live clock + custom departure time planning (AMARI night / morning promo)
-  const [now, setNow] = useState<Date | null>(null);
+  // Custom departure time planning (AMARI night / morning promo)
   const [timeMode, setTimeMode] = useState<"now" | "custom">("now");
   const [customTimeStr, setCustomTimeStr] = useState<string>("06:00");
-  const [liveStatus, setLiveStatus] = useState<LiveStatusPayload | null>(null);
-  const [liveReports, setLiveReports] = useState<LiveReportItem[]>([]);
-  const [liveLoading, setLiveLoading] = useState(false);
-
-  // Saved routine places (Rumah / Kantor / Kampus) & recent route history
-  const [savedPlaces, setSavedPlaces] = useState<
-    Partial<Record<"home" | "work" | "campus", LocationPoint>>
-  >({});
-  const [savingSlot, setSavingSlot] = useState<
-    "home" | "work" | "campus" | null
-  >(null);
-  const [recentTrips, setRecentTrips] = useState<RecentTrip[]>([]);
-  const [favoriteTrips, setFavoriteTrips] = useState<RecentTrip[]>([]);
+  const [showBudgetCalc, setShowBudgetCalc] = useState(false);
   const [showWelcomeGuide, setShowWelcomeGuide] = useState(false);
+  const [showWelcomeChip, setShowWelcomeChip] = useState(false);
+  const [shouldMountMap, setShouldMountMap] = useState(false);
   const hasHydratedRef = useRef(false);
 
-  // Show comprehensive Quick Guide once for first-time visitors (skip if opened from a shared route link)
+  // Lightly defer TransitMap mount so the route planner UI paints immediately with CLS = 0
+  useEffect(() => {
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === "function") {
+      const id = win.requestIdleCallback(() => setShouldMountMap(true), {
+        timeout: 350,
+      });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => setShouldMountMap(true), 200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Show non-blocking Quick Guide chip once for first-time visitors (skip if opened from a shared route link)
   useEffect(() => {
     try {
       const seen = window.localStorage.getItem(WELCOME_GUIDE_STORAGE_KEY);
@@ -364,8 +403,7 @@ export default function JaboTransitApp() {
       const isDeepLink =
         params.has("from") || params.has("to") || params.has("station");
       if (!seen && !isDeepLink) {
-        const timer = window.setTimeout(() => setShowWelcomeGuide(true), 550);
-        return () => window.clearTimeout(timer);
+        setShowWelcomeChip(true);
       }
     } catch {
       // ignore storage restriction
@@ -374,6 +412,16 @@ export default function JaboTransitApp() {
 
   const handleCloseWelcomeGuide = useCallback(() => {
     setShowWelcomeGuide(false);
+    setShowWelcomeChip(false);
+    try {
+      window.localStorage.setItem(WELCOME_GUIDE_STORAGE_KEY, "1");
+    } catch {
+      // ignore storage restriction
+    }
+  }, []);
+
+  const handleDismissWelcomeChip = useCallback(() => {
+    setShowWelcomeChip(false);
     try {
       window.localStorage.setItem(WELCOME_GUIDE_STORAGE_KEY, "1");
     } catch {
@@ -395,8 +443,6 @@ export default function JaboTransitApp() {
     lat: -6.2088,
     lng: 106.8456,
   });
-  const [gtfsNetwork, setGtfsNetwork] = useState<GtfsNetworkData | null>(null);
-  const [gtfsLoading, setGtfsLoading] = useState(false);
   const [selectedGtfsRoute, setSelectedGtfsRoute] =
     useState<GtfsRouteItem | null>(null);
   const [selectedStationId, setSelectedStationId] = useState<string | null>(
@@ -409,142 +455,26 @@ export default function JaboTransitApp() {
     ts: number;
   } | null>(null);
 
-  // Pick the nearest of our 14 Jabodetabek+ weather stations to the user's GPS or active map viewport!
-  const activeLocalWeather = useMemo(() => {
-    const list = liveStatus?.weather;
-    if (!list || list.length === 0) return null;
-    const refPt = userGps ?? mapCenter;
-    let best = list[0];
-    let bestDistSq = Infinity;
-    for (const w of list) {
-      if (typeof w.lat !== "number" || typeof w.lng !== "number") continue;
-      const dSq =
-        (w.lat - refPt.lat) * (w.lat - refPt.lat) +
-        (w.lng - refPt.lng) * (w.lng - refPt.lng);
-      if (dSq < bestDistSq) {
-        bestDistSq = dSq;
-        best = w;
-      }
-    }
-    return best;
-  }, [liveStatus, userGps, mapCenter]);
 
-  const fetchLiveStatus = useCallback(async () => {
-    setLiveLoading(true);
-    try {
-      const [statusRes, reportsRes] = await Promise.all([
-        fetch("/api/live-info"),
-        fetch("/api/reports"),
-      ]);
-      if (statusRes.ok) {
-        const data: LiveStatusPayload = await statusRes.json();
-        setLiveStatus(data);
-      }
-      if (reportsRes.ok) {
-        const repData = await reportsRes.json();
-        if (repData.mode === "supabase" && Array.isArray(repData.reports)) {
-          setLiveReports(repData.reports);
-        } else {
-          try {
-            const localSaved = localStorage.getItem("jabotran_reports_v2");
-            if (localSaved) {
-              const parsed = JSON.parse(localSaved);
-              if (Array.isArray(parsed)) setLiveReports(parsed);
-            }
-          } catch {
-            // ignore storage errors
-          }
-        }
-      }
-    } catch {
-      // keep existing state on network error
-    } finally {
-      setLiveLoading(false);
-    }
-  }, []);
+  const {
+    liveStatus,
+    liveReports,
+    liveLoading,
+    fetchLiveStatus,
+    now,
+    nowMs,
+    gtfsNetwork,
+    gtfsLoading,
+    ensureGtfsLoaded,
+    activeLocalWeather,
+  } = useLiveTransitData({
+    userGps,
+    mapCenter,
+    linesCatalogTab,
+    waypoints,
+  });
 
   useEffect(() => {
-    setNow(new Date());
-    fetchLiveStatus();
-    const clockTimer = setInterval(() => setNow(new Date()), 60_000);
-    const liveTimer = setInterval(fetchLiveStatus, 300_000);
-
-    // Load persisted local data (saved places, recent trips) with strict shape validation
-    const isValidPoint = (p: unknown): p is LocationPoint => {
-      if (!p || typeof p !== "object") return false;
-      const obj = p as Record<string, unknown>;
-      return (
-        typeof obj.name === "string" &&
-        obj.name.length > 0 &&
-        typeof obj.lat === "number" &&
-        Number.isFinite(obj.lat) &&
-        typeof obj.lng === "number" &&
-        Number.isFinite(obj.lng)
-      );
-    };
-
-    try {
-      const savedPl = localStorage.getItem("jabotran_saved_places_v1");
-      if (savedPl) {
-        const parsedPl = JSON.parse(savedPl);
-        if (parsedPl && typeof parsedPl === "object") {
-          const cleanPl: Partial<
-            Record<"home" | "work" | "campus", LocationPoint>
-          > = {};
-          (["home", "work", "campus"] as const).forEach((slot) => {
-            if (isValidPoint(parsedPl[slot])) cleanPl[slot] = parsedPl[slot];
-          });
-          setSavedPlaces(cleanPl);
-        }
-      }
-      const savedRec = localStorage.getItem("jabotran_recent_trips_v1");
-      if (savedRec) {
-        const parsedRec = JSON.parse(savedRec);
-        if (Array.isArray(parsedRec)) {
-          const cleanRec = parsedRec
-            .filter(
-              (item): item is RecentTrip =>
-                Boolean(item) &&
-                typeof item.id === "string" &&
-                isValidPoint(item.origin) &&
-                isValidPoint(item.dest)
-            )
-            .map((item) => ({
-              ...item,
-              via: Array.isArray(item.via)
-                ? item.via.filter(isValidPoint)
-                : undefined,
-            }))
-            .slice(0, 5);
-          setRecentTrips(cleanRec);
-        }
-      }
-      const savedFav = localStorage.getItem("jabotran_favorite_trips_v1");
-      if (savedFav) {
-        const parsedFav = JSON.parse(savedFav);
-        if (Array.isArray(parsedFav)) {
-          const cleanFav = parsedFav
-            .filter(
-              (item): item is RecentTrip =>
-                Boolean(item) &&
-                typeof item.id === "string" &&
-                isValidPoint(item.origin) &&
-                isValidPoint(item.dest)
-            )
-            .map((item) => ({
-              ...item,
-              via: Array.isArray(item.via)
-                ? item.via.filter(isValidPoint)
-                : undefined,
-            }))
-            .slice(0, 8);
-          setFavoriteTrips(cleanFav);
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-
     // Hydrate shareable deep-link URL query parameters (?from=...&to=...&p=...&time=...)
     try {
       const params = new URLSearchParams(window.location.search);
@@ -668,53 +598,7 @@ export default function JaboTransitApp() {
     }
 
     hasHydratedRef.current = true;
-
-    return () => {
-      clearInterval(clockTimer);
-      clearInterval(liveTimer);
-    };
-  }, [fetchLiveStatus]);
-
-  // Smart on-demand + idle lazy-load of 241 official Transjakarta & Mikrotrans GTFS routes (155 KB gzipped)
-  const gtfsRequestedRef = useRef(false);
-  const ensureGtfsLoaded = useCallback(() => {
-    if (gtfsRequestedRef.current) return;
-    gtfsRequestedRef.current = true;
-    setGtfsLoading(true);
-    loadGtfsNetwork()
-      .then((data) => {
-        if (data) setGtfsNetwork(data);
-      })
-      .finally(() => setGtfsLoading(false));
   }, []);
-
-  const hasOffStationWaypoint = useMemo(
-    () => waypoints.some((pt) => pt !== null && pt.kind !== "station"),
-    [waypoints]
-  );
-
-  useEffect(() => {
-    if (
-      linesCatalogTab === "gtfs" ||
-      linesCatalogTab === "nearby" ||
-      hasOffStationWaypoint
-    ) {
-      ensureGtfsLoaded();
-      return;
-    }
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof win.requestIdleCallback === "function") {
-      const idleId = win.requestIdleCallback(() => ensureGtfsLoaded(), {
-        timeout: 2500,
-      });
-      return () => win.cancelIdleCallback?.(idleId);
-    }
-    const timer = setTimeout(() => ensureGtfsLoaded(), 2200);
-    return () => clearTimeout(timer);
-  }, [linesCatalogTab, hasOffStationWaypoint, ensureGtfsLoaded]);
 
   const effectiveDepartureDate = useMemo<Date | null>(() => {
     if (timeMode === "custom" && /^([01]\d|2[0-3]):[0-5]\d$/.test(customTimeStr)) {
@@ -753,7 +637,25 @@ export default function JaboTransitApp() {
     preferCovered,
   ]);
 
-  const nowMs = now ? now.getTime() : null;
+  const {
+    savedPlaces,
+    savingSlot,
+    setSavingSlot,
+    recentTrips,
+    favoriteTrips,
+    savePlaceToSlot,
+    removeSavedSlot,
+    clearRecentTrips,
+    isCurrentTripFavorite,
+    toggleFavoriteTrip,
+    removeFavoriteTrip,
+  } = useTransitFavorites({
+    originPoint,
+    destPoint,
+    viaPoints,
+    hasEmptyWaypoint,
+    hasHydratedRef,
+  });
 
   // Match fresh live community reports against each route option (client-only after mount -> 0 hydration mismatch)
   const routeLiveAlerts = useMemo(() => {
@@ -786,136 +688,6 @@ export default function JaboTransitApp() {
       stops: getResolvedGtfsStops(gtfsNetwork, selectedGtfsRoute),
     };
   }, [activeTab, selectedGtfsRoute, gtfsNetwork]);
-
-  // Auto-save valid route searches to recent history (skip default initial trip)
-  useEffect(() => {
-    if (!hasHydratedRef.current || hasEmptyWaypoint || !originPoint || !destPoint) {
-      return;
-    }
-    if (
-      viaPoints.length === 0 &&
-      originPoint.stationId === "lrtjkt-boulevard-utara" &&
-      destPoint.stationId === "krl-manggarai"
-    ) {
-      return;
-    }
-    const id = [
-      originPoint.stationId ?? originPoint.name,
-      ...viaPoints.map((v) => v.stationId ?? v.name),
-      destPoint.stationId ?? destPoint.name,
-    ].join("__");
-    setRecentTrips((prev) => {
-      const filtered = prev.filter((item) => item.id !== id);
-      const next: RecentTrip[] = [
-        {
-          id,
-          origin: originPoint,
-          dest: destPoint,
-          via: viaPoints.length > 0 ? viaPoints : undefined,
-          timestamp: Date.now(),
-        },
-        ...filtered,
-      ].slice(0, 5);
-      try {
-        localStorage.setItem("jabotran_recent_trips_v1", JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-  }, [originPoint, destPoint, viaPoints, hasEmptyWaypoint]);
-
-  const savePlaceToSlot = (
-    slot: "home" | "work" | "campus",
-    point: LocationPoint | null
-  ) => {
-    if (!point) return;
-    setSavedPlaces((prev) => {
-      const next = { ...prev, [slot]: point };
-      try {
-        localStorage.setItem("jabotran_saved_places_v1", JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-    setSavingSlot(null);
-  };
-
-  const removeSavedSlot = (slot: "home" | "work" | "campus") => {
-    setSavedPlaces((prev) => {
-      const next = { ...prev };
-      delete next[slot];
-      try {
-        localStorage.setItem("jabotran_saved_places_v1", JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
-
-  const clearRecentTrips = () => {
-    setRecentTrips([]);
-    try {
-      localStorage.removeItem("jabotran_recent_trips_v1");
-    } catch {
-      // ignore
-    }
-  };
-
-  const currentTripFavKey = useMemo(() => {
-    if (!originPoint || !destPoint) return null;
-    const pts = [originPoint, ...viaPoints, destPoint];
-    return pts
-      .map(
-        (p) =>
-          p.stationId ??
-          `${p.name}:${p.lat.toFixed(3)},${p.lng.toFixed(3)}`
-      )
-      .join("->");
-  }, [originPoint, viaPoints, destPoint]);
-
-  const isCurrentTripFavorite = Boolean(
-    currentTripFavKey && favoriteTrips.some((f) => f.id === currentTripFavKey)
-  );
-
-  const toggleFavoriteTrip = useCallback(() => {
-    if (!originPoint || !destPoint || !currentTripFavKey) return;
-    setFavoriteTrips((prev) => {
-      const exists = prev.some((f) => f.id === currentTripFavKey);
-      const next = exists
-        ? prev.filter((f) => f.id !== currentTripFavKey)
-        : [
-            {
-              id: currentTripFavKey,
-              origin: originPoint,
-              dest: destPoint,
-              via: viaPoints.length > 0 ? viaPoints : undefined,
-              timestamp: Date.now(),
-            },
-            ...prev,
-          ].slice(0, 8);
-      try {
-        localStorage.setItem("jabotran_favorite_trips_v1", JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  }, [originPoint, destPoint, viaPoints, currentTripFavKey]);
-
-  const removeFavoriteTrip = (id: string) => {
-    setFavoriteTrips((prev) => {
-      const next = prev.filter((f) => f.id !== id);
-      try {
-        localStorage.setItem("jabotran_favorite_trips_v1", JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
 
   const activeRoute =
     activeTab === "route" && routes.length > 0
@@ -1618,15 +1390,15 @@ export default function JaboTransitApp() {
                 </div>
 
                 {/* Quick Location, Map Pick, Multi-Stop & Progressive Disclosure Options Toggle */}
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <div className="flex items-center gap-1.5 text-[11px] whitespace-nowrap">
                   <button
                     type="button"
                     onClick={() => handleRequestGps(0)}
                     title="Gunakan lokasi GPS Anda saat ini sebagai titik berangkat (A)"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 hover:border-sky-600 font-bold text-sky-900 transition"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-50 border border-sky-200 hover:border-sky-600 font-bold text-sky-900 transition shrink-0"
                   >
                     <LocateFixed className="w-3.5 h-3.5 text-sky-700 shrink-0" />
-                    <span>Lokasi Saya (A)</span>
+                    <span>Lokasi (A)</span>
                   </button>
                   <button
                     type="button"
@@ -1636,17 +1408,17 @@ export default function JaboTransitApp() {
                       setMobileSheet("peek");
                     }}
                     title="Klik langsung di peta untuk memilih titik tujuan"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 font-semibold text-zinc-700 hover:text-zinc-950 transition"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 font-semibold text-zinc-700 hover:text-zinc-950 transition shrink-0"
                   >
                     <MapPin className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                    <span>Pilih di Peta</span>
+                    <span>Di Peta</span>
                   </button>
                   {waypoints.length < 5 && (
                     <button
                       type="button"
                       onClick={addWaypoint}
                       title="Tambahkan titik singgah di tengah perjalanan"
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 font-semibold text-zinc-700 hover:text-zinc-950 transition"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 font-semibold text-zinc-700 hover:text-zinc-950 transition shrink-0"
                     >
                       <Plus className="w-3 h-3 shrink-0" />
                       <span>
@@ -1664,7 +1436,7 @@ export default function JaboTransitApp() {
                       timeMode === "custom" ||
                       preferCovered
                     }
-                    className={`ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-bold transition ${
+                    className={`ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[10.5px] font-bold transition whitespace-nowrap shrink-0 ${
                       showRouteOptions ||
                       timeMode === "custom" ||
                       preferCovered ||
@@ -1674,9 +1446,13 @@ export default function JaboTransitApp() {
                         ? "bg-amber-50 border-amber-300 text-amber-950"
                         : "bg-white border-zinc-200 text-zinc-600 hover:border-zinc-400 hover:text-zinc-900"
                     }`}
-                    title="Atur jam berangkat, prioritas rute & jalur teduh"
+                    title={
+                      liveStatus?.rainWarning
+                        ? "Atur jam berangkat, prioritas rute & jalur teduh (hujan terdeteksi)"
+                        : "Atur jam berangkat, prioritas rute & jalur teduh"
+                    }
                   >
-                    <SlidersHorizontal className="w-3 h-3" />
+                    <SlidersHorizontal className="w-3 h-3 shrink-0" />
                     <span>
                       {priority === "cheapest"
                         ? "Termurah"
@@ -1686,12 +1462,19 @@ export default function JaboTransitApp() {
                         ? "Teduh"
                         : timeMode === "custom"
                         ? customTimeStr
-                        : liveStatus?.rainWarning
-                        ? "Opsi · Hujan"
                         : "Opsi"}
                     </span>
+                    {liveStatus?.rainWarning &&
+                      priority === "fastest" &&
+                      !preferCovered &&
+                      timeMode !== "custom" && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0"
+                          aria-label="Hujan terdeteksi"
+                        />
+                      )}
                     <ChevronDown
-                      className={`w-3 h-3 transition-transform ${
+                      className={`w-3 h-3 shrink-0 transition-transform ${
                         showRouteOptions || Boolean(originPoint && destPoint)
                           ? "rotate-180"
                           : ""
@@ -1763,7 +1546,7 @@ export default function JaboTransitApp() {
                   </div>
 
                   {timeMode === "custom" && (
-                    <div className="grid grid-cols-4 gap-1">
+                    <div className="grid grid-cols-2 gap-1.5">
                       {(
                         [
                           { time: "06:00", label: "06:00 Promo" },
@@ -1779,7 +1562,7 @@ export default function JaboTransitApp() {
                             setCustomTimeStr(preset.time);
                             setSelectedRouteIndex(0);
                           }}
-                          className={`py-1 px-1 rounded-md text-[10px] font-bold border transition tabular-nums ${
+                          className={`py-1.5 px-2 rounded-md text-[10.5px] font-bold border transition tabular-nums whitespace-nowrap ${
                             customTimeStr === preset.time
                               ? "bg-zinc-900 text-white border-zinc-900"
                               : "bg-[#F6F5F1] text-zinc-700 border-zinc-200 hover:border-zinc-400"
@@ -1814,14 +1597,14 @@ export default function JaboTransitApp() {
                           setPriority(id);
                           setSelectedRouteIndex(0);
                         }}
-                        className={`inline-flex items-center justify-center gap-1 py-1.5 px-2 rounded-lg text-[11px] font-bold border transition ${
+                        className={`inline-flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[10.5px] font-bold border transition whitespace-nowrap ${
                           active
                             ? "bg-zinc-900 text-white border-zinc-900"
                             : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50 hover:text-zinc-900"
                         }`}
                       >
-                        <Icon className="w-3 h-3" />
-                        {label}
+                        <Icon className="w-3 h-3 shrink-0" />
+                        <span>{label}</span>
                       </button>
                     );
                   })}
@@ -1867,6 +1650,31 @@ export default function JaboTransitApp() {
                   </>
                 )}
               </div>
+
+              {/* Non-blocking Quick Guide chip for first-time visitors */}
+              {showWelcomeChip && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowWelcomeGuide(true)}
+                    className="flex-1 min-w-0 flex items-center gap-2 text-left text-[11.5px] font-bold text-emerald-950 hover:text-emerald-800 transition"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span className="truncate">
+                      Baru di JaboTransit? Lihat Panduan Singkat 60 detik
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDismissWelcomeChip}
+                    aria-label="Tutup banner panduan"
+                    title="Tutup"
+                    className="p-1 rounded-md text-emerald-700 hover:bg-emerald-100 hover:text-emerald-950 transition shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
 
               {/* Active AMARI-Only Mode Banner */}
               {visibleModes.length === 1 &&
@@ -1961,6 +1769,10 @@ export default function JaboTransitApp() {
                 ) : (
                   routes.map((route, idx) => {
                     const alerts = routeLiveAlerts[idx] ?? [];
+                    const floodAlerts = matchFloodsToRoute(
+                      route,
+                      liveStatus?.floods
+                    );
                     const hasAdverse = alerts.some((a) => a.isAdverse);
                     const cleanerIdx = hasAdverse
                       ? routes.findIndex(
@@ -1984,6 +1796,7 @@ export default function JaboTransitApp() {
                           timeMode === "custom" ? customTimeStr : null
                         }
                         liveAlerts={alerts}
+                        floodAlerts={floodAlerts}
                         nowMs={nowMs}
                         cleanerAlternativeIdx={
                           cleanerIdx >= 0 ? cleanerIdx : null
@@ -2024,6 +1837,18 @@ export default function JaboTransitApp() {
                       <Bookmark className="w-3 h-3 fill-amber-500 text-amber-600" />
                       Rute Favorit Tersimpan ({favoriteTrips.length})
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowBudgetCalc((v) => !v)}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] font-extrabold transition ${
+                        showBudgetCalc
+                          ? "bg-amber-600 text-white border-amber-700"
+                          : "bg-white text-amber-900 border-amber-300 hover:border-amber-500"
+                      }`}
+                    >
+                      <Calculator className="w-3 h-3" />
+                      Ongkos Bulanan
+                    </button>
                   </div>
                   <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
                     {favoriteTrips.map((item) => (
@@ -2078,6 +1903,25 @@ export default function JaboTransitApp() {
                       </div>
                     ))}
                   </div>
+                  {showBudgetCalc && (
+                    <CommuteBudgetCard
+                      favoriteTrips={favoriteTrips}
+                      departureTime={effectiveDepartureDate}
+                      gtfsData={gtfsNetwork}
+                      onApplyTrip={(item) => {
+                        setWaypoints([
+                          item.origin,
+                          ...(item.via ?? []),
+                          item.dest,
+                        ]);
+                        setSelectedRouteIndex(0);
+                        sidebarScrollRef.current?.scrollTo({
+                          top: 0,
+                          behavior: "smooth",
+                        });
+                      }}
+                    />
+                  )}
                 </div>
               )}
 
@@ -2761,6 +2605,11 @@ export default function JaboTransitApp() {
               liveLoading={liveLoading}
               onRefreshLive={fetchLiveStatus}
               onFocusStation={(id) => handleFocusStation(id, true)}
+              onFocusCoords={(lat, lng, zoom = 15.2) => {
+                setMapViewMode("geo");
+                setFocusTarget({ lat, lng, zoom, ts: Date.now() });
+                setMobileSheet("peek");
+              }}
               onEnableCoveredRoutes={() => {
                 setPreferCovered(true);
                 setActiveTab("route");
@@ -2779,221 +2628,11 @@ export default function JaboTransitApp() {
 
           {/* ==================== TAB 4: TARIFF & HUBS ==================== */}
           {activeTab === "info" && (
-            <div className="space-y-4">
-              <button
-                type="button"
-                onClick={() => setShowWelcomeGuide(true)}
-                className="w-full flex items-center justify-between gap-2.5 rounded-xl bg-white hover:bg-[#FAF9F7] border border-zinc-200 hover:border-zinc-900 px-3.5 py-2.5 text-left transition"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-8 h-8 rounded-lg bg-[#F5F4F0] border border-zinc-200/80 flex items-center justify-center shrink-0">
-                    <BookOpen className="w-4 h-4 text-zinc-800" />
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-zinc-900">
-                      Panduan Cepat Fitur (6 Slide)
-                    </div>
-                    <div className="text-[11px] text-zinc-500 truncate">
-                      Lihat ulang tur interaktif rute, 3D, teduh &amp; GPS
-                    </div>
-                  </div>
-                </div>
-                <ArrowRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-              </button>
-
-              <div className="rounded-xl bg-white border border-zinc-200 border-l-4 border-l-emerald-700 p-3.5">
-                <div className="flex items-center gap-1.5 font-extrabold text-xs text-zinc-900">
-                  <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                  Skema Tarif Integrasi JakLingko (Maks Rp 10.000)
-                </div>
-                <p className="text-[11.5px] text-zinc-600 mt-1.5 leading-relaxed">
-                  Berpindah minimal 2 moda di ekosistem{" "}
-                  <strong className="text-zinc-900">
-                    MRT Jakarta, LRT Jakarta (sampai Manggarai), Transjakarta,
-                    Transjabodetabek, atau Mikrotrans
-                  </strong>{" "}
-                  dalam 3 jam memakai Aplikasi atau Kartu JakLingko dibatasi
-                  maksimal <strong className="text-emerald-800">Rp 10.000</strong>.
-                </p>
-              </div>
-
-              <div>
-                <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
-                  Hub Transit Antarmoda Utama
-                </h2>
-                <div className="space-y-2">
-                  {majorHubs.map((hub) => (
-                    <button
-                      key={hub.id}
-                      type="button"
-                      onClick={() => handleFocusStation(hub.id)}
-                      className="w-full text-left p-3 rounded-xl border border-zinc-200 bg-white hover:border-zinc-900 transition"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-zinc-900">
-                          {hub.hubName}
-                        </span>
-                        <span className="text-[10px] font-semibold text-zinc-600 bg-[#F6F5F1] border border-zinc-200 px-2 py-0.5 rounded">
-                          {hub.area}
-                        </span>
-                      </div>
-                      {hub.gateTips && (
-                        <p className="text-[11px] text-zinc-600 mt-1 leading-relaxed">
-                          {hub.gateTips}
-                        </p>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 mb-2">
-                  Daftar Tarif, Jadwal & Kartu 8 Moda
-                </h2>
-                <div className="space-y-2.5">
-                  {MODE_ORDER.map((m) => {
-                    const meta = MODE_META[m];
-                    return (
-                      <div
-                        key={m}
-                        className="rounded-xl border border-zinc-200 bg-white p-3 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-2 text-xs font-bold text-zinc-900">
-                            <span
-                              className="w-3 h-3 rounded-sm"
-                              style={{ backgroundColor: meta.color }}
-                            />
-                            {meta.label}
-                          </span>
-                          {meta.jaklingkoIntegrated && (
-                            <span className="text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded">
-                              Integrasi JakLingko
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-xs font-bold text-emerald-700">
-                          {meta.fareSummary}
-                        </div>
-                        <p className="text-[11px] text-zinc-600 leading-relaxed">
-                          {meta.fareDetail}
-                        </p>
-                        <div className="text-[10.5px] text-zinc-500 pt-1 border-t border-zinc-100 tabular-nums">
-                          <div>Jam layanan: {meta.operatingHours}</div>
-                          <div>
-                            Interval: {meta.headwayText} | Sibuk:{" "}
-                            {meta.peakHeadway}
-                          </div>
-                        </div>
-                        <div className="flex items-center flex-wrap gap-1 pt-1">
-                          <CreditCard className="w-3 h-3 text-zinc-400 mr-0.5" />
-                          {meta.acceptedCards.map((c) => (
-                            <span
-                              key={c}
-                              className="text-[10px] bg-[#F6F5F1] border border-zinc-200 text-zinc-700 px-1.5 py-0.5 rounded"
-                            >
-                              {c}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              {/* Pusat Bantuan, FAQ & Papan Saran Card (Especially handy in Mobile Menu tab) */}
-              <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-zinc-900">
-                    <HelpCircle className="w-4 h-4 text-emerald-700" />
-                    Pusat Bantuan, FAQ &amp; Papan Saran
-                  </div>
-                  <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">
-                    v{APP_VERSION}
-                  </span>
-                </div>
-                <p className="text-[11px] text-zinc-600 leading-relaxed">
-                  Baca panduan lengkap, cek riwayat pembaruan, kirim saran rute
-                  baru, atau laporkan bug langsung ke pengembang.
-                </p>
-                <Link
-                  href="/bantuan"
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11.5px] font-bold transition"
-                >
-                  <HelpCircle className="w-3.5 h-3.5" />
-                  <span>Buka Pusat Bantuan &amp; Saran</span>
-                </Link>
-              </div>
-
-              {/* Support via Saweria Card */}
-              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-950">
-                    <Coffee className="w-4 h-4 text-amber-700" />
-                    Dukung JaboTransit
-                  </div>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white text-amber-900 border border-amber-200">
-                    Gratis &amp; Tanpa Iklan
-                  </span>
-                </div>
-                <p className="text-[11px] text-amber-950/85 leading-relaxed">
-                  JaboTransit dikelola secara independen, 100% gratis, tanpa
-                  login, dan bebas iklan. Jika aplikasi ini membantu perjalanan
-                  Anda, Anda bisa ikut traktir kopi untuk dukung pengembangan &amp;
-                  pemeliharaan data rute.
-                </p>
-                <a
-                  href={SAWERIA_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11.5px] font-extrabold shadow-sm transition"
-                >
-                  <Coffee className="w-3.5 h-3.5" />
-                  <span>Traktir Kopi via Saweria</span>
-                  <ExternalLink className="w-3 h-3 opacity-85" />
-                </a>
-              </div>
-
-              {/* Documentation & Open Source Card */}
-              <div className="rounded-xl border border-zinc-200 bg-white p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-zinc-900">
-                    <BookOpen className="w-4 h-4 text-zinc-700" />
-                    Dokumentasi & Kode Sumber
-                  </div>
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#F6F5F1] text-zinc-700 border border-zinc-200">
-                    Open Source
-                  </span>
-                </div>
-                <p className="text-[11px] text-zinc-600 leading-relaxed">
-                  JaboTransit dibangun menggunakan Next.js, MapLibre GL, data
-                  peta OpenFreeMap/OpenStreetMap, cuaca Open-Meteo, serta
-                  dukungan skrip sinkronisasi GTFS resmi Transjakarta (CC BY
-                  4.0).
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <a
-                    href={GITHUB_REPO_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-bold transition"
-                  >
-                    <GitHubIcon className="w-3.5 h-3.5" />
-                    GitHub Repo
-                  </a>
-                  <a
-                    href={GITHUB_DOCS_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg bg-[#F6F5F1] hover:bg-zinc-200/70 border border-zinc-200 text-zinc-800 text-[11px] font-bold transition"
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    Dokumentasi
-                  </a>
-                </div>
-              </div>
-            </div>
+            <TransitGuideTab
+              majorHubs={majorHubs}
+              onFocusStation={handleFocusStation}
+              onOpenWelcomeGuide={() => setShowWelcomeGuide(true)}
+            />
           )}
         </div>
 
@@ -3178,9 +2817,9 @@ export default function JaboTransitApp() {
           </div>
         )}
 
-        {/* Desktop (>= md): Calm, High-Contrast Light Mode Filter Pill Bar (colored dots instead of heavy neon blocks) */}
-        <div className="hidden md:block absolute top-3 left-4 right-[196px] z-20 pointer-events-none">
-          <div className="no-scrollbar inline-flex flex-wrap items-center gap-1 bg-white border border-zinc-200 p-1 rounded-xl shadow-sm pointer-events-auto max-w-full">
+        {/* Desktop (>= md): Calm, High-Contrast Light Mode Filter Pill Bar (single scrollable row, never collides with 3D/Layer) */}
+        <div className="hidden md:block absolute top-3 left-4 right-[214px] z-20 pointer-events-none">
+          <div className="no-scrollbar inline-flex flex-nowrap overflow-x-auto items-center gap-1 bg-white border border-zinc-200 p-1 rounded-xl shadow-sm pointer-events-auto max-w-full">
             {visibleModes.length < MODE_ORDER.length && (
               <button
                 type="button"
@@ -3262,44 +2901,60 @@ export default function JaboTransitApp() {
           }
           aria-hidden={mapViewMode !== "geo"}
         >
-          <TransitMap
-            visibleModes={visibleModes}
-            selectedLineId={selectedLineId}
-            selectedGtfsRoute={selectedGtfsOverlay}
-            selectedRoute={activeRoute}
-            selectedStationId={selectedStationId}
-            waypoints={waypoints}
-            userGps={userGps}
-            mapPickLabel={mapPickLabel}
-            focusTarget={focusTarget}
-            onSelectStation={handleSelectStationFromMap}
-            onSelectLine={handleSelectLineFromMap}
-            onPickMapPoint={handlePickMapPoint}
-            onCancelMapPick={handleCancelMapPick}
-            onMapCenterChange={(c) => setMapCenter({ lat: c.lat, lng: c.lng })}
-            onVehicleSelectChange={handleVehicleSelectChange}
-            onOverlayStateChange={handleOverlayStateChange}
-            onToggleMode={toggleMode}
-            onResetModes={handleResetModes}
-            onSwitchToSchematic={handleSwitchToSchematic}
-            onRequestGps={handleMobileGpsFocus}
-            openAnalysisNonce={openAnalysisNonce}
-            openLayersNonce={openLayersNonce}
-            clearOverlaysNonce={clearOverlaysNonce}
-            clearVehicleNonce={clearVehicleNonce}
-            weatherCode={
-              activeLocalWeather?.isRain
-                ? activeLocalWeather.weatherCode
-                : activeLocalWeather
-                ? 1
-                : null
-            }
-            weatherLabel={
-              activeLocalWeather
-                ? `${activeLocalWeather.city} · ${activeLocalWeather.conditionLabel}`
-                : null
-            }
-          />
+          {shouldMountMap ? (
+            <TransitMap
+              visibleModes={visibleModes}
+              selectedLineId={selectedLineId}
+              selectedGtfsRoute={selectedGtfsOverlay}
+              selectedRoute={activeRoute}
+              selectedStationId={selectedStationId}
+              waypoints={waypoints}
+              userGps={userGps}
+              mapPickLabel={mapPickLabel}
+              focusTarget={focusTarget}
+              onSelectStation={handleSelectStationFromMap}
+              onSelectLine={handleSelectLineFromMap}
+              onPickMapPoint={handlePickMapPoint}
+              onCancelMapPick={handleCancelMapPick}
+              onMapCenterChange={(c) => setMapCenter({ lat: c.lat, lng: c.lng })}
+              onVehicleSelectChange={handleVehicleSelectChange}
+              onOverlayStateChange={handleOverlayStateChange}
+              onToggleMode={toggleMode}
+              onResetModes={handleResetModes}
+              onSwitchToSchematic={handleSwitchToSchematic}
+              onRequestGps={handleMobileGpsFocus}
+              openAnalysisNonce={openAnalysisNonce}
+              openLayersNonce={openLayersNonce}
+              clearOverlaysNonce={clearOverlaysNonce}
+              clearVehicleNonce={clearVehicleNonce}
+              weatherCode={
+                activeLocalWeather?.isRain
+                  ? activeLocalWeather.weatherCode
+                  : activeLocalWeather
+                  ? 1
+                  : null
+              }
+              weatherLabel={
+                activeLocalWeather
+                  ? `${activeLocalWeather.city} · ${activeLocalWeather.conditionLabel}`
+                  : null
+              }
+              floods={liveStatus?.floods}
+            />
+          ) : (
+            <div
+              className="w-full h-full flex items-center justify-center bg-[#F6F5F1]"
+              style={{
+                backgroundImage:
+                  "linear-gradient(to right, rgba(24,24,27,0.04) 1px, transparent 1px), linear-gradient(to bottom, rgba(24,24,27,0.04) 1px, transparent 1px)",
+                backgroundSize: "24px 24px",
+              }}
+            >
+              <div className="px-3.5 py-2 rounded-full bg-white border border-zinc-200 shadow-xs text-xs font-semibold text-zinc-600">
+                Menyiapkan peta Jabodetabek...
+              </div>
+            </div>
+          )}
         </div>
 
         {hasOpenedSchematic && (

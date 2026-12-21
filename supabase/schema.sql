@@ -274,3 +274,64 @@ grant execute on function public.ping_visitor(text, boolean, boolean) to service
 
 revoke all on function public.get_presence_stats() from public, anon, authenticated;
 grant execute on function public.get_presence_stats() to service_role;
+
+-- ============================================================================
+-- JaboTransit — Distributed API Rate Limiter (Serverless-Safe, Service-Role Only)
+-- ============================================================================
+
+create table if not exists public.api_rate_limits (
+  bucket_key text not null check (char_length(bucket_key) between 4 and 128),
+  window_start timestamptz not null,
+  hit_count integer not null default 1 check (hit_count >= 1),
+  expires_at timestamptz not null,
+  primary key (bucket_key, window_start)
+);
+
+create index if not exists idx_api_rate_limits_expires_at
+  on public.api_rate_limits (expires_at);
+
+alter table public.api_rate_limits enable row level security;
+-- Tidak ada policy untuk anon/authenticated: hanya boleh diakses service_role lewat RPC.
+
+create or replace function public.check_rate_limit(
+  p_bucket_key text,
+  p_max_requests integer,
+  p_window_seconds integer
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_window_start timestamptz;
+  v_expires_at timestamptz;
+  v_count integer;
+begin
+  if p_window_seconds <= 0 or p_max_requests <= 0 then
+    return false;
+  end if;
+
+  v_window_start := to_timestamp(
+    floor(extract(epoch from now()) / p_window_seconds) * p_window_seconds
+  );
+  v_expires_at := v_window_start + make_interval(secs => p_window_seconds * 2);
+
+  insert into public.api_rate_limits (bucket_key, window_start, hit_count, expires_at)
+  values (p_bucket_key, v_window_start, 1, v_expires_at)
+  on conflict (bucket_key, window_start)
+  do update set
+    hit_count = api_rate_limits.hit_count + 1,
+    expires_at = greatest(api_rate_limits.expires_at, excluded.expires_at)
+  returning hit_count into v_count;
+
+  -- Prune expired rate-limit rows opportunistically to keep table tiny
+  delete from public.api_rate_limits
+  where expires_at < now();
+
+  return v_count > p_max_requests;
+end;
+$$;
+
+revoke all on function public.check_rate_limit(text, integer, integer) from public, anon, authenticated;
+grant execute on function public.check_rate_limit(text, integer, integer) to service_role;

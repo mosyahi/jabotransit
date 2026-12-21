@@ -1,12 +1,14 @@
 {
   "name": "jabodetabek-transit",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "prebuild": "npm run validate:data",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
+    "validate:data": "node scripts/validate-transit-data.mjs",
     "sync:gtfs": "node scripts/sync-gtfs-transjakarta.mjs"
   },
   "dependencies": {

@@ -1,6 +1,7 @@
 import { LocationPoint, RouteOption } from "./types";
 import { formatClockAdd, formatDuration, formatRupiah } from "./routing";
 import { APP_VERSION } from "./appVersion";
+import { SITE_HOST, SITE_URL } from "./siteConfig";
 
 /**
  * Pure HTML5 Canvas 2D high-DPI PNG route share card renderer (0 external libraries!).
@@ -210,7 +211,7 @@ export async function renderRouteCardPngBlob(
 
   ctx.fillStyle = "#A1A1AA";
   ctx.font = `600 19px ${FONT}`;
-  ctx.fillText("jabotransit.vercel.app · Peta & Rute 2026", innerX + 82, logoY + 60);
+  ctx.fillText(`${SITE_HOST} · Peta & Rute 2026`, innerX + 82, logoY + 60);
 
   // Route tag pill on right side of header
   const tagText = route.tag.toUpperCase();
@@ -624,7 +625,7 @@ export async function renderRouteCardPngBlob(
     ctx.fillStyle = "#71717A";
     ctx.font = `700 16px ${FONT}`;
     ctx.fillText(
-      `+ ${hiddenCount} langkah lainnya — buka rute lengkap di https://jabotransit.vercel.app`,
+      `+ ${hiddenCount} langkah lainnya — buka rute lengkap di ${SITE_URL}`,
       innerX + 6,
       curY + visibleSteps.length * stepPitch + 14
     );
@@ -649,7 +650,7 @@ export async function renderRouteCardPngBlob(
     ctx.fillText(truncateText(ctx, exitTip, innerW - 36), innerX + 18, tipY + 52);
   }
 
-  // 8. Prominent Watermark Footer Bar with https://jabotransit.vercel.app
+  // 8. Prominent Watermark Footer Bar with SITE_URL
   ctx.save();
   roundRectPath(ctx, cardX, cardY, cardW, cardH, 38);
   ctx.clip();
@@ -659,7 +660,7 @@ export async function renderRouteCardPngBlob(
 
   ctx.fillStyle = "#FFFFFF";
   ctx.font = `800 ${isStory ? 26 : 24}px ${FONT}`;
-  ctx.fillText("https://jabotransit.vercel.app", innerX, footerTop + (isStory ? 56 : 50));
+  ctx.fillText(SITE_URL, innerX, footerTop + (isStory ? 56 : 50));
 
   ctx.fillStyle = "#A1A1AA";
   ctx.font = `600 ${isStory ? 18 : 16.5}px ${FONT}`;
@@ -700,7 +701,7 @@ export async function renderRouteCardPngBlob(
     ctx.fillStyle = "#71717A";
     ctx.font = `700 20px ${FONT}`;
     ctx.textAlign = "center";
-    ctx.fillText("Buka gratis di https://jabotransit.vercel.app", W / 2, H - 52);
+    ctx.fillText(`Buka gratis di ${SITE_URL}`, W / 2, H - 52);
     ctx.textAlign = "left";
   }
 
@@ -741,7 +742,7 @@ export async function shareOrDownloadRouteCardPng(
       if (navigator.canShare({ files: [file] })) {
         await navigator.share({
           title: `Rute ${opts.origin.name} → ${opts.destination.name}`,
-          text: `Cek rute transum Jabodetabek gratis di https://jabotransit.vercel.app`,
+          text: `Cek rute transum Jabodetabek gratis di ${SITE_URL}`,
           files: [file],
         });
         return "shared";

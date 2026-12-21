@@ -1,7 +1,6 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/siteConfig";
 import { TRANSIT_LINES } from "@/lib/transitData";
-
-const SITE_URL = "https://jabotransit.vercel.app";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();
@@ -29,6 +28,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       url: `${SITE_URL}/bantuan`,
       lastModified: now,
       changeFrequency: "weekly",
+      priority: 0.8,
+    },
+    {
+      url: `${SITE_URL}/showroom-3d`,
+      lastModified: now,
+      changeFrequency: "monthly",
       priority: 0.8,
     },
   ];

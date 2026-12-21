@@ -21,13 +21,18 @@ import {
 } from "lucide-react";
 import { STATION_MAP } from "@/lib/transitData";
 import { haversineKm } from "@/lib/routing";
-import { getLastServiceAlert, getPlatformGuidance } from "@/lib/commuterTips";
+import {
+  getLastServiceAlert,
+  getPlatformGuidance,
+  getRouteLastTrainCountdown,
+} from "@/lib/commuterTips";
 import {
   formatReportAgeId,
   LiveReportItem,
   matchLiveReportsToLeg,
 } from "@/lib/liveReportMatcher";
 import { RouteLeg, RouteOption } from "@/lib/types";
+import { SITE_HOST } from "@/lib/siteConfig";
 
 interface LiveTripNavigatorProps {
   route: RouteOption;
@@ -200,12 +205,33 @@ export default function LiveTripNavigator({
   const watchIdRef = useRef<number | null>(null);
   const triggeredForStepRef = useRef<number | null>(null);
 
+  // Lightweight 30s live clock for Last Train Countdown ticking while navigating
+  const [liveClockMs, setLiveClockMs] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setLiveClockMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const totalSteps = route.legs.length;
   const safeIdx = Math.min(stepIdx, Math.max(0, totalSteps - 1));
   const currentLeg = route.legs[safeIdx];
   const target = useMemo(
     () => (currentLeg ? getLegTarget(currentLeg) : null),
     [currentLeg]
+  );
+
+  const effectiveCountdownDate = useMemo(
+    () => departureTime ?? new Date(liveClockMs),
+    [departureTime, liveClockMs]
+  );
+
+  const lastTrainCountdown = useMemo(
+    () =>
+      getRouteLastTrainCountdown(
+        route.legs.slice(safeIdx),
+        effectiveCountdownDate
+      ),
+    [route.legs, safeIdx, effectiveCountdownDate]
   );
 
   // Auto-enable live phone notifications on mount if user already granted permission earlier
@@ -300,7 +326,7 @@ export default function LiveTripNavigator({
     }
     if (typeof window !== "undefined" && !window.isSecureContext) {
       setNotifHint(
-        "Notifikasi HP aktif otomatis di alamat HTTPS (jabotransit.vercel.app) atau localhost."
+        `Notifikasi HP aktif otomatis di alamat HTTPS (${SITE_HOST}) atau localhost.`
       );
       return;
     }
@@ -483,6 +509,38 @@ export default function LiveTripNavigator({
           })}
         </div>
       </div>
+
+      {/* Compact Live Last-Train Countdown Strip */}
+      {lastTrainCountdown && (
+        <div
+          className={`px-4 py-2 border-b text-[11px] flex items-center justify-between gap-2 shrink-0 ${
+            lastTrainCountdown.status === "closed"
+              ? "bg-rose-50 border-rose-200 text-rose-950"
+              : lastTrainCountdown.status === "critical" ||
+                lastTrainCountdown.transferMissRisk
+              ? "bg-amber-50 border-amber-200 text-amber-950"
+              : lastTrainCountdown.status === "amari_24h"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+              : "bg-indigo-50 border-indigo-200 text-indigo-950"
+          }`}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span className="font-bold truncate">
+              {lastTrainCountdown.allAmari24h
+                ? "Sisa rute beroperasi 24 Jam (AMARI)"
+                : lastTrainCountdown.status === "closed"
+                ? `Jadwal terakhir ${lastTrainCountdown.lineCode} sudah lewat (${lastTrainCountdown.lastDeparture} WIB)`
+                : `Kereta/bus terakhir ${lastTrainCountdown.lineCode} (${lastTrainCountdown.lastDeparture} WIB): sisa ${lastTrainCountdown.countdownText}`}
+            </span>
+          </div>
+          {lastTrainCountdown.transferMissRisk && (
+            <span className="shrink-0 px-1.5 py-0.5 rounded bg-rose-600 text-white text-[9.5px] font-extrabold uppercase">
+              Risiko Tertinggal Transit Terakhir
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Triggered Arrival Alarm Banner */}
       {alarmTriggered && target && (

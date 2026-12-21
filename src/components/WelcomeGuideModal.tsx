@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { APP_VERSION } from "@/lib/appVersion";
+import { SITE_HOST } from "@/lib/siteConfig";
 import {
   buildAuthenticJaklingkoMesh,
   buildCurvedStreetLampMesh,
@@ -217,7 +218,7 @@ const SLIDES: GuideSlide[] = [
         icon: ImageDown,
         iconColor: "text-sky-700",
         title: "Kartu PNG Boarding Pass (4:5 & IG Story 9:16)",
-        desc: "Langsung jadi gambar rapi lengkap dengan alur warna moda, info jalur teduh, dan link jabotransit.vercel.app.",
+        desc: `Langsung jadi gambar rapi lengkap dengan alur warna moda, info jalur teduh, dan link ${SITE_HOST}.`,
       },
       {
         icon: Network,
@@ -1271,7 +1272,7 @@ function ShareOfflineStage() {
         </div>
 
         <div className="text-[9.5px] font-bold text-zinc-300 truncate">
-          jabotransit.vercel.app
+          {SITE_HOST}
         </div>
       </div>
 

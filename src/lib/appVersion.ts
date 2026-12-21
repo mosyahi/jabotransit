@@ -1,7 +1,7 @@
-export const APP_VERSION = "3.5.0";
-export const APP_VERSION_SHORT = "v3.5";
+export const APP_VERSION = "3.6.0";
+export const APP_VERSION_SHORT = "v3.6";
 export const APP_CODENAME =
-  "Realisme Kota 3D: Aspal & Trotoar, Stasiun Peron Ganda, Viaduct Mulus & Anti-Tabrakan";
+  "Update Jaringan 2026 (258 Stasiun · 55 Koridor), Pantauan Banjir Live, Mode Hemat Data & Optimasi PageSpeed Mobile";
 
 export type ChangelogTag =
   | "Perbaikan Jalur"
@@ -24,6 +24,35 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: "v3.6.0",
+    date: "Desember 2026",
+    label: "Update Jaringan 2026, Pantauan Banjir Real-Time, Mode Hemat Data & Optimasi PageSpeed Mobile",
+    summary:
+      "Pembaruan besar jaringan 2026 (258 stasiun · 55 koridor · 41 transfer), integrasi pantauan banjir Jabodetabek real-time (PetaBencana.id), fitur tarif khusus Rp 1, hitung mundur kereta terakhir, kalkulator ongkos komuter bulanan, Mode Hemat Data (Lite 2D), optimasi PageSpeed Mobile menyeluruh, serta Public API v1.1.0 di domain resmi jabotransit.mosyahi.my.id.",
+    items: [
+      {
+        tag: "Perbaikan Jalur",
+        text: "Pembaruan jaringan 2026 (258 stasiun inti, 55 koridor, 41 transfer): penutupan Stasiun Karet & integrasi ke Stasiun BNI City (1 Sep 2026), penamaan resmi LRTJ 1B (Pramuka BPKP & Pasar Pramuka) serta Halte TJ Senayan Bank Jakarta (GBK), koridor baru B51 (Cikarang – Cawang), penambahan halte pada T11, B41, D11, D21, D41, S11, S61, T31, SH1, serta pelurusan lengkungan rel LRT Jakarta Kelapa Gading, KRL Merak Krenceng, dan Manggarai–Cikini.",
+      },
+      {
+        tag: "Cuaca & Info",
+        text: "Pantauan Banjir & Genangan Jabodetabek real-time (PetaBencana.id / BPBD) lengkap dengan kartu status di tab Info Live (Ringkasan & Cuaca), marker dan tombol toggle Titik Banjir di peta, serta peringatan otomatis Waspada Genangan pada kartu rute bila terdapat titik banjir dekat stasiun/halte yang dilewati.",
+      },
+      {
+        tag: "Fitur Baru",
+        text: "Tarif Khusus Rp 1 otomatis untuk event Pemprov DKI (Nataru, HUT DKI, HUT RI) pada MRT, LRT Jakarta, Transjakarta & Transjabodetabek, hitung mundur real-time Kereta/Bus Terakhir (WIB), Kalkulator Ongkos Komuter Bulanan + Park & Ride, serta Mode Hemat Data (Lite 2D) dengan deteksi otomatis koneksi lambat.",
+      },
+      {
+        tag: "Performa & Cache",
+        text: "Optimasi PageSpeed Mobile: auto-popup diganti chip panduan non-blocking, dynamic-import modul WebGL 3D hanya saat tombol 3D diklik (chunk 3D terpisah 23,8 KB), lazy-load kartu rute/kalkulator/panduan, defer ringan mount peta (CLS = 0), dan penundaan fetch sekunder (chunk app/page turun 384 KB → 307 KB).",
+      },
+      {
+        tag: "Performa & Cache",
+        text: "Perapihan tombol mobile & desktop (baris aksi cepat 1-baris rata dengan titik indikator hujan, tombol share 2×2 tanpa wrap, filter moda desktop 1 baris, kredit peta OSM/CARTO diringkas jadi ikon ⓘ), upgrade Public API /api/v1/network v1.1.0 (10 endpoint + Park & Ride + event tarif khusus + data GTFS), domain kanonik https://jabotransit.mosyahi.my.id, rate-limiter terdistribusi Supabase, arsitektur data modular + auto-validator (npm run validate:data), serta pembaruan Service Worker jabotran-shell-v3.6.0.",
+      },
+    ],
+  },
   {
     version: "v3.5.0",
     date: "Desember 2026",

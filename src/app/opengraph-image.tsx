@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { SITE_HOST } from "@/lib/siteConfig";
 
 export const alt = "JaboTransit — Peta & Panduan Transportasi Umum Jabodetabek";
 export const size = {
@@ -186,7 +187,7 @@ export default function OpenGraphImage() {
         >
           <span>Rute Door-to-Door • Jarak, Waktu & Tarif JakLingko • Cuaca Live</span>
           <span style={{ color: "#18181B", fontWeight: 800 }}>
-            jabotransit.vercel.app
+            {SITE_HOST}
           </span>
         </div>
       </div>

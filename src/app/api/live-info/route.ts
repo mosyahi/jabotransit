@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
-import { LiveStatusPayload, LiveUpdateItem, LiveWeatherCity } from "@/lib/types";
+import { getSpecialFareBannerEvent } from "@/lib/specialFareEvents";
+import { STATIONS } from "@/lib/transitData";
+import {
+  LiveFloodPoint,
+  LiveStatusPayload,
+  LiveUpdateItem,
+  LiveWeatherCity,
+} from "@/lib/types";
 
 const CITIES = [
   { city: "Jakarta Pusat", area: "Monas · Sudirman · Thamrin", lat: -6.1862, lng: 106.8294 },
@@ -204,9 +211,151 @@ const LATEST_2026_UPDATES: LiveUpdateItem[] = [
   },
 ];
 
+function approxDistMeters(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number
+): number {
+  const dy = (lat2 - lat1) * 111_320;
+  const dx = (lng2 - lng1) * 110_600;
+  return Math.round(Math.hypot(dx, dy));
+}
+
+function sanitizeFloodText(input: unknown, maxLen: number): string {
+  if (typeof input !== "string") return "";
+  return input
+    .replace(/[<>]/g, "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function formatCityName(raw: string): string {
+  if (!raw) return "Jabodetabek";
+  return raw
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : ""))
+    .join(" ");
+}
+
+async function fetchJabodetabekFloods(): Promise<LiveFloodPoint[]> {
+  try {
+    const res = await fetch(
+      "https://data.petabencana.id/reports?disaster=flood&timeperiod=86400&geoformat=geojson",
+      {
+        signal: AbortSignal.timeout(5000),
+        next: { revalidate: 300 },
+      }
+    );
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      result?: {
+        features?: Array<{
+          geometry?: { type?: string; coordinates?: unknown };
+          properties?: {
+            pkey?: string | number;
+            created_at?: string;
+            title?: string | null;
+            text?: string | null;
+            report_data?: { flood_depth?: number | string | null };
+            tags?: { city?: string | null };
+          };
+        }>;
+      };
+    };
+
+    const features = json?.result?.features;
+    if (!Array.isArray(features)) return [];
+
+    const points: LiveFloodPoint[] = [];
+    for (const f of features) {
+      if (f?.geometry?.type !== "Point" || !Array.isArray(f.geometry.coordinates)) {
+        continue;
+      }
+      const lng = Number(f.geometry.coordinates[0]);
+      const lat = Number(f.geometry.coordinates[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+
+      // Filter strictly to Jabodetabek bounding box
+      if (lat < -6.72 || lat > -5.98 || lng < 106.42 || lng > 107.25) {
+        continue;
+      }
+
+      const props = f.properties ?? {};
+      const rawDepth = Number(props.report_data?.flood_depth ?? 0);
+      const depthCm = Number.isFinite(rawDepth) && rawDepth > 0 ? Math.round(rawDepth) : null;
+      const severity: LiveFloodPoint["severity"] =
+        depthCm !== null && depthCm >= 70
+          ? "tinggi"
+          : depthCm !== null && depthCm >= 30
+          ? "sedang"
+          : "waspada";
+
+      const cityRaw = sanitizeFloodText(props.tags?.city ?? "", 50);
+      const city = formatCityName(cityRaw || "Jabodetabek");
+      const titleRaw = sanitizeFloodText(props.title ?? "", 70);
+      const area = titleRaw || city;
+      const description = sanitizeFloodText(
+        props.text ?? "Laporan genangan/banjir terpantau di sekitar area ini.",
+        180
+      );
+
+      let nearestStationId: string | null = null;
+      let nearestStationName: string | null = null;
+      let bestDist = Infinity;
+      for (const st of STATIONS) {
+        const d = approxDistMeters(lat, lng, st.lat, st.lng);
+        if (d < bestDist) {
+          bestDist = d;
+          nearestStationId = st.id;
+          nearestStationName = st.name;
+        }
+      }
+
+      const withinRange = bestDist <= 3000;
+      points.push({
+        id: String(props.pkey ?? `${lat.toFixed(4)}-${lng.toFixed(4)}`),
+        area,
+        city,
+        lat,
+        lng,
+        depthCm,
+        severity,
+        description,
+        createdAt:
+          typeof props.created_at === "string"
+            ? props.created_at
+            : new Date().toISOString(),
+        source: "petabencana",
+        sourceLabel: "PetaBencana.id / BPBD",
+        nearestStationId: withinRange ? nearestStationId : null,
+        nearestStationName: withinRange ? nearestStationName : null,
+        distanceToStationMeters: withinRange ? bestDist : null,
+      });
+    }
+
+    const sevRank = (s: LiveFloodPoint["severity"]) =>
+      s === "tinggi" ? 1 : s === "sedang" ? 2 : 3;
+
+    points.sort((a, b) => {
+      const sd = sevRank(a.severity) - sevRank(b.severity);
+      if (sd !== 0) return sd;
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    });
+
+    return points.slice(0, 25);
+  } catch {
+    return [];
+  }
+}
+
 export async function GET() {
   const wib = getWibContext();
   const weather: LiveWeatherCity[] = [];
+  const floodsPromise = fetchJabodetabekFloods();
 
   try {
     const lats = CITIES.map((c) => c.lat).join(",");
@@ -267,6 +416,13 @@ export async function GET() {
     // Graceful fallback if offline
   }
 
+  const floods = await floodsPromise;
+  const maxDepthCm = floods.reduce<number | null>((acc, f) => {
+    if (typeof f.depthCm !== "number") return acc;
+    if (acc === null || f.depthCm > acc) return f.depthCm;
+    return acc;
+  }, null);
+
   const rainyCities = weather.filter((w) => w.isRain).map((w) => w.city);
   const rainWarning =
     rainyCities.length > 0
@@ -275,11 +431,24 @@ export async function GET() {
         )}. Utamakan jalur transit beratap (Terowongan Kendal, Skybridge CSW, JPM Dukuh Atas, Skywalk Kebayoran) dan siapkan payung untuk akses jalan kaki.`
       : undefined;
 
+  const specialFareEvent = getSpecialFareBannerEvent(new Date());
+  const activeTariffHint = specialFareEvent?.isActiveNow
+    ? `${specialFareEvent.badge} (MRT/LRTJ/TJ) · ${wib.activeTariffHint}`
+    : wib.activeTariffHint;
+
   const payload: LiveStatusPayload = {
     updatedAt: new Date().toISOString(),
     ...wib,
+    activeTariffHint,
+    specialFareEvent,
     weather,
     rainWarning,
+    floods,
+    floodSummary: {
+      activeCount: floods.length,
+      maxDepthCm,
+      sourceLabel: "PetaBencana.id / BPBD",
+    },
     updates: LATEST_2026_UPDATES,
   };
 

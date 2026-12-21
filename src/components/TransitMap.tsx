@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import maplibregl from "maplibre-gl";
 import {
@@ -16,6 +16,7 @@ import {
   Flame,
   Gauge,
   Layers,
+  Loader2,
   LocateFixed,
   Map as MapIcon,
   MapPin,
@@ -29,6 +30,8 @@ import {
   Trees,
   Volume2,
   VolumeX,
+  Waves,
+  WifiOff,
   X,
 } from "lucide-react";
 import {
@@ -43,7 +46,12 @@ import {
   TRANSFER_LINKS,
   TRANSIT_LINES,
 } from "@/lib/transitData";
-import { LocationPoint, RouteOption, TransitMode } from "@/lib/types";
+import {
+  LiveFloodPoint,
+  LocationPoint,
+  RouteOption,
+  TransitMode,
+} from "@/lib/types";
 import {
   GtfsNetworkData,
   GtfsRouteItem,
@@ -66,12 +74,23 @@ import {
   SimulatedVehicle,
   vehiclesToGeoJson,
 } from "@/lib/vehicleSimulator";
-import {
-  createWebGL3DFleetLayer,
-  Fleet3DLayerController,
-} from "@/lib/webgl3dFleet";
+import type { Fleet3DLayerController } from "@/lib/webgl3dFleet";
 import { TransitAudioEngine } from "@/lib/transitAudio";
 import WeatherMapOverlay, { getWeatherEffectKind } from "./WeatherMapOverlay";
+import { useLiteMode } from "@/hooks/useLiteMode";
+import { useMapGeoJsonData } from "@/hooks/useMapGeoJsonData";
+import {
+  applySkyAtmosphere,
+  declutterOverviewBasemap,
+  ensure3DBuildingsLayer,
+  escapeHtml,
+  lerpBearingDeg,
+  MAP_STYLES,
+  MapTheme,
+  projectAheadLngLat,
+  QUICK_AREAS,
+  registerVehicleSprites,
+} from "@/lib/mapBasemap3d";
 
 export interface SelectedGtfsOverlay {
   route: GtfsRouteItem;
@@ -105,993 +124,7 @@ interface TransitMapProps {
   clearVehicleNonce?: number;
   weatherCode?: number | null;
   weatherLabel?: string | null;
-}
-
-type MapTheme = "voyager" | "liberty" | "fiord";
-
-const MAP_STYLES: Record<
-  MapTheme,
-  {
-    label: string;
-    url: string;
-    dark: boolean;
-    fontBold: string;
-    fontRegular: string;
-  }
-> = {
-  voyager: {
-    label: "Bersih",
-    url: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
-    dark: false,
-    fontBold: "Open Sans Bold",
-    fontRegular: "Open Sans Regular",
-  },
-  liberty: {
-    label: "Detail",
-    url: "https://tiles.openfreemap.org/styles/liberty",
-    dark: false,
-    fontBold: "Noto Sans Bold",
-    fontRegular: "Noto Sans Regular",
-  },
-  fiord: {
-    label: "Malam",
-    url: "https://tiles.openfreemap.org/styles/fiord",
-    dark: true,
-    fontBold: "Noto Sans Bold",
-    fontRegular: "Noto Sans Regular",
-  },
-};
-
-const QUICK_AREAS: Array<{
-  label: string;
-  center: [number, number];
-  zoom: number;
-}> = [
-  { label: "Jabodetabek", center: [106.8272, -6.2297], zoom: 10.6 },
-  { label: "Pusat", center: [106.823, -6.208], zoom: 13.0 },
-  { label: "Depok / Bogor", center: [106.815, -6.45], zoom: 11.3 },
-  { label: "Bekasi", center: [106.985, -6.245], zoom: 12.0 },
-  { label: "Tangerang", center: [106.685, -6.185], zoom: 11.7 },
-];
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
-/**
- * Generates sharp HiDPI authentic-livery 2D top-down vehicle sprites (for zoom < 13.7;
- * at zoom >= 13.6, full native WebGL 3D multi-car extruded models take over seamlessly).
- */
-function registerVehicleSprites(map: maplibregl.Map) {
-  if (typeof document === "undefined") return;
-
-  for (const mode of MODE_ORDER) {
-    const iconId = `veh-${mode}`;
-    if (map.hasImage(iconId)) continue;
-
-    const meta = MODE_META[mode];
-    const spec = REAL_FLEET_SPECS[mode];
-    const isRail = meta.isRail;
-    const width = 30;
-    const height = isRail ? 86 : mode === "jaklingko" ? 32 : 46;
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) continue;
-
-    if (isRail) {
-      // Multi-car top-down silhouette scaled proportionally by real car count (2, 6, or 10 cars)
-      const visualCars = spec.carCount >= 8 ? 4 : spec.carCount >= 4 ? 3 : 2;
-      const gap = 2.5;
-      const startY = 4;
-      const availH = height - 8 - gap * (visualCars - 1);
-      const carH = Math.floor(availH / visualCars);
-
-      for (let c = 0; c < visualCars; c++) {
-        const cy = startY + c * (carH + gap);
-        // High-contrast dark drop shadow + crisp white badge halo so 2D trains pop on colorful maps
-        ctx.fillStyle = "rgba(15,23,42,0.35)";
-        drawRoundedRect(ctx, 3.5, cy + 1.2, 23, carH + 2.5, c === 0 ? 7.5 : 4);
-        ctx.fill();
-        ctx.fillStyle = "#FFFFFF";
-        drawRoundedRect(ctx, 4.5, cy - 1, 21, carH + 2, c === 0 ? 7 : 3.8);
-        ctx.fill();
-
-        // Main roof shell
-        ctx.fillStyle = spec.roofColor;
-        drawRoundedRect(ctx, 6, cy, 18, carH, c === 0 ? 6 : 3);
-        ctx.fill();
-
-        // Iconic side livery trim stripes
-        ctx.fillStyle = spec.stripeColor;
-        ctx.fillRect(6, cy + 2, 2.5, carH - 4);
-        ctx.fillRect(21.5, cy + 2, 2.5, carH - 4);
-
-        // Roof AC unit pods
-        ctx.fillStyle = spec.acColor;
-        drawRoundedRect(ctx, 11, cy + carH * 0.28, 8, carH * 0.44, 1.8);
-        ctx.fill();
-
-        // Lead & tail nose livery cap
-        if (c === 0) {
-          ctx.fillStyle = spec.noseColor;
-          drawRoundedRect(ctx, 6, cy, 18, 6.5, 5);
-          ctx.fill();
-          // Dark cab windshield
-          ctx.fillStyle = "#090D16";
-          drawRoundedRect(ctx, 8.5, cy + 2.5, 13, 3.8, 1.6);
-          ctx.fill();
-          // Headlights
-          ctx.fillStyle = "#FEF08A";
-          ctx.fillRect(8.5, cy + 0.6, 3.2, 1.5);
-          ctx.fillRect(18.3, cy + 0.6, 3.2, 1.5);
-        } else if (c === visualCars - 1) {
-          ctx.fillStyle = spec.noseColor;
-          drawRoundedRect(ctx, 6, cy + carH - 4.5, 18, 4.5, 2.5);
-          ctx.fill();
-        }
-      }
-    } else {
-      // Authentic bus / Mikrotrans van top-down silhouette facing North
-      const padY = 3;
-      const bodyH = height - padY * 2;
-      ctx.fillStyle = "rgba(15,23,42,0.35)";
-      drawRoundedRect(ctx, 3.5, padY + 1.2, 23, bodyH + 2, 7.5);
-      ctx.fill();
-      ctx.fillStyle = "#FFFFFF";
-      drawRoundedRect(ctx, 4.5, padY - 1, 21, bodyH + 2, 7);
-      ctx.fill();
-
-      // White roof with livery sides
-      ctx.fillStyle = spec.lowerColor;
-      drawRoundedRect(ctx, 6, padY, 18, bodyH, 6);
-      ctx.fill();
-
-      ctx.fillStyle = spec.roofColor;
-      drawRoundedRect(ctx, 8.2, padY + 6, 13.6, bodyH - 9, 3);
-      ctx.fill();
-
-      // Center racing stripe + roof AC unit
-      ctx.fillStyle = spec.stripeColor;
-      ctx.fillRect(14, padY + 7.5, 2, bodyH - 12);
-
-      if (mode !== "jaklingko") {
-        ctx.fillStyle = spec.acColor;
-        drawRoundedRect(ctx, 10.5, padY + bodyH * 0.44, 9, 10, 2);
-        ctx.fill();
-      }
-
-      // Panoramic front windshield
-      ctx.fillStyle = "#090D16";
-      drawRoundedRect(ctx, 8, padY + 2.2, 14, 4.8, 2);
-      ctx.fill();
-
-      // Headlights
-      ctx.fillStyle = "#FEF08A";
-      ctx.fillRect(8.2, padY + 0.5, 3, 1.4);
-      ctx.fillRect(18.8, padY + 0.5, 3, 1.4);
-    }
-
-    const imgData = ctx.getImageData(0, 0, width, height);
-    map.addImage(iconId, imgData, { pixelRatio: 2 });
-  }
-}
-
-function declutterOverviewBasemap(map: maplibregl.Map, isDark = false) {
-  const style = map.getStyle();
-  if (!style?.layers) return;
-  for (const l of style.layers) {
-    // Push noisy highway shield boxes ([1], [17], [11]) to zoom >= 12.5 so Jabodetabek overview stays clean
-    if (/shield|ref/i.test(l.id) && l.type === "symbol") {
-      try {
-        map.setLayerZoomRange(l.id, 12.5, 24);
-      } catch {
-        // ignore immutable layers
-      }
-      continue;
-    }
-
-    // Restyle basemap roads in Light/3D mode so asphalt (slate gray) contrasts clearly
-    // against crisp bright sidewalk curbs & dashed lane markings (zero extra CPU cost!)
-    if (
-      !isDark &&
-      l.type === "line" &&
-      !l.id.startsWith("network-") &&
-      !l.id.startsWith("jabotran-") &&
-      !l.id.startsWith("route-") &&
-      !l.id.startsWith("gtfs-")
-    ) {
-      const idLow = l.id.toLowerCase();
-      const srcLayer =
-        "source-layer" in l && typeof l["source-layer"] === "string"
-          ? l["source-layer"].toLowerCase()
-          : "";
-      const isRoadLayer =
-        /road|street|highway|motorway|trunk|primary|secondary|tertiary|tunnel|bridge/.test(
-          idLow
-        ) || srcLayer === "transportation";
-      if (!isRoadLayer || /rail|ferry|path|foot|cycle|track|pier/.test(idLow)) {
-        continue;
-      }
-
-      try {
-        if (/casing|outline|border/.test(idLow)) {
-          // Bright concrete sidewalk / curb border framing the darker asphalt roadway
-          map.setPaintProperty(
-            l.id,
-            "line-color",
-            /motorway|trunk|primary/.test(idLow) ? "#FFFFFF" : "#F8FAFC"
-          );
-        } else if (/motorway|trunk/.test(idLow)) {
-          map.setPaintProperty(l.id, "line-color", "#7E8A9C");
-        } else if (/primary/.test(idLow)) {
-          map.setPaintProperty(l.id, "line-color", "#8F9BAD");
-        } else if (/secondary|tertiary/.test(idLow)) {
-          map.setPaintProperty(l.id, "line-color", "#A5B0C0");
-        } else {
-          map.setPaintProperty(l.id, "line-color", "#BCC5D2");
-        }
-      } catch {
-        // ignore immutable paint expressions
-      }
-    }
-  }
-
-  // Inject crisp GPU-native sidewalk halo & dashed white asphalt lane markings at close zoom (z >= 15.5)
-  if (!isDark) {
-    let firstRoadLayerId: string | undefined;
-    let lastRoadLayerId: string | undefined;
-    let roadSourceId: string | undefined;
-    let roadSourceLayer: string | undefined;
-
-    for (const l of style.layers) {
-      if (
-        l.type !== "line" ||
-        l.id.startsWith("network-") ||
-        l.id.startsWith("jabotran-") ||
-        l.id.startsWith("route-") ||
-        l.id.startsWith("gtfs-")
-      ) {
-        continue;
-      }
-      const idLow = l.id.toLowerCase();
-      const srcLayer =
-        "source-layer" in l && typeof l["source-layer"] === "string"
-          ? l["source-layer"]
-          : "";
-      if (
-        srcLayer.toLowerCase() === "transportation" &&
-        !/rail|ferry|path|foot|cycle|track|pier/.test(idLow)
-      ) {
-        if (!firstRoadLayerId) {
-          firstRoadLayerId = l.id;
-          roadSourceId = "source" in l && typeof l.source === "string" ? l.source : undefined;
-          roadSourceLayer = srcLayer;
-        }
-        lastRoadLayerId = l.id;
-      }
-    }
-
-    if (roadSourceId && roadSourceLayer && firstRoadLayerId && lastRoadLayerId) {
-      // 1. Concrete Sidewalk (Trotoar) apron right beneath road asphalt at close zoom!
-      if (!map.getLayer("jabotran-road-sidewalk-outer")) {
-        try {
-          map.addLayer(
-            {
-              id: "jabotran-road-sidewalk-outer",
-              type: "line",
-              source: roadSourceId,
-              "source-layer": roadSourceLayer,
-              minzoom: 15.2,
-              filter: [
-                "in",
-                ["get", "class"],
-                ["literal", ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"]],
-              ],
-              layout: { "line-join": "round", "line-cap": "round" },
-              paint: {
-                "line-color": "#D4D2C8",
-                "line-width": [
-                  "interpolate",
-                  ["exponential", 1.7],
-                  ["zoom"],
-                  15.5,
-                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 12, ["secondary", "tertiary"], 9.5, 6.5],
-                  18,
-                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 30, ["secondary", "tertiary"], 23, 15],
-                  20,
-                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 64, ["secondary", "tertiary"], 48, 30],
-                ],
-                "line-opacity": [
-                  "interpolate",
-                  ["linear"],
-                  ["zoom"],
-                  15.2,
-                  0,
-                  16.2,
-                  0.92,
-                ],
-              },
-            },
-            firstRoadLayerId
-          );
-          map.addLayer(
-            {
-              id: "jabotran-road-sidewalk-inner",
-              type: "line",
-              source: roadSourceId,
-              "source-layer": roadSourceLayer,
-              minzoom: 15.2,
-              filter: [
-                "in",
-                ["get", "class"],
-                ["literal", ["motorway", "trunk", "primary", "secondary", "tertiary", "minor"]],
-              ],
-              layout: { "line-join": "round", "line-cap": "round" },
-              paint: {
-                "line-color": "#F3F2EC",
-                "line-width": [
-                  "interpolate",
-                  ["exponential", 1.7],
-                  ["zoom"],
-                  15.5,
-                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 10.6, ["secondary", "tertiary"], 8.2, 5.4],
-                  18,
-                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 27, ["secondary", "tertiary"], 20.5, 13],
-                  20,
-                  ["match", ["get", "class"], ["motorway", "trunk", "primary"], 58, ["secondary", "tertiary"], 43, 26],
-                ],
-                "line-opacity": [
-                  "interpolate",
-                  ["linear"],
-                  ["zoom"],
-                  15.2,
-                  0,
-                  16.2,
-                  0.98,
-                ],
-              },
-            },
-            firstRoadLayerId
-          );
-        } catch {
-          // ignore if tile schema differs
-        }
-      }
-
-      // 2. Crisp dashed white lane markings (Marka Jalan) right on top of major asphalt roads!
-      const afterLastIdx = style.layers.findIndex((x) => x.id === lastRoadLayerId) + 1;
-      const beforeMarkingsId = style.layers[afterLastIdx]?.id;
-      if (!map.getLayer("jabotran-road-markings")) {
-        try {
-          map.addLayer(
-            {
-              id: "jabotran-road-markings",
-              type: "line",
-              source: roadSourceId,
-              "source-layer": roadSourceLayer,
-              minzoom: 16.0,
-              filter: [
-                "in",
-                ["get", "class"],
-                ["literal", ["motorway", "trunk", "primary", "secondary"]],
-              ],
-              layout: { "line-join": "round", "line-cap": "butt" },
-              paint: {
-                "line-color": "#FFFFFF",
-                "line-width": [
-                  "interpolate",
-                  ["linear"],
-                  ["zoom"],
-                  16,
-                  0.9,
-                  18.5,
-                  1.8,
-                  20,
-                  2.6,
-                ],
-                "line-dasharray": [3.5, 4.5],
-                "line-opacity": [
-                  "interpolate",
-                  ["linear"],
-                  ["zoom"],
-                  16.0,
-                  0,
-                  17.0,
-                  0.78,
-                ],
-              },
-            },
-            beforeMarkingsId
-          );
-        } catch {
-          // ignore if tile schema differs
-        }
-      }
-    }
-  }
-}
-
-function ensure3DBuildingsLayer(
-  map: maplibregl.Map,
-  enabled: boolean,
-  isDark: boolean
-) {
-  const layerId = "jabotran-3d-buildings";
-  const roofLayerId = "jabotran-3d-roofs";
-  const resLayerId = "jabotran-3d-res-walls";
-  const resRoofLayerId = "jabotran-3d-res-roofs";
-  const managedIds = new Set([layerId, roofLayerId, resLayerId, resRoofLayerId]);
-  const style = map.getStyle();
-  if (!style || !style.sources) return;
-
-  // Hide any built-in style fill-extrusion layer & flat 2D building fills during 3D
-  // so 2D stays crisp flat 2D and 3D renders solid two-tone buildings with pastel rooftops.
-  for (const l of style.layers ?? []) {
-    if (l.type === "fill-extrusion" && !managedIds.has(l.id)) {
-      try {
-        map.setLayoutProperty(l.id, "visibility", "none");
-      } catch {
-        // ignore immutable layers
-      }
-    } else if (
-      l.type === "fill" &&
-      (l.id === "building" || l.id === "building-top")
-    ) {
-      try {
-        map.setLayoutProperty(l.id, "visibility", enabled ? "none" : "visible");
-      } catch {
-        // ignore immutable layers
-      }
-    }
-  }
-
-  // Apply crisp angled directional sunlight in 3D so walls & roofs have distinct sunlit/shaded depth
-  try {
-    map.setLight(
-      enabled
-        ? {
-            anchor: "viewport",
-            color: isDark ? "#cbd5e1" : "#fffbf5",
-            intensity: isDark ? 0.35 : 0.42,
-            position: [1.35, 200, 40],
-          }
-        : {
-            anchor: "viewport",
-            color: "#ffffff",
-            intensity: 0.15,
-            position: [1.15, 210, 30],
-          }
-    );
-  } catch {
-    // ignore if light unsupported
-  }
-
-  if (!enabled) {
-    // Fully detach 3D walls, 3D pastel roofs & auxiliary OpenFreeMap source in 2D mode
-    // so 2D browsing downloads ZERO extra planet tiles and uses minimum GPU/RAM!
-    for (const lid of [resRoofLayerId, resLayerId, roofLayerId, layerId]) {
-      if (map.getLayer(lid)) {
-        try {
-          map.removeLayer(lid);
-        } catch {
-          // ignore
-        }
-      }
-    }
-    if (map.getSource("jabotran-ofm-3d")) {
-      try {
-        map.removeSource("jabotran-ofm-3d");
-      } catch {
-        // ignore
-      }
-    }
-    return;
-  }
-
-  if (map.getLayer(layerId)) {
-    for (const lid of [layerId, roofLayerId, resLayerId, resRoofLayerId]) {
-      if (map.getLayer(lid)) {
-        map.setLayoutProperty(lid, "visibility", "visible");
-      }
-    }
-    return;
-  }
-
-  const vectorSourceId = Object.keys(style.sources).find((key) => {
-    const src = style.sources[key];
-    return src && src.type === "vector";
-  });
-  if (!vectorSourceId) return;
-
-  // Best of both worlds: on CARTO ("Bersih") basemaps whose Protomaps tiles lack real
-  // Jakarta building heights, lazily attach OpenFreeMap's vector tile source ONLY when 3D
-  // is activated so 3D skyscrapers & houses have crisp real OSM heights on top of the clean CARTO map!
-  let bldSource = vectorSourceId;
-  let bldSourceLayer = "building";
-
-  const hasProtomaps = Boolean(style.sources.protomaps);
-  if (hasProtomaps) {
-    const ofmSourceId = "jabotran-ofm-3d";
-    if (!map.getSource(ofmSourceId)) {
-      try {
-        map.addSource(ofmSourceId, {
-          type: "vector",
-          url: "https://tiles.openfreemap.org/planet",
-        });
-      } catch {
-        // Fallback gracefully to Protomaps if offline
-      }
-    }
-    if (map.getSource(ofmSourceId)) {
-      bldSource = ofmSourceId;
-      bldSourceLayer = "building";
-    } else {
-      bldSource = "protomaps";
-      bldSourceLayer = "buildings";
-    }
-  } else {
-    const refBldLayer = style.layers?.find(
-      (l) =>
-        "source-layer" in l &&
-        (l["source-layer"] === "building" || l["source-layer"] === "buildings")
-    );
-    bldSource =
-      (refBldLayer &&
-      "source" in refBldLayer &&
-      typeof refBldLayer.source === "string"
-        ? refBldLayer.source
-        : null) || vectorSourceId;
-    bldSourceLayer =
-      (refBldLayer &&
-      "source-layer" in refBldLayer &&
-      typeof refBldLayer["source-layer"] === "string"
-        ? refBldLayer["source-layer"]
-        : null) || "building";
-  }
-
-  // Place 3D buildings & pastel roofs ABOVE all basemap road/bridge layers (so roads NEVER cut across skyscrapers!)
-  // while keeping station labels & our 3D WebGL fleet cleanly visible on top.
-  const insertBeforeId = map.getLayer("jabotran-3d-fleet")
-    ? "jabotran-3d-fleet"
-    : map.getLayer("stations-hub-labels")
-    ? "stations-hub-labels"
-    : style.layers?.find(
-        (l) => l.type === "symbol" && l.layout && "text-field" in l.layout
-      )?.id;
-
-  const idBucket6: maplibregl.ExpressionSpecification = [
-    "%",
-    [
-      "abs",
-      [
-        "floor",
-        [
-          "+",
-          ["to-number", ["coalesce", ["id"], 0], 0],
-          ["*", ["to-number", ["coalesce", ["get", "render_height"], 7], 7], 3],
-        ],
-      ],
-    ],
-    6,
-  ];
-  const idBucket4: maplibregl.ExpressionSpecification = [
-    "%",
-    [
-      "abs",
-      [
-        "floor",
-        [
-          "+",
-          ["to-number", ["coalesce", ["id"], 0], 0],
-          ["*", ["to-number", ["coalesce", ["get", "render_height"], 15], 15], 3],
-        ],
-      ],
-    ],
-    4,
-  ];
-  const fallbackResidentialHeight: maplibregl.ExpressionSpecification = [
-    "match",
-    idBucket6,
-    0,
-    5.5,
-    1,
-    7.0,
-    2,
-    8.5,
-    3,
-    6.2,
-    4,
-    9.5,
-    5,
-    7.8,
-    7.0,
-  ];
-  const heightExpr: maplibregl.ExpressionSpecification = [
-    "coalesce",
-    ["get", "render_height"],
-    ["get", "height"],
-    fallbackResidentialHeight,
-  ];
-
-  const baseHeightExpr: maplibregl.ExpressionSpecification = [
-    "coalesce",
-    ["get", "render_min_height"],
-    ["get", "min_height"],
-    0,
-  ];
-  const wallTopExpr: maplibregl.ExpressionSpecification = [
-    "max",
-    baseHeightExpr,
-    ["-", heightExpr, 0.55],
-  ];
-
-  const useSplitHybrid = hasProtomaps && bldSource === "jabotran-ofm-3d";
-  const protomapsBucket6: maplibregl.ExpressionSpecification = [
-    "%",
-    ["abs", ["floor", ["to-number", ["coalesce", ["id"], 0], 0]]],
-    6,
-  ];
-  const protomapsResH: maplibregl.ExpressionSpecification = [
-    "coalesce",
-    ["get", "height"],
-    [
-      "match",
-      protomapsBucket6,
-      0,
-      5.4,
-      1,
-      6.8,
-      2,
-      8.2,
-      3,
-      6.0,
-      4,
-      9.0,
-      5,
-      7.4,
-      6.6,
-    ],
-  ];
-  const protomapsWallTop: maplibregl.ExpressionSpecification = [
-    "max",
-    0,
-    ["-", protomapsResH, 0.55],
-  ];
-
-  try {
-    // 0. Hybrid residential pastel houses from Protomaps (every house has unique OSM id -> true 6-color pastel roof mix!)
-    if (useSplitHybrid) {
-      map.addLayer(
-        {
-          id: resLayerId,
-          type: "fill-extrusion",
-          source: "protomaps",
-          "source-layer": "buildings",
-          minzoom: 14.2,
-          filter: ["<", ["coalesce", ["get", "height"], 6], 11],
-          paint: {
-            "fill-extrusion-color": isDark ? "#1e293b" : "#F3F0E8",
-            "fill-extrusion-height": [
-              "interpolate",
-              ["linear"],
-              ["zoom"],
-              13.2,
-              0,
-              14.2,
-              protomapsWallTop,
-            ],
-            "fill-extrusion-base": 0,
-            "fill-extrusion-vertical-gradient": true,
-            "fill-extrusion-opacity": 1,
-          },
-        },
-        insertBeforeId
-      );
-      map.addLayer(
-        {
-          id: resRoofLayerId,
-          type: "fill-extrusion",
-          source: "protomaps",
-          "source-layer": "buildings",
-          minzoom: 14.2,
-          filter: ["<", ["coalesce", ["get", "height"], 6], 11],
-          paint: {
-            "fill-extrusion-color": isDark
-              ? "#334155"
-              : [
-                  "match",
-                  protomapsBucket6,
-                  0,
-                  "#F28B72",
-                  1,
-                  "#98D8AA",
-                  2,
-                  "#FCE1A6",
-                  3,
-                  "#F7B787",
-                  4,
-                  "#C7CEEA",
-                  5,
-                  "#B8D8EE",
-                  "#F28B72",
-                ],
-            "fill-extrusion-height": [
-              "interpolate",
-              ["linear"],
-              ["zoom"],
-              13.2,
-              0,
-              14.2,
-              protomapsResH,
-            ],
-            "fill-extrusion-base": [
-              "interpolate",
-              ["linear"],
-              ["zoom"],
-              13.2,
-              0,
-              14.2,
-              protomapsWallTop,
-            ],
-            "fill-extrusion-vertical-gradient": false,
-            "fill-extrusion-opacity": 1,
-          },
-        },
-        insertBeforeId
-      );
-    }
-
-    // 1. Mid-rise & tall Jakarta skyscrapers from OpenFreeMap (real 11–260m heights!)
-    map.addLayer(
-      {
-        id: layerId,
-        type: "fill-extrusion",
-        source: bldSource,
-        "source-layer": bldSourceLayer,
-        minzoom: 14.2,
-        filter: useSplitHybrid
-          ? [
-              "all",
-              [">=", ["coalesce", ["get", "layer"], 0], 0],
-              [">=", ["coalesce", ["get", "render_height"], ["get", "height"], 0], 11],
-            ]
-          : [">=", ["coalesce", ["get", "layer"], 0], 0],
-        paint: {
-          "fill-extrusion-color": isDark
-            ? [
-                "interpolate",
-                ["linear"],
-                heightExpr,
-                0,
-                "#1e293b",
-                26,
-                "#334155",
-                80,
-                "#475569",
-              ]
-            : [
-                "case",
-                ["<", heightExpr, 18],
-                [
-                  "match",
-                  idBucket4,
-                  0,
-                  "#F4F1EA",
-                  1,
-                  "#EFECE4",
-                  2,
-                  "#EDF1F5",
-                  3,
-                  "#F5EFE6",
-                  "#F4F1EA",
-                ],
-                ["<", heightExpr, 34],
-                "#E5EAF0",
-                [
-                  "interpolate",
-                  ["linear"],
-                  heightExpr,
-                  34,
-                  "#D5E1EC",
-                  75,
-                  "#B4CFE6",
-                  130,
-                  "#8DB9DE",
-                ],
-              ],
-          "fill-extrusion-height": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            13.2,
-            0,
-            14.2,
-            wallTopExpr,
-          ],
-          "fill-extrusion-base": baseHeightExpr,
-          "fill-extrusion-vertical-gradient": true,
-          "fill-extrusion-opacity": 1,
-        },
-      },
-      insertBeforeId
-    );
-
-    // 2. Crisp contrasting pastel rooftop caps for mid-rise & skyscrapers
-    map.addLayer(
-      {
-        id: roofLayerId,
-        type: "fill-extrusion",
-        source: bldSource,
-        "source-layer": bldSourceLayer,
-        minzoom: 14.2,
-        filter: useSplitHybrid
-          ? [
-              "all",
-              [">=", ["coalesce", ["get", "layer"], 0], 0],
-              [">=", ["coalesce", ["get", "render_height"], ["get", "height"], 0], 11],
-            ]
-          : [">=", ["coalesce", ["get", "layer"], 0], 0],
-        paint: {
-          "fill-extrusion-color": isDark
-            ? [
-                "interpolate",
-                ["linear"],
-                heightExpr,
-                0,
-                "#334155",
-                26,
-                "#475569",
-                80,
-                "#64748b",
-              ]
-            : [
-                "case",
-                ["<", heightExpr, 22],
-                [
-                  "match",
-                  idBucket6,
-                  0,
-                  "#F28B72",
-                  1,
-                  "#98D8AA",
-                  2,
-                  "#FCE1A6",
-                  3,
-                  "#F7B787",
-                  4,
-                  "#C7CEEA",
-                  5,
-                  "#B8D8EE",
-                  "#F28B72",
-                ],
-                ["<", heightExpr, 38],
-                [
-                  "match",
-                  idBucket4,
-                  0,
-                  "#E6C7A8",
-                  1,
-                  "#B5DEC1",
-                  2,
-                  "#C5D7EA",
-                  3,
-                  "#E2D4C5",
-                  "#C5D7EA",
-                ],
-                "#94BFE0",
-              ],
-          "fill-extrusion-height": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            13.2,
-            0,
-            14.2,
-            heightExpr,
-          ],
-          "fill-extrusion-base": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            13.2,
-            0,
-            14.2,
-            wallTopExpr,
-          ],
-          "fill-extrusion-vertical-gradient": false,
-          "fill-extrusion-opacity": 1,
-        },
-      },
-      insertBeforeId
-    );
-  } catch {
-    // Gracefully skip if style lacks a building source-layer
-  }
-}
-
-function applySkyAtmosphere(
-  map: maplibregl.Map,
-  enabled: boolean,
-  isDark: boolean
-) {
-  try {
-    if (!enabled) {
-      map.setSky({
-        "fog-ground-blend": 0,
-        "horizon-fog-blend": 0,
-        "sky-horizon-blend": 0,
-        "atmosphere-blend": 0,
-      });
-      return;
-    }
-    map.setSky(
-      isDark
-        ? {
-            "sky-color": "#0f172a",
-            "horizon-color": "#1e293b",
-            "fog-color": "#1e293b",
-            "fog-ground-blend": 0.65,
-            "horizon-fog-blend": 0.72,
-            "sky-horizon-blend": 0.6,
-          }
-        : {
-            "sky-color": "#bae6fd",
-            "horizon-color": "#f8fafc",
-            "fog-color": "#f8fafc",
-            "fog-ground-blend": 0.55,
-            "horizon-fog-blend": 0.85,
-            "sky-horizon-blend": 0.65,
-          }
-    );
-  } catch {
-    // Gracefully skip if style does not support sky
-  }
-}
-
-function lerpBearingDeg(fromDeg: number, toDeg: number, factor: number): number {
-  const diff = ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
-  return (fromDeg + diff * factor + 360) % 360;
-}
-
-function projectAheadLngLat(
-  lng: number,
-  lat: number,
-  bearingDeg: number,
-  aheadMeters: number
-): [number, number] {
-  const rad = (bearingDeg * Math.PI) / 180;
-  return [
-    lng + (Math.sin(rad) * aheadMeters) / METERS_PER_DEG_LNG,
-    lat + (Math.cos(rad) * aheadMeters) / METERS_PER_DEG_LAT,
-  ];
+  floods?: LiveFloodPoint[];
 }
 
 function TransitMap({
@@ -1121,6 +154,7 @@ function TransitMap({
   clearVehicleNonce = 0,
   weatherCode = null,
   weatherLabel = null,
+  floods = [],
 }: TransitMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -1159,6 +193,7 @@ function TransitMap({
     null
   );
   const [showAllGtfs, setShowAllGtfs] = useState(false);
+  const [showFloods, setShowFloods] = useState(true);
   const [showWeatherAnim, setShowWeatherAnim] = useState(true);
   const [showWorld3D, setShowWorld3D] = useState(true);
   const showWorld3DRef = useRef(true);
@@ -1210,22 +245,36 @@ function TransitMap({
   selectedVehicleIdRef.current = selectedVehicle?.id ?? null;
   const is3DRef = useRef<boolean>(false);
   is3DRef.current = is3D;
+  const [is3DLoading, setIs3DLoading] = useState(false);
   const fleet3dRef = useRef<Fleet3DLayerController | null>(null);
-  if (!fleet3dRef.current) {
-    fleet3dRef.current = createWebGL3DFleetLayer("jabotran-3d-fleet");
-  }
+  const fleet3dLoadPromiseRef = useRef<Promise<Fleet3DLayerController> | null>(
+    null
+  );
 
   const [roadShapesVersion, setRoadShapesVersion] = useState(() =>
     hasCoreRoadShapes() ? 1 : 0
   );
   const [accessPathsVersion, setAccessPathsVersion] = useState(0);
 
-  // Auto-enable lightweight vehicle simulation on first load (desktop & mobile;
-  // adaptive 30 FPS + viewport culling keeps phone battery & CPU light).
-  useEffect(() => {
-    simTimeRef.current = Date.now();
-    setShowVehicles(true);
-  }, []);
+  const { liteMode, liteAutoReason, toggleLiteMode, exitLiteFor3D } =
+    useLiteMode({
+      onEnterLite: () => {
+        setIs3D(false);
+        setShowVehicles(false);
+        setShowWorld3D(false);
+        setShowWeatherAnim(false);
+        setFollowingVehicleId(null);
+      },
+      onExitLite: (for3D) => {
+        simTimeRef.current = Date.now();
+        setShowVehicles(true);
+        setShowWorld3D(true);
+        setShowWeatherAnim(true);
+        if (for3D) {
+          // caller switches is3D ON
+        }
+      },
+    });
 
   // Notify parent when a vehicle card opens/closes so mobile bottom sheet steps aside cleanly
   const hasSelectedVehicle = selectedVehicle !== null;
@@ -1545,495 +594,97 @@ function TransitMap({
     };
   }, [selectedRoute]);
 
-  const precomputedLineCoords = useMemo(() => {
-    const map: Record<string, [number, number][]> = {};
-    for (const line of TRANSIT_LINES) {
-      map[line.id] = buildLineCoordinates(line);
-    }
-    return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roadShapesVersion]);
-
   const isDark = MAP_STYLES[mapTheme].dark;
   const isDarkRef = useRef<boolean>(false);
   isDarkRef.current = isDark;
 
-  // Network lines GeoJSON split into Rail/BRT (solid) and Mikrotrans/Transjabo
-  const networkLines = useMemo(() => {
-    const modeSet = new Set(visibleModes);
-    const hasHighlight = Boolean(
-      selectedRoute || selectedLineId || selectedGtfsRoute
-    );
-
-    const solidFeatures: GeoJSON.Feature[] = [];
-    const feederFeatures: GeoJSON.Feature[] = [];
-
-    for (const line of TRANSIT_LINES) {
-      if (!modeSet.has(line.mode)) continue;
-      const coords = precomputedLineCoords[line.id] ?? [];
-      if (coords.length < 2) continue;
-
-      const isFocused = selectedLineId === line.id;
-      const isRail = MODE_META[line.mode].isRail;
-      const baseWidth = isRail ? 3.8 : 2.9;
-
-      const feature: GeoJSON.Feature = {
-        type: "Feature",
-        properties: {
-          id: line.id,
-          code: line.code,
-          name: line.name,
-          mode: line.mode,
-          isRail: isRail ? 1 : 0,
-          headway: line.headwayMinutes,
-          color: line.color,
-          offset: hasHighlight && isFocused ? 0 : line.mapOffset ?? 0,
-          width: isFocused ? 6.2 : hasHighlight ? 2.1 : baseWidth,
-          opacity: isFocused ? 1 : hasHighlight ? 0.18 : 0.85,
-        },
-        geometry: {
-          type: "LineString",
-          coordinates: coords,
-        },
-      };
-
-      if (line.mode === "jaklingko") {
-        feederFeatures.push(feature);
-      } else {
-        solidFeatures.push(feature);
-      }
-    }
-
-    return {
-      solid: { type: "FeatureCollection" as const, features: solidFeatures },
-      feeder: { type: "FeatureCollection" as const, features: feederFeatures },
-    };
-  }, [
+  const {
+    precomputedLineCoords,
+    networkLines,
+    gtfsOverlay,
+    allGtfsLinesGeoJson,
+    topDensityHubs,
+    analysisGeoJson,
+    transferLinksGeoJson,
+    stationsGeoJson,
+    routeOverlay,
+    simulationTracks,
+  } = useMapGeoJsonData({
     visibleModes,
     selectedLineId,
     selectedGtfsRoute,
     selectedRoute,
-    precomputedLineCoords,
-  ]);
+    selectedStationId,
+    waypoints,
+    gtfsNetData,
+    showAllGtfs,
+    analysisMode,
+    walkScope,
+    roadShapesVersion,
+    accessPathsVersion,
+    isDark,
+  });
 
-  // Selected GTFS Official Route Overlay (lazy-loaded Mikrotrans JAK / Non-BRT / etc.)
-  const gtfsOverlay = useMemo(() => {
-    const lineFeatures: GeoJSON.Feature[] = [];
-    const stopFeatures: GeoJSON.Feature[] = [];
+  const simulationTracksRef = useRef(simulationTracks);
+  simulationTracksRef.current = simulationTracks;
 
-    if (selectedGtfsRoute && !selectedRoute) {
-      const { route, stops } = selectedGtfsRoute;
-      if (route.path.length >= 2) {
-        lineFeatures.push({
-          type: "Feature",
-          properties: {
-            code: route.code,
-            name: route.name,
-            color: route.color,
-            isMikro: route.cat === "mikrotrans" ? 1 : 0,
-          },
-          geometry: {
-            type: "LineString",
-            coordinates: route.path,
-          },
-        });
+  const ensureFleet3DLoaded = useCallback(async () => {
+    const attachLayer = (controller: Fleet3DLayerController) => {
+      const map = mapRef.current;
+      if (map && map.isStyleLoaded() && !map.getLayer("jabotran-3d-fleet")) {
+        controller.rebuildViaducts(simulationTracksRef.current);
+        const beforeId = map.getLayer("sim-vehicles-layer")
+          ? "sim-vehicles-layer"
+          : undefined;
+        map.addLayer(controller.layer, beforeId);
       }
-      stops.forEach((st, idx) => {
-        stopFeatures.push({
-          type: "Feature",
-          properties: {
-            name: st.name,
-            code: route.code,
-            color: route.color,
-            isEndpoint: idx === 0 || idx === stops.length - 1 ? 1 : 0,
-          },
-          geometry: {
-            type: "Point",
-            coordinates: [st.lng, st.lat],
-          },
-        });
-      });
-    }
-
-    return {
-      line: { type: "FeatureCollection" as const, features: lineFeatures },
-      stops: { type: "FeatureCollection" as const, features: stopFeatures },
     };
-  }, [selectedGtfsRoute, selectedRoute]);
 
-  // All 241 GTFS Official Non-BRT / Mikrotrans / Royaltrans Routes Overlay (lazy toggle)
-  const allGtfsLinesGeoJson = useMemo(() => {
-    if (!showAllGtfs || !gtfsNetData || selectedRoute) {
-      return {
-        type: "FeatureCollection" as const,
-        features: [] as GeoJSON.Feature[],
-      };
+    if (fleet3dRef.current) {
+      attachLayer(fleet3dRef.current);
+      return fleet3dRef.current;
     }
-    const features: GeoJSON.Feature[] = [];
-    for (const r of gtfsNetData.routes) {
-      if (!r.path || r.path.length < 2) continue;
-      features.push({
-        type: "Feature",
-        properties: {
-          id: r.id,
-          code: r.code,
-          name: r.name,
-          cat: r.cat,
-          color: r.color,
-          fareLabel: r.fareLabel,
-          hours: r.hours,
-        },
-        geometry: {
-          type: "LineString",
-          coordinates: r.path,
-        },
-      });
-    }
-    return { type: "FeatureCollection" as const, features };
-  }, [showAllGtfs, gtfsNetData, selectedRoute]);
 
-  // Top Transit Hubs ranked by number of serving core corridors (for Analisis legend)
-  const topDensityHubs = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const line of TRANSIT_LINES) {
-      const seen = new Set<string>();
-      for (const s of line.stops) {
-        if (seen.has(s.stationId)) continue;
-        seen.add(s.stationId);
-        counts.set(s.stationId, (counts.get(s.stationId) ?? 0) + 1);
+    if (fleet3dLoadPromiseRef.current) {
+      const existing = await fleet3dLoadPromiseRef.current;
+      attachLayer(existing);
+      return existing;
+    }
+
+    setIs3DLoading(true);
+    const loadPromise = import("@/lib/webgl3dFleet").then(
+      ({ createWebGL3DFleetLayer }) => {
+        const controller = createWebGL3DFleetLayer("jabotran-3d-fleet");
+        fleet3dRef.current = controller;
+        return controller;
       }
+    );
+    fleet3dLoadPromiseRef.current = loadPromise;
+    try {
+      const controller = await loadPromise;
+      attachLayer(controller);
+      return controller;
+    } finally {
+      fleet3dLoadPromiseRef.current = null;
+      setIs3DLoading(false);
     }
-    return STATIONS.map((st) => ({
-      id: st.id,
-      name: st.hubName ?? st.name.replace(/^(Stasiun|Halte TJ)\s+/i, ""),
-      lat: st.lat,
-      lng: st.lng,
-      count: counts.get(st.id) ?? 0,
-      modesCount: st.modes.length,
-    }))
-      .sort((a, b) => b.count - a.count || b.modesCount - a.modesCount)
-      .slice(0, 5);
   }, []);
 
-  // Lightweight GPU Heatmap Dataset for Analisis mode (Kepadatan Layanan & Jarak Jalan ke Halte)
-  const analysisGeoJson = useMemo(() => {
-    if (analysisMode === "off") {
-      return {
-        type: "FeatureCollection" as const,
-        features: [] as GeoJSON.Feature[],
-      };
+  const handleToggle3D = useCallback(() => {
+    if (is3DRef.current && followingIdRef.current) {
+      stopFollowingVehicle(true);
+      return;
     }
-
-    const features: GeoJSON.Feature[] = [];
-
-    if (analysisMode === "density") {
-      const lineCounts = new Map<string, number>();
-      for (const line of TRANSIT_LINES) {
-        for (const s of line.stops) {
-          lineCounts.set(s.stationId, (lineCounts.get(s.stationId) ?? 0) + 1);
-        }
-      }
-      for (const st of STATIONS) {
-        const c = lineCounts.get(st.id) ?? 1;
-        const w = Math.min(1, (c + (st.isHub ? 2 : 0)) / 9);
-        features.push({
-          type: "Feature",
-          properties: { weight: w },
-          geometry: { type: "Point", coordinates: [st.lng, st.lat] },
-        });
-      }
-      if (gtfsNetData) {
-        // Sample every 2nd GTFS stop for buttery-smooth GPU density rendering (~3,600 pts)
-        for (let i = 0; i < gtfsNetData.stops.length; i += 2) {
-          const [, lat, lng] = gtfsNetData.stops[i];
-          features.push({
-            type: "Feature",
-            properties: { weight: 0.14 },
-            geometry: { type: "Point", coordinates: [lng, lat] },
-          });
-        }
-      }
-    } else {
-      // walk mode: proximity to nearest rail station or all transit stops
-      for (const st of STATIONS) {
-        const isRailStation = st.modes.some((m) => MODE_META[m].isRail);
-        if (walkScope === "rail" && !isRailStation) continue;
-        features.push({
-          type: "Feature",
-          properties: { weight: 1 },
-          geometry: { type: "Point", coordinates: [st.lng, st.lat] },
-        });
-      }
-      if (walkScope === "all" && gtfsNetData) {
-        for (let i = 0; i < gtfsNetData.stops.length; i += 2) {
-          const [, lat, lng] = gtfsNetData.stops[i];
-          features.push({
-            type: "Feature",
-            properties: { weight: 0.72 },
-            geometry: { type: "Point", coordinates: [lng, lat] },
-          });
-        }
-      }
+    if (is3DRef.current) {
+      setIs3D(false);
+      return;
     }
-
-    return { type: "FeatureCollection" as const, features };
-  }, [analysisMode, walkScope, gtfsNetData]);
-
-  const transferLinksGeoJson = useMemo(() => {
-    const modeSet = new Set(visibleModes);
-    const features = TRANSFER_LINKS.filter((link) => {
-      const a = STATION_MAP[link.fromStationId];
-      const b = STATION_MAP[link.toStationId];
-      if (!a || !b) return false;
-      return (
-        a.modes.some((m) => modeSet.has(m)) &&
-        b.modes.some((m) => modeSet.has(m))
-      );
-    }).map((link) => {
-      const a = STATION_MAP[link.fromStationId];
-      const b = STATION_MAP[link.toStationId];
-      return {
-        type: "Feature" as const,
-        properties: { facility: link.facility },
-        geometry: {
-          type: "LineString" as const,
-          coordinates: [
-            [a.lng, a.lat],
-            [b.lng, b.lat],
-          ],
-        },
-      };
+    exitLiteFor3D();
+    void ensureFleet3DLoaded().then(() => {
+      setIs3D(true);
     });
-
-    return { type: "FeatureCollection" as const, features };
-  }, [visibleModes]);
-
-  const stationsGeoJson = useMemo(() => {
-    const modeSet = new Set(visibleModes);
-    const hasHighlight = Boolean(selectedRoute || selectedLineId);
-
-    const focusedLineStations = new Set<string>();
-    if (selectedLineId) {
-      const line = TRANSIT_LINES.find((l) => l.id === selectedLineId);
-      line?.stops.forEach((s) => focusedLineStations.add(s.stationId));
-    }
-
-    const features = STATIONS.filter((st) =>
-      st.modes.some((m) => modeSet.has(m))
-    ).map((st) => {
-      const isSelected = st.id === selectedStationId;
-      const inFocusedLine = focusedLineStations.has(st.id);
-      const primaryColor = MODE_META[st.modes[0]].color;
-
-      const shortLabel = st.name
-        .replace(/^Stasiun\s+/i, "")
-        .replace(/^Halte TJ\s+/i, "")
-        .replace(/^Halte Transjabodetabek\s+/i, "")
-        .replace(/^Halte Mikrotrans\s+/i, "")
-        .replace(/^MRT\s+/i, "")
-        .replace(/^LRTJ\s+/i, "")
-        .replace(/^LRT\s+/i, "");
-
-      return {
-        type: "Feature" as const,
-        properties: {
-          id: st.id,
-          name: st.name,
-          shortLabel,
-          area: st.area,
-          modesText: st.modes.map((m) => MODE_META[m].shortLabel).join(" / "),
-          primaryColor,
-          isHub: st.isHub ? 1 : 0,
-          isSelected: isSelected ? 1 : 0,
-          inFocusedLine: inFocusedLine ? 1 : 0,
-          radius: isSelected
-            ? 8
-            : inFocusedLine
-            ? 6
-            : st.isHub
-            ? 5.6
-            : 3.6,
-          opacity: isSelected || inFocusedLine ? 1 : hasHighlight ? 0.28 : 1,
-        },
-        geometry: {
-          type: "Point" as const,
-          coordinates: [st.lng, st.lat],
-        },
-      };
-    });
-
-    return { type: "FeatureCollection" as const, features };
-  }, [visibleModes, selectedLineId, selectedRoute, selectedStationId]);
-
-  // Active Route Overlay (ride + walking transfers + first/last-mile access + A/T/B pins)
-  const routeOverlay = useMemo(() => {
-    const rideFeatures: GeoJSON.Feature[] = [];
-    const walkFeatures: GeoJSON.Feature[] = [];
-    const accessFeatures: GeoJSON.Feature[] = [];
-    const stopDots: GeoJSON.Feature[] = [];
-    const pins: Array<{
-      id?: string;
-      lng: number;
-      lat: number;
-      badge: string;
-      label: string;
-      color: string;
-    }> = [];
-
-    if (selectedRoute) {
-      const addedPinKeys = new Set<string>();
-
-      selectedRoute.legs.forEach((leg) => {
-        if (leg.type === "access") {
-          const profile = leg.transportType === "walk" ? "foot" : "driving";
-          const liveRoad =
-            leg.transportType !== "gtfs_feeder"
-              ? getCachedLiveRoadPath(leg.fromCoords, leg.toCoords, profile)
-              : null;
-          accessFeatures.push({
-            type: "Feature",
-            properties: {
-              stage: leg.stage,
-              transportType: leg.transportType,
-              color:
-                leg.transportType === "gtfs_feeder"
-                  ? leg.feederColor ?? "#0F766E"
-                  : "#18181b",
-            },
-            geometry: {
-              type: "LineString",
-              coordinates:
-                leg.pathCoords && leg.pathCoords.length >= 2
-                  ? leg.pathCoords
-                  : liveRoad && liveRoad.length >= 2
-                  ? [leg.fromCoords, ...liveRoad, leg.toCoords]
-                  : [leg.fromCoords, leg.toCoords],
-            },
-          });
-        } else if (leg.type === "ride") {
-          const isRail = MODE_META[leg.mode].isRail;
-          const rideCoords =
-            !leg.lineId.startsWith("gtfs-") && roadShapesVersion > 0
-              ? buildSegmentCoordinates(leg.lineId, leg.stationIds)
-              : leg.coordinates;
-          rideFeatures.push({
-            type: "Feature",
-            properties: {
-              color: leg.color,
-              code: leg.lineCode,
-              isRail: isRail ? 1 : 0,
-            },
-            geometry: {
-              type: "LineString",
-              coordinates: rideCoords,
-            },
-          });
-
-          leg.stationIds.forEach((id, i) => {
-            const st = STATION_MAP[id];
-            if (!st) return;
-            if (i > 0 && i < leg.stationIds.length - 1) {
-              stopDots.push({
-                type: "Feature",
-                properties: {
-                  id: st.id,
-                  name: st.name,
-                  color: leg.color,
-                },
-                geometry: { type: "Point", coordinates: [st.lng, st.lat] },
-              });
-            }
-          });
-        } else if (leg.type === "transfer") {
-          const a = STATION_MAP[leg.fromStationId];
-          const b = STATION_MAP[leg.toStationId];
-          if (a && b && a.id !== b.id) {
-            walkFeatures.push({
-              type: "Feature",
-              properties: { facility: leg.facility },
-              geometry: {
-                type: "LineString",
-                coordinates: [
-                  [a.lng, a.lat],
-                  [b.lng, b.lat],
-                ],
-              },
-            });
-          }
-          if (a && !addedPinKeys.has(`T:${a.id}`)) {
-            addedPinKeys.add(`T:${a.id}`);
-            pins.push({
-              id: a.id,
-              lng: a.lng,
-              lat: a.lat,
-              badge: "T",
-              label:
-                a.hubName ??
-                a.name.replace(/^(Stasiun|Halte TJ)\s+/i, ""),
-              color: "#D97706",
-            });
-          }
-        }
-      });
-
-      const totalWp = waypoints.length;
-      waypoints.forEach((pt, idx) => {
-        if (!pt) return;
-        const badge = WAYPOINT_BADGES[idx] ?? String(idx + 1);
-        const color =
-          idx === 0
-            ? "#15803D"
-            : idx === totalWp - 1
-            ? "#B91C1C"
-            : "#0284C7";
-        pins.push({
-          id: pt.stationId,
-          lng: pt.lng,
-          lat: pt.lat,
-          badge,
-          label: pt.name.replace(
-            /^(Stasiun|Halte TJ|Halte Transjabodetabek|Halte Mikrotrans)\s+/i,
-            ""
-          ),
-          color,
-        });
-      });
-    } else {
-      // Even without a computed route yet, show custom A / B / C pins if placed
-      const totalWp = waypoints.length;
-      waypoints.forEach((pt, idx) => {
-        if (!pt || pt.kind === "station") return;
-        const badge = WAYPOINT_BADGES[idx] ?? String(idx + 1);
-        const color =
-          idx === 0
-            ? "#15803D"
-            : idx === totalWp - 1
-            ? "#B91C1C"
-            : "#0284C7";
-        pins.push({
-          lng: pt.lng,
-          lat: pt.lat,
-          badge,
-          label: pt.name,
-          color,
-        });
-      });
-    }
-
-    return {
-      rides: { type: "FeatureCollection" as const, features: rideFeatures },
-      walks: { type: "FeatureCollection" as const, features: walkFeatures },
-      access: { type: "FeatureCollection" as const, features: accessFeatures },
-      stopDots: { type: "FeatureCollection" as const, features: stopDots },
-      pins,
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedRoute, waypoints, roadShapesVersion, accessPathsVersion]);
-
-  const simulationTracks = useMemo(
-    () => buildSimulationTracks(precomputedLineCoords),
-    [precomputedLineCoords]
-  );
+  }, [ensureFleet3DLoaded]);
 
   const latestDataRef = useRef({
     networkLines,
@@ -2044,9 +695,55 @@ function TransitMap({
     allGtfsLinesGeoJson,
     analysisGeoJson,
     analysisMode,
+    floodsGeoJson: {
+      type: "FeatureCollection",
+      features: [],
+    } as GeoJSON.FeatureCollection,
+    showFloods: true,
     isDark,
     is3D,
   });
+
+  const floodsGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
+    return {
+      type: "FeatureCollection",
+      features: floods.map((f) => ({
+        type: "Feature",
+        geometry: {
+          type: "Point",
+          coordinates: [f.lng, f.lat],
+        },
+        properties: {
+          id: f.id,
+          area: f.area,
+          city: f.city,
+          depthLabel: f.depthCm ? `Banjir ±${f.depthCm} cm` : "Genangan",
+          severity: f.severity,
+          color:
+            f.severity === "tinggi"
+              ? "#DC2626"
+              : f.severity === "sedang"
+              ? "#EA580C"
+              : "#0284C7",
+          description: f.description,
+          nearestStationName: f.nearestStationName ?? "",
+          distanceToStationMeters: f.distanceToStationMeters ?? 0,
+          sourceLabel: f.sourceLabel,
+        },
+      })),
+    };
+  }, [floods]);
+
+  const collapseAttributionControl = (container: HTMLElement | null) => {
+    if (!container) return;
+    const attrib = container.querySelector(".maplibregl-ctrl-attrib");
+    if (!attrib) return;
+    attrib.classList.remove("maplibregl-compact-show");
+    attrib.removeAttribute("open");
+    const btn = attrib.querySelector(".maplibregl-ctrl-attrib-button");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  };
+
   latestDataRef.current = {
     networkLines,
     transferLinksGeoJson,
@@ -2056,6 +753,8 @@ function TransitMap({
     allGtfsLinesGeoJson,
     analysisGeoJson,
     analysisMode,
+    floodsGeoJson,
+    showFloods,
     isDark,
     is3D,
   };
@@ -2734,10 +1433,76 @@ function TransitMap({
     // Suppress built-in style 3D buildings when in 2D mode; add colorful 3D buildings when 3D is active
     ensure3DBuildingsLayer(map, is3DRef.current, isDarkRef.current);
 
-    // Pure WebGL Procedural Low-Poly 3D Fleet & Elevated Viaducts (active in 3D mode at zoom >= 13.8)
+    // Pure WebGL Procedural Low-Poly 3D Fleet & Elevated Viaducts (lazy-loaded on demand when 3D is activated)
     if (fleet3dRef.current && !map.getLayer("jabotran-3d-fleet")) {
-      fleet3dRef.current.rebuildViaducts(simulationTracks);
-      map.addLayer(fleet3dRef.current.layer);
+      fleet3dRef.current.rebuildViaducts(simulationTracksRef.current);
+      const beforeId = map.getLayer("sim-vehicles-layer")
+        ? "sim-vehicles-layer"
+        : undefined;
+      map.addLayer(fleet3dRef.current.layer, beforeId);
+    }
+
+    // Live Flood / Genangan Markers (PetaBencana.id / BPBD)
+    if (!map.getSource("flood-points")) {
+      map.addSource("flood-points", {
+        type: "geojson",
+        data: data.showFloods
+          ? data.floodsGeoJson
+          : { type: "FeatureCollection", features: [] },
+      });
+      map.addLayer({
+        id: "flood-points-halo",
+        type: "circle",
+        source: "flood-points",
+        paint: {
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            9.5,
+            14,
+            13,
+            20,
+            16,
+            24,
+          ],
+          "circle-color": ["get", "color"],
+          "circle-opacity": 0.24,
+          "circle-stroke-color": ["get", "color"],
+          "circle-stroke-width": 1.2,
+          "circle-stroke-opacity": 0.45,
+        },
+      });
+      map.addLayer({
+        id: "flood-points-core",
+        type: "circle",
+        source: "flood-points",
+        paint: {
+          "circle-radius": 6.5,
+          "circle-color": ["get", "color"],
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2,
+        },
+      });
+      map.addLayer({
+        id: "flood-points-label",
+        type: "symbol",
+        source: "flood-points",
+        minzoom: 11.2,
+        layout: {
+          "text-field": ["get", "depthLabel"],
+          "text-font": fontBold,
+          "text-size": 10.5,
+          "text-offset": [0, 1.35],
+          "text-anchor": "top",
+          "text-allow-overlap": false,
+        },
+        paint: {
+          "text-color": ["get", "color"],
+          "text-halo-color": "#ffffff",
+          "text-halo-width": 1.6,
+        },
+      });
     }
 
     // Schedule-Simulated Animated Fleet Layer:
@@ -2832,6 +1597,7 @@ function TransitMap({
       new maplibregl.AttributionControl({ compact: true }),
       "bottom-left"
     );
+    collapseAttributionControl(containerRef.current);
 
     const popup = new maplibregl.Popup({
       closeButton: false,
@@ -2843,6 +1609,7 @@ function TransitMap({
 
     map.on("load", () => {
       attachLayers(map);
+      collapseAttributionControl(containerRef.current);
       setMapReady(true);
     });
 
@@ -2960,6 +1727,46 @@ function TransitMap({
       map.getCanvas().style.cursor = mapPickModeRef.current ? "crosshair" : "";
       popup.remove();
     };
+
+    const handleFloodHover = (
+      e: maplibregl.MapMouseEvent & {
+        features?: maplibregl.MapGeoJSONFeature[];
+      }
+    ) => {
+      if (mapPickModeRef.current) return;
+      map.getCanvas().style.cursor = "pointer";
+      const f = e.features?.[0];
+      if (!f || f.geometry.type !== "Point") return;
+      const coords = f.geometry.coordinates as [number, number];
+      const area = escapeHtml(String(f.properties?.area ?? "Jabodetabek"));
+      const depthLabel = escapeHtml(String(f.properties?.depthLabel ?? "Genangan"));
+      const desc = escapeHtml(String(f.properties?.description ?? ""));
+      const nearest = escapeHtml(String(f.properties?.nearestStationName ?? ""));
+      const dist = Number(f.properties?.distanceToStationMeters ?? 0);
+      const srcLabel = escapeHtml(String(f.properties?.sourceLabel ?? "PetaBencana.id"));
+      const rawColor = String(f.properties?.color ?? "#DC2626");
+      const color = /^#[0-9a-fA-F]{3,8}$/.test(rawColor) ? rawColor : "#DC2626";
+      popup
+        .setLngLat(coords)
+        .setHTML(
+          `<div style="padding:8px 11px;max-width:240px;">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+              <span style="font-size:9.5px;font-weight:800;background:${color};color:#fff;padding:1.5px 6px;border-radius:4px;">${depthLabel}</span>
+              <span style="font-size:11.5px;font-weight:700;color:#18181b;">${area}</span>
+            </div>
+            ${desc ? `<div style="font-size:10.5px;color:#3f3f46;line-height:1.35;">${desc}</div>` : ""}
+            <div style="font-size:9.5px;color:#71717a;margin-top:4px;">${nearest ? `Dekat ${nearest} (±${dist} m) · ` : ""}${srcLabel}</div>
+          </div>`
+        )
+        .addTo(map);
+    };
+
+    map.on("click", "flood-points-core", handleFloodHover);
+    map.on("click", "flood-points-halo", handleFloodHover);
+    map.on("mouseenter", "flood-points-core", handleFloodHover);
+    map.on("mouseleave", "flood-points-core", handleLeave);
+    map.on("mouseenter", "flood-points-halo", handleFloodHover);
+    map.on("mouseleave", "flood-points-halo", handleLeave);
 
     map.on("click", "stations-hit", handleStationClick);
     map.on("click", "stations-circle", handleStationClick);
@@ -3154,6 +1961,7 @@ function TransitMap({
     map.setStyle(MAP_STYLES[mapTheme].url);
     map.once("style.load", () => {
       attachLayers(map);
+      collapseAttributionControl(containerRef.current);
       setMapReady(true);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3181,6 +1989,10 @@ function TransitMap({
     setData("gtfs-selected-stops", gtfsOverlay.stops);
     setData("gtfs-all-lines", allGtfsLinesGeoJson);
     setData("jabotran-analysis", analysisGeoJson);
+    setData(
+      "flood-points",
+      showFloods ? floodsGeoJson : { type: "FeatureCollection", features: [] }
+    );
 
     if (map.getLayer("jabotran-analysis-heatmap")) {
       map.setPaintProperty(
@@ -3255,6 +2067,8 @@ function TransitMap({
     allGtfsLinesGeoJson,
     analysisGeoJson,
     analysisMode,
+    floodsGeoJson,
+    showFloods,
   ]);
 
   // Render A / T / B pin badges
@@ -3822,22 +2636,22 @@ function TransitMap({
 
         <button
           type="button"
-          onClick={() => {
-            if (is3D && followingIdRef.current) {
-              stopFollowingVehicle(true);
-            } else {
-              setIs3D((v) => !v);
-            }
-          }}
+          onClick={handleToggle3D}
+          disabled={is3DLoading}
           title="Mode Gedung 3D"
           aria-pressed={is3D}
-          className={`w-11 h-11 rounded-2xl border shadow-md flex flex-col items-center justify-center active:scale-95 transition ${
+          aria-busy={is3DLoading}
+          className={`w-11 h-11 rounded-2xl border shadow-md flex flex-col items-center justify-center active:scale-95 transition disabled:opacity-75 ${
             is3D
               ? "bg-zinc-900 border-zinc-900 text-white"
               : "bg-white border-zinc-200 text-zinc-800"
           }`}
         >
-          <Box className="w-4 h-4" />
+          {is3DLoading ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <Box className="w-4 h-4" />
+          )}
           <span className="text-[9px] font-extrabold leading-none mt-0.5">
             3D
           </span>
@@ -4055,6 +2869,35 @@ function TransitMap({
 
               <button
                 type="button"
+                onClick={() => setShowFloods((v) => !v)}
+                className={`p-2.5 rounded-xl border text-left transition ${
+                  showFloods
+                    ? floods.length > 0
+                      ? "bg-rose-50 border-rose-300 text-rose-950"
+                      : "bg-sky-50 border-sky-300 text-sky-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-xs font-extrabold">
+                  <span className="inline-flex items-center gap-1">
+                    <Waves className="w-3.5 h-3.5" />
+                    Banjir
+                  </span>
+                  <span className="text-[10px]">
+                    {showFloods
+                      ? floods.length > 0
+                        ? `ON (${floods.length})`
+                        : "Aman"
+                      : "OFF"}
+                  </span>
+                </div>
+                <div className="text-[10px] opacity-75 mt-0.5">
+                  PetaBencana.id (24 Jam)
+                </div>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   setShowLayerMenu(false);
                   setAnalysisMode("density");
@@ -4071,6 +2914,44 @@ function TransitMap({
                 <div className="text-[10px] text-orange-900/75 mt-0.5">
                   Kepadatan &amp; Jarak Jalan
                 </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowFloods((v) => !v)}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
+                  showFloods
+                    ? floods.length > 0
+                      ? "bg-rose-50 border-rose-300 text-rose-950"
+                      : "bg-sky-50 border-sky-200 text-sky-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700 hover:border-zinc-400"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Waves
+                    className={`w-3.5 h-3.5 ${
+                      showFloods && floods.length > 0
+                        ? "text-rose-700"
+                        : "text-sky-700"
+                    }`}
+                  />
+                  Titik Banjir (PetaBencana.id)
+                </span>
+                <span
+                  className={`text-[10px] font-extrabold ${
+                    showFloods
+                      ? floods.length > 0
+                        ? "text-rose-700"
+                        : "text-sky-700"
+                      : "text-zinc-400"
+                  }`}
+                >
+                  {showFloods
+                    ? floods.length > 0
+                      ? `ON (${floods.length})`
+                      : "ON · Aman"
+                    : "OFF"}
+                </span>
               </button>
 
               <button
@@ -4128,6 +3009,31 @@ function TransitMap({
                         : `${weatherLabel ?? "Cerah"} · Auto`
                       : "OFF"}
                   </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleLiteMode()}
+                className={`col-span-2 p-2.5 rounded-xl border text-left transition ${
+                  liteMode
+                    ? "bg-amber-50 border-amber-300 text-amber-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <WifiOff className="w-3.5 h-3.5 text-amber-700" />
+                    Mode Hemat Data (Lite 2D)
+                  </span>
+                  <span className="text-[10px]">
+                    {liteMode ? "ON · 2D Ringan" : "OFF"}
+                  </span>
+                </div>
+                <div className="text-[10.5px] font-medium opacity-80 mt-0.5">
+                  {liteMode && liteAutoReason
+                    ? `Otomatis aktif: ${liteAutoReason}`
+                    : "Matikan 3D, animasi armada & cuaca untuk sinyal lemah"}
                 </div>
               </button>
             </div>
@@ -4218,22 +3124,22 @@ function TransitMap({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => {
-              if (is3D && followingIdRef.current) {
-                stopFollowingVehicle(true);
-              } else {
-                setIs3D((v) => !v);
-              }
-            }}
+            onClick={handleToggle3D}
+            disabled={is3DLoading}
             title="Mode Gedung 3D & Perspektif"
             aria-pressed={is3D}
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-extrabold transition ${
+            aria-busy={is3DLoading}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border shadow-sm text-[11px] font-extrabold transition disabled:opacity-75 ${
               is3D
                 ? "bg-zinc-900 border-zinc-900 text-white"
                 : "bg-white border-zinc-200 text-zinc-800 hover:border-zinc-900"
             }`}
           >
-            <Box className="w-3.5 h-3.5" />
+            {is3DLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Box className="w-3.5 h-3.5" />
+            )}
             <span>3D</span>
           </button>
 
@@ -4387,6 +3293,44 @@ function TransitMap({
 
               <button
                 type="button"
+                onClick={() => setShowFloods((v) => !v)}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
+                  showFloods
+                    ? floods.length > 0
+                      ? "bg-rose-50 border-rose-300 text-rose-950"
+                      : "bg-sky-50 border-sky-200 text-sky-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700 hover:border-zinc-400"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Waves
+                    className={`w-3.5 h-3.5 ${
+                      showFloods && floods.length > 0
+                        ? "text-rose-700"
+                        : "text-sky-700"
+                    }`}
+                  />
+                  Titik Banjir (PetaBencana.id)
+                </span>
+                <span
+                  className={`text-[10px] font-extrabold ${
+                    showFloods
+                      ? floods.length > 0
+                        ? "text-rose-700"
+                        : "text-sky-700"
+                      : "text-zinc-400"
+                  }`}
+                >
+                  {showFloods
+                    ? floods.length > 0
+                      ? `ON (${floods.length})`
+                      : "ON · Aman"
+                    : "OFF"}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setShowWorld3D((v) => !v)}
                 className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-[11px] font-bold transition ${
                   showWorld3D
@@ -4446,6 +3390,35 @@ function TransitMap({
                       ? "Hujan"
                       : "Auto"
                     : "OFF"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleLiteMode()}
+                className={`w-full flex flex-col gap-0.5 px-2.5 py-2 rounded-xl border text-left transition ${
+                  liteMode
+                    ? "bg-amber-50 border-amber-300 text-amber-950"
+                    : "bg-[#FAF9F7] border-zinc-200 text-zinc-700 hover:border-zinc-400"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <WifiOff className="w-3.5 h-3.5 text-amber-700" />
+                    Mode Hemat Data (Lite 2D)
+                  </span>
+                  <span
+                    className={`text-[10px] font-extrabold ${
+                      liteMode ? "text-amber-800" : "text-zinc-500"
+                    }`}
+                  >
+                    {liteMode ? "ON · 2D Ringan" : "OFF"}
+                  </span>
+                </div>
+                <span className="text-[9.5px] font-medium opacity-80">
+                  {liteMode && liteAutoReason
+                    ? `Otomatis aktif: ${liteAutoReason}`
+                    : "Matikan 3D, animasi armada & cuaca untuk sinyal lemah"}
                 </span>
               </button>
             </div>
@@ -4715,7 +3688,10 @@ function TransitMap({
                   followingIdRef.current = selectedVehicle.id;
                   chaseBearingRef.current = selectedVehicle.bearing;
                   setFollowingVehicleId(selectedVehicle.id);
-                  if (!is3D) setIs3D(true);
+                  if (!is3D) {
+                    exitLiteFor3D();
+                    void ensureFleet3DLoaded().then(() => setIs3D(true));
+                  }
                   const isWide =
                     typeof window !== "undefined" && window.innerWidth >= 768;
                   if (!isWide) {
@@ -5179,6 +4155,28 @@ function TransitMap({
             </div>
           )}
         </div>
+      )}
+
+      {/* Clickable Lite 2D Badge when Data-Saver / Auto-Lite Mode is ON */}
+      {liteMode && (
+        <button
+          type="button"
+          onClick={() => toggleLiteMode(false)}
+          title={
+            liteAutoReason
+              ? `Lite 2D otomatis (${liteAutoReason}) — klik untuk aktifkan kembali fitur penuh`
+              : "Mode Hemat Data (Lite 2D) aktif — klik untuk matikan"
+          }
+          className="inline-flex items-center gap-1.5 absolute bottom-[122px] right-3 z-20 px-2.5 py-1 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-extrabold shadow-md transition"
+        >
+          <WifiOff className="w-3 h-3" />
+          <span>Lite 2D</span>
+          {liteAutoReason && (
+            <span className="hidden md:inline font-semibold opacity-90">
+              · {liteAutoReason}
+            </span>
+          )}
+        </button>
       )}
 
       {/* Subtle Zoom Level Indicator (Zero React re-renders via direct DOM ref) */}

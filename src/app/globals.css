@@ -80,6 +80,39 @@ body {
   }
 }
 
+/* Keep OSM/CARTO attribution legal & unobtrusive as a clean frosted (i) circle until clicked */
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(228, 228, 231, 0.85);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  min-height: 24px !important;
+  border-radius: 9999px !important;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show):not([open]) {
+  padding: 0 !important;
+  width: 24px !important;
+  height: 24px !important;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact:not(.maplibregl-compact-show):not([open]) .maplibregl-ctrl-attrib-inner {
+  display: none !important;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact-show,
+.maplibregl-ctrl-attrib.maplibregl-compact[open] {
+  border-radius: 12px !important;
+  padding: 2px 26px 2px 8px !important;
+  font-size: 10px !important;
+}
+.maplibregl-ctrl-attrib-button {
+  width: 24px !important;
+  height: 24px !important;
+  background-color: transparent !important;
+  opacity: 0.72;
+}
+.maplibregl-ctrl-attrib-button:hover {
+  opacity: 1;
+}
+
 /* Custom route pin badges on map */
 .route-pin-badge {
   display: inline-flex;

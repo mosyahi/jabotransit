@@ -153,6 +153,22 @@ export function getPlatformGuidance(
       carTip: "Pintu keluar barat langsung menuju Terowongan Kendal & MRT Dukuh Atas.",
     };
   }
+  if (stationId === "kab-bni-city") {
+    if (lineId === "ka-bandara-soetta") {
+      return {
+        platform: "Peron Khusus KA Bandara — Lantai Bawah BNI City",
+        carTip: "Gunakan eskalator gate KA Bandara (tiket QRIS/Access by KAI/Railink).",
+      };
+    }
+    return {
+      platform:
+        dir.includes("cikarang") || dir.includes("bekasi")
+          ? "Peron KRL Lin Cikarang arah Sudirman, Manggarai & Bekasi"
+          : "Peron KRL Lin Cikarang arah Tanah Abang & Duri",
+      carTip:
+        "Stasiun Karet resmi ditutup sejak 1 Sep 2026; seluruh penumpang KRL naik/turun dari Stasiun BNI City.",
+    };
+  }
 
   // ===== CAWANG / CIKOKO =====
   if (stationId === "lrtjbd-cawang") {
@@ -417,6 +433,20 @@ export function getStationDepartureWindow(
   };
 }
 
+const WIB_MINUTES_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Jakarta",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+function getWibMinutesOfDay(date: Date): number {
+  const parts = WIB_MINUTES_FORMATTER.formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? "12") % 24;
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? "0");
+  return hour * 60 + minute;
+}
+
 /**
  * Returns a countdown alert when departing within 2 hours of the line's last train/bus
  * passing the actual boarding station.
@@ -431,7 +461,7 @@ export function getLastServiceAlert(
   const win = getStationDepartureWindow(lineId, fromStationId, toStationId);
   if (!win || win.is24h) return null;
 
-  const nowMin = departureDate.getHours() * 60 + departureDate.getMinutes();
+  const nowMin = getWibMinutesOfDay(departureDate);
   const normalizedNow = nowMin < 4 * 60 + 30 ? nowMin + 1440 : nowMin;
   const normalizedLast =
     win.lastMinutesOfDay < 4 * 60 + 30
@@ -489,8 +519,7 @@ export function evaluateRouteLateNightGuard(
 ): RouteLateNightGuard | null {
   if (!departureDate) return null;
 
-  const startMinOfDay =
-    departureDate.getHours() * 60 + departureDate.getMinutes();
+  const startMinOfDay = getWibMinutesOfDay(departureDate);
   const isNightWindow = startMinOfDay >= 20 * 60 + 30 || startMinOfDay < 4 * 60 + 30;
   if (!isNightWindow) return null;
 
@@ -618,6 +647,153 @@ export function evaluateRouteLateNightGuard(
   }
 
   return null;
+}
+
+export interface LastTrainCountdownInfo {
+  allAmari24h: boolean;
+  status: "amari_24h" | "safe" | "tight" | "critical" | "closed";
+  countdownText: string;
+  transferMissRisk: boolean;
+  legsChecked: number;
+  lineCode?: string;
+  lineName?: string;
+  fromStationName?: string;
+  lastDeparture?: string;
+  estimatedBoardClock?: string;
+  minutesLeft?: number;
+  isTransferLeg?: boolean;
+}
+
+/**
+ * Computes a concise Last Train / Bus Countdown across the given legs (using WIB).
+ * Active between 20:30 WIB and 04:29 WIB. Also detects transfer miss risk on later legs.
+ */
+export function getRouteLastTrainCountdown(
+  legs: RouteLeg[],
+  referenceDate: Date | null
+): LastTrainCountdownInfo | null {
+  if (!referenceDate) return null;
+  const startMinOfDay = getWibMinutesOfDay(referenceDate);
+  const isEveningOrNight =
+    startMinOfDay >= 20 * 60 + 30 || startMinOfDay < 4 * 60 + 30;
+  if (!isEveningOrNight) return null;
+
+  let cursorMin = 0;
+  let rideIndex = 0;
+  let amariCount = 0;
+  let transferMissRisk = false;
+
+  let tightest: {
+    diff: number;
+    lineCode: string;
+    lineName: string;
+    fromStationName: string;
+    lastDeparture: string;
+    estimatedBoardClock: string;
+    isTransferLeg: boolean;
+  } | null = null;
+
+  for (const leg of legs) {
+    if (leg.type === "access") {
+      cursorMin += leg.minutes;
+      continue;
+    }
+    if (leg.type === "transfer") {
+      cursorMin += leg.walkMinutes;
+      continue;
+    }
+    if (leg.type === "waypoint") {
+      continue;
+    }
+
+    const currentRideIdx = rideIndex++;
+    const boardMinRaw = startMinOfDay + cursorMin + leg.waitMinutes;
+    cursorMin += leg.waitMinutes + leg.rideMinutes;
+
+    const line = LINE_MAP[leg.lineId];
+    if (!line) continue;
+
+    const win = getStationDepartureWindow(
+      leg.lineId,
+      leg.fromStationId,
+      leg.toStationId
+    );
+    if (!win) continue;
+
+    if (win.is24h) {
+      amariCount += 1;
+      continue;
+    }
+
+    const normalizedBoard =
+      boardMinRaw < 4 * 60 + 30 ? boardMinRaw + 1440 : boardMinRaw;
+    const normalizedLast =
+      win.lastMinutesOfDay < 4 * 60 + 30
+        ? win.lastMinutesOfDay + 1440
+        : win.lastMinutesOfDay;
+
+    const diff = normalizedLast - normalizedBoard;
+    const isTransferLeg = currentRideIdx > 0;
+    if (isTransferLeg && diff <= 35) {
+      transferMissRisk = true;
+    }
+
+    if (!tightest || diff < tightest.diff) {
+      tightest = {
+        diff,
+        lineCode: line.code,
+        lineName: line.name,
+        fromStationName: leg.fromStationName,
+        lastDeparture: win.lastAtStation,
+        estimatedBoardClock: formatMinOfDay(boardMinRaw),
+        isTransferLeg,
+      };
+    }
+  }
+
+  if (rideIndex === 0) return null;
+  if (!tightest && amariCount === rideIndex) {
+    return {
+      allAmari24h: true,
+      status: "amari_24h",
+      countdownText: "24 Jam (AMARI)",
+      transferMissRisk: false,
+      legsChecked: rideIndex,
+    };
+  }
+  if (!tightest) return null;
+
+  const clamped = Math.max(0, tightest.diff);
+  const status: LastTrainCountdownInfo["status"] =
+    tightest.diff <= 0
+      ? "closed"
+      : tightest.diff <= 30
+      ? "critical"
+      : tightest.diff <= 75
+      ? "tight"
+      : "safe";
+
+  const countdownText =
+    tightest.diff <= 0
+      ? "Sudah lewat"
+      : clamped >= 60
+      ? `${Math.floor(clamped / 60)} jam ${clamped % 60} mnt`
+      : `${clamped} mnt`;
+
+  return {
+    allAmari24h: false,
+    status,
+    countdownText,
+    transferMissRisk,
+    legsChecked: rideIndex,
+    lineCode: tightest.lineCode,
+    lineName: tightest.lineName,
+    fromStationName: tightest.fromStationName,
+    lastDeparture: tightest.lastDeparture,
+    estimatedBoardClock: tightest.estimatedBoardClock,
+    minutesLeft: clamped,
+    isTransferLeg: tightest.isTransferLeg,
+  };
 }
 
 export interface RouteAccessibilitySummary {

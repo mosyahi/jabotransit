@@ -172,6 +172,17 @@ export interface FareBreakdownItem {
   note?: string;
 }
 
+export interface SpecialFareEventInfo {
+  id: string;
+  title: string;
+  badge: string;
+  detail: string;
+  promoFare: number;
+  dateRangeLabel: string;
+  eligibleModes: TransitMode[];
+  isActiveNow: boolean;
+}
+
 export interface FareBreakdown {
   transitNormalTotal: number;
   transitFinalTotal: number;
@@ -184,6 +195,7 @@ export interface FareBreakdown {
   isJaklingkoIntegrated: boolean;
   integrationSavings: number;
   integrationNote?: string;
+  specialFareEvent?: SpecialFareEventInfo | null;
   items: FareBreakdownItem[];
   cardsRecommended: string[];
 }
@@ -250,6 +262,29 @@ export interface LiveUpdateItem {
   focusStationId?: string;
 }
 
+export interface LiveFloodPoint {
+  id: string;
+  area: string;
+  city: string;
+  lat: number;
+  lng: number;
+  depthCm: number | null;
+  severity: "waspada" | "sedang" | "tinggi";
+  description: string;
+  createdAt: string;
+  source: "petabencana" | "warga";
+  sourceLabel: string;
+  nearestStationId?: string | null;
+  nearestStationName?: string | null;
+  distanceToStationMeters?: number | null;
+}
+
+export interface LiveFloodSummary {
+  activeCount: number;
+  maxDepthCm: number | null;
+  sourceLabel: string;
+}
+
 export interface LiveStatusPayload {
   updatedAt: string;
   wibTime: string;
@@ -258,9 +293,12 @@ export interface LiveStatusPayload {
   servicePeriodLabel: string;
   servicePeriodDetail: string;
   crowdLevel?: "rendah" | "sedang" | "padat";
+  specialFareEvent?: SpecialFareEventInfo | null;
   activeTariffHint?: string;
   isTjMorningPromo: boolean;
   weather: LiveWeatherCity[];
   rainWarning?: string;
+  floods?: LiveFloodPoint[];
+  floodSummary?: LiveFloodSummary;
   updates: LiveUpdateItem[];
 }

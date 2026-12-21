@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   ArrowRight,
   Cloud,
   CloudDrizzle,
@@ -19,6 +20,7 @@ import {
   Sun,
   Thermometer,
   Umbrella,
+  Waves,
   Wind,
 } from "lucide-react";
 import { MODE_META, MODE_ORDER } from "@/lib/transitData";
@@ -33,6 +35,7 @@ interface LiveDashboardPanelProps {
   liveLoading: boolean;
   onRefreshLive: () => void;
   onFocusStation: (stationId: string) => void;
+  onFocusCoords?: (lat: number, lng: number, zoom?: number) => void;
   onEnableCoveredRoutes: () => void;
   onSwitchToAmari: () => void;
   preferCovered: boolean;
@@ -280,6 +283,7 @@ export default function LiveDashboardPanel({
   liveLoading,
   onRefreshLive,
   onFocusStation,
+  onFocusCoords,
   onEnableCoveredRoutes,
   onSwitchToAmari,
   preferCovered,
@@ -409,6 +413,35 @@ export default function LiveDashboardPanel({
                 <span className="truncate">{liveStatus.activeTariffHint}</span>
               </div>
             )}
+            {liveStatus.specialFareEvent && (
+              <div
+                className={`rounded-xl border px-3 py-2 space-y-0.5 ${
+                  liveStatus.specialFareEvent.isActiveNow
+                    ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                    : "bg-amber-50 border-amber-200 text-amber-950"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span
+                    className={`text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+                      liveStatus.specialFareEvent.isActiveNow
+                        ? "bg-emerald-600 text-white border-emerald-700"
+                        : "bg-amber-100 text-amber-900 border-amber-300"
+                    }`}
+                  >
+                    {liveStatus.specialFareEvent.isActiveNow
+                      ? `AKTIF HARI INI · ${liveStatus.specialFareEvent.badge}`
+                      : `SEGERA · ${liveStatus.specialFareEvent.dateRangeLabel}`}
+                  </span>
+                </div>
+                <div className="text-[12px] font-extrabold leading-snug pt-0.5">
+                  {liveStatus.specialFareEvent.title}
+                </div>
+                <p className="text-[11px] leading-relaxed opacity-90">
+                  {liveStatus.specialFareEvent.detail}
+                </p>
+              </div>
+            )}
           </div>
         ) : (
           <div className="text-xs text-zinc-500 py-1">
@@ -481,7 +514,7 @@ export default function LiveDashboardPanel({
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
-              className={`relative flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 py-1.5 px-1 rounded-lg text-[10.5px] font-bold transition ${
+              className={`relative flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 py-1.5 px-1 rounded-lg text-[10.5px] font-bold whitespace-nowrap transition ${
                 active
                   ? "bg-zinc-900 text-white shadow-2xs"
                   : "text-zinc-600 hover:text-zinc-950 hover:bg-[#F6F5F1]"
@@ -651,6 +684,90 @@ export default function LiveDashboardPanel({
             </div>
           )}
 
+          {/* Live Flood Watch Status Card (Jabodetabek) */}
+          {(() => {
+            const floods = liveStatus?.floods ?? [];
+            const activeCount = floods.length;
+            const maxDepth = liveStatus?.floodSummary?.maxDepthCm ?? null;
+            return (
+              <div
+                className={`rounded-2xl border p-3 space-y-2 ${
+                  activeCount > 0
+                    ? "bg-rose-50/80 border-rose-200 text-rose-950"
+                    : "bg-white border-zinc-200 text-zinc-900"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[11.5px] font-extrabold flex items-center gap-1.5">
+                      <Waves
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          activeCount > 0 ? "text-rose-700" : "text-emerald-700"
+                        }`}
+                      />
+                      <span>Pantauan Banjir Jabodetabek</span>
+                    </div>
+                    <p
+                      className={`text-[10.5px] mt-0.5 leading-snug ${
+                        activeCount > 0 ? "text-rose-900/90" : "text-zinc-500"
+                      }`}
+                    >
+                      {activeCount > 0
+                        ? `${activeCount} titik genangan/banjir aktif${
+                            maxDepth ? ` (maks ±${maxDepth} cm)` : ""
+                          } dalam 24 jam terakhir.`
+                        : "Tidak ada laporan banjir aktif di Jabodetabek (24 jam terakhir · PetaBencana.id)."}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-[9.5px] font-extrabold px-1.5 py-0.5 rounded-md border shrink-0 whitespace-nowrap ${
+                      activeCount > 0
+                        ? "bg-rose-100 border-rose-300 text-rose-900"
+                        : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                    }`}
+                  >
+                    {activeCount > 0 ? `${activeCount} Titik` : "Aman"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {activeCount > 0 && onFocusCoords ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onFocusCoords(floods[0].lat, floods[0].lng, 14.5)
+                      }
+                      className="flex-1 py-1.5 px-2.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-[10.5px] font-bold whitespace-nowrap transition"
+                    >
+                      Lihat di Peta
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSubTab("cuaca")}
+                      className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#F6F5F1] hover:bg-zinc-200/70 border border-zinc-200 text-zinc-800 text-[10.5px] font-bold whitespace-nowrap transition"
+                    >
+                      Detail Cuaca &amp; Banjir
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAutoOpenReportForm(true);
+                      setSubTab("laporan");
+                    }}
+                    className={`py-1.5 px-2.5 rounded-lg border text-[10.5px] font-bold whitespace-nowrap transition ${
+                      activeCount > 0
+                        ? "bg-white border-rose-200 text-rose-900 hover:bg-rose-100"
+                        : "bg-white border-zinc-200 text-zinc-700 hover:border-zinc-900"
+                    }`}
+                  >
+                    Lapor Genangan
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Compact Community Reports Preview (jumps straight to Laporan tab) */}
           <LiveReportsBoard
             compactPreview
@@ -744,6 +861,97 @@ export default function LiveDashboardPanel({
               Data cuaca sedang dimuat dari Open-Meteo...
             </div>
           )}
+
+          {/* Pantauan Banjir & Genangan Jabodetabek (24 Jam) */}
+          <div className="rounded-2xl bg-white border border-zinc-200 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] font-extrabold text-zinc-900 flex items-center gap-1.5">
+                <Waves className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+                <span>Pantauan Banjir &amp; Genangan (24 Jam)</span>
+              </div>
+              <span className="text-[10px] font-semibold text-zinc-400 shrink-0">
+                PetaBencana.id
+              </span>
+            </div>
+
+            {liveStatus?.floods && liveStatus.floods.length > 0 ? (
+              <div className="space-y-2">
+                {liveStatus.floods.map((f) => {
+                  const sevCls =
+                    f.severity === "tinggi"
+                      ? "bg-rose-100 text-rose-900 border-rose-300"
+                      : f.severity === "sedang"
+                      ? "bg-amber-100 text-amber-950 border-amber-300"
+                      : "bg-sky-50 text-sky-900 border-sky-200";
+                  const sevLabel =
+                    f.severity === "tinggi"
+                      ? "Tinggi"
+                      : f.severity === "sedang"
+                      ? "Sedang"
+                      : "Waspada";
+                  return (
+                    <div
+                      key={f.id}
+                      className="rounded-xl border border-zinc-200 bg-[#FAF9F7] p-2.5 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11.5px] font-extrabold text-zinc-900 truncate">
+                          {f.area}
+                        </span>
+                        <span
+                          className={`text-[9.5px] font-extrabold px-1.5 py-0.5 rounded border shrink-0 whitespace-nowrap ${sevCls}`}
+                        >
+                          {sevLabel}
+                          {f.depthCm ? ` · ±${f.depthCm} cm` : ""}
+                        </span>
+                      </div>
+                      <p className="text-[10.5px] text-zinc-600 leading-relaxed">
+                        {f.description}
+                      </p>
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[10px] text-zinc-500">
+                        <span className="truncate">
+                          {f.nearestStationName
+                            ? `Dekat ${f.nearestStationName} (±${f.distanceToStationMeters} m)`
+                            : f.city}
+                        </span>
+                        {onFocusCoords && (
+                          <button
+                            type="button"
+                            onClick={() => onFocusCoords(f.lat, f.lng, 15.2)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-zinc-200 hover:border-zinc-900 text-zinc-800 font-bold whitespace-nowrap shrink-0 transition"
+                          >
+                            <MapPin className="w-3 h-3 text-rose-600 shrink-0" />
+                            <span>Lihat di Peta</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-2.5 space-y-2">
+                <div className="flex items-start gap-2 text-[11px] text-emerald-950">
+                  <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <span>
+                    Tidak ada laporan banjir aktif di Jabodetabek (24 jam
+                    terakhir · PetaBencana.id).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAutoOpenReportForm(true);
+                    setSubTab("laporan");
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-[10.5px] font-bold text-emerald-900 transition"
+                >
+                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                  <span>Lapor Genangan</span>
+                </button>
+              </div>
+            )}
+          </div>
 
           {/* Commuter Weather Tips Card */}
           <div className="rounded-2xl bg-white border border-zinc-200 p-3 space-y-2">

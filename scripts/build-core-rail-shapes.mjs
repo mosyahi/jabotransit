@@ -10,9 +10,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { parseTransitNetwork } from "./lib/parseTransitNetwork.mjs";
 
 const ROOT = process.cwd();
-const TRANSIT_DATA_PATH = path.join(ROOT, "src", "lib", "transitData.ts");
+const TRANSIT_DIR = path.join(ROOT, "src", "lib", "transit");
 const OUT_PATH = path.join(ROOT, "public", "data", "core-rail-shapes.json");
 const CACHE_OSM_PATH = path.join(ROOT, "data", "osm-rail-jabodetabek.json");
 
@@ -120,43 +121,12 @@ out body;`;
   throw new Error("Could not fetch OSM railway data from Overpass API.");
 }
 
-function parseStationsAndRailLines(src) {
-  const stations = {};
-  const stStart = src.indexOf("export const STATIONS");
-  const linesStart = src.indexOf("export const TRANSIT_LINES");
-  const stBlock = src.slice(stStart, linesStart);
-
-  const stRegex =
-    /id:\s*"([^"]+)"[\s\S]*?lat:\s*(-?\d+\.\d+),\s*lng:\s*(-?\d+\.\d+)/g;
-  let m;
-  while ((m = stRegex.exec(stBlock))) {
-    stations[m[1]] = { id: m[1], lat: Number(m[2]), lng: Number(m[3]) };
-  }
-
-  const linesEnd = src.indexOf("export const TRANSFER_LINKS", linesStart);
-  const linesBlock = src.slice(linesStart, linesEnd);
-  const chunks = linesBlock.split(/\r?\n  \{\r?\n    id:/);
-
-  const railLines = [];
-  for (const chunk of chunks.slice(1)) {
-    const id = (chunk.match(/^\s*"([^"]+)"/) || [])[1];
-    const mode = (chunk.match(/mode:\s*"([^"]+)"/) || [])[1];
-    if (!id || !RAIL_MODES.has(mode)) continue;
-
-    const stopsMatch = chunk.match(/stops:\s*\[([\s\S]*?)\]\s*,?\s*\r?\n  \}/);
-    if (!stopsMatch) continue;
-
-    const stops = [];
-    const stopItemRegex = /\{\s*stationId:\s*"([^"]+)"[^}]*\}/g;
-    let sm;
-    while ((sm = stopItemRegex.exec(stopsMatch[1]))) {
-      stops.push({ stationId: sm[1] });
-    }
-    if (stops.length >= 2) {
-      railLines.push({ id, mode, stops });
-    }
-  }
-  return { stations, railLines };
+function loadRailLinesAndStations() {
+  const { stationMap, lines } = parseTransitNetwork(ROOT);
+  const railLines = lines.filter(
+    (l) => RAIL_MODES.has(l.mode) && l.stops.length >= 2
+  );
+  return { stations: stationMap, railLines };
 }
 
 /**
@@ -390,8 +360,7 @@ function routeOnRailGraph(graph, fromLat, fromLng, toLat, toLng) {
 }
 
 async function main() {
-  const src = fs.readFileSync(TRANSIT_DATA_PATH, "utf8");
-  const { stations, railLines } = parseStationsAndRailLines(src);
+  const { stations, railLines } = loadRailLinesAndStations();
   const osm = await fetchOsmRailData();
 
   const heavyRailGraph = buildRailGraph(
@@ -432,26 +401,25 @@ async function main() {
     }
   }
 
-  let updatedSrc = src;
-  const stStart = src.indexOf("export const STATIONS");
-  const linesStart = src.indexOf("export const TRANSIT_LINES");
-  let stBlock = src.slice(stStart, linesStart);
+  const fileUpdates = new Map();
   let snappedCount = 0;
 
   for (const [stId, mode] of Object.entries(stationMode)) {
     const st = stations[stId];
-    if (!st) continue;
+    if (!st || !st.sourceFile) continue;
     const g = graphForMode(mode);
     const nearest = findNearestNodes(g, st.lat, st.lng, 320, 1)[0];
     if (nearest && nearest.dist > 16) {
       const [nlng, nlat] = g.nodes.get(nearest.nid);
       const rLat = Math.round(nlat * 1e5) / 1e5;
       const rLng = Math.round(nlng * 1e5) / 1e5;
+      const filePath = path.join(TRANSIT_DIR, st.sourceFile);
+      const currentTxt = fileUpdates.get(filePath) ?? fs.readFileSync(filePath, "utf8");
       const re = new RegExp(
         `(id:\\s*"${stId}",\\s*name:\\s*"[^"]+",\\s*lat:\\s*)-?\\d+\\.\\d+(,\\s*lng:\\s*)-?\\d+\\.\\d+`
       );
-      if (re.test(stBlock)) {
-        stBlock = stBlock.replace(re, `$1${rLat}$2${rLng}`);
+      if (re.test(currentTxt)) {
+        fileUpdates.set(filePath, currentTxt.replace(re, `$1${rLat}$2${rLng}`));
         st.lat = rLat;
         st.lng = rLng;
         snappedCount++;
@@ -463,8 +431,9 @@ async function main() {
   }
 
   if (snappedCount > 0) {
-    updatedSrc = src.slice(0, stStart) + stBlock + src.slice(linesStart);
-    fs.writeFileSync(TRANSIT_DATA_PATH, updatedSrc, "utf8");
+    for (const [filePath, txt] of fileUpdates.entries()) {
+      fs.writeFileSync(filePath, txt, "utf8");
+    }
     console.log(`Snapped ${snappedCount} rail stations onto exact OSM tracks.\n`);
   }
 

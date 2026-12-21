@@ -6,33 +6,10 @@ import {
   ReportCategory,
 } from "@/lib/supabase";
 import { moderateUserText } from "@/lib/contentModeration";
+import { checkApiRateLimit, getClientIp } from "@/lib/rateLimit";
 
-// Lightweight per-IP sliding window rate limiter (anti-spam)
+// Distributed rate limiter window (Supabase RPC with local in-memory fallback)
 const WINDOW_MS = 5 * 60 * 1000; // 5 minutes
-const postBuckets = new Map<string, number[]>();
-const confirmBuckets = new Map<string, number[]>();
-
-function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim();
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
-
-function isRateLimited(
-  bucketMap: Map<string, number[]>,
-  ip: string,
-  maxRequests: number
-): boolean {
-  const now = Date.now();
-  const prev = (bucketMap.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
-  if (prev.length >= maxRequests) {
-    bucketMap.set(ip, prev);
-    return true;
-  }
-  prev.push(now);
-  bucketMap.set(ip, prev);
-  return false;
-}
 
 function sanitizeText(input: unknown, maxLen: number): string {
   if (typeof input !== "string") return "";
@@ -106,7 +83,7 @@ export async function POST(request: NextRequest) {
   }
 
   const ip = getClientIp(request);
-  if (isRateLimited(postBuckets, ip, 5)) {
+  if (await checkApiRateLimit(supabase, "reports:post", ip, 5, WINDOW_MS)) {
     return NextResponse.json(
       { error: "Terlalu banyak laporan dalam 5 menit terakhir. Tunggu sebentar ya." },
       { status: 429 }
@@ -186,7 +163,7 @@ export async function PATCH(request: NextRequest) {
   }
 
   const ip = getClientIp(request);
-  if (isRateLimited(confirmBuckets, ip, 20)) {
+  if (await checkApiRateLimit(supabase, "reports:confirm", ip, 20, WINDOW_MS)) {
     return NextResponse.json(
       { error: "Batas konfirmasi sementara tercapai." },
       { status: 429 }

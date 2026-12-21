@@ -11,6 +11,7 @@ import {
   Users,
 } from "lucide-react";
 import StationSearchInput from "./StationSearchInput";
+import { SITE_URL } from "@/lib/siteConfig";
 import { findFairMeetingHubs, MeetingHubCandidate } from "@/lib/meetInMiddle";
 import {
   formatDuration,
@@ -47,7 +48,7 @@ export default function MeetInMiddlePanel({
   const handleCopyHub = async (hub: MeetingHubCandidate) => {
     const aName = personA?.name ?? "Orang 1";
     const bName = personB?.name ?? "Orang 2";
-    const text = `Rekomendasi Titik Temu di JaboTransit:\nHub: ${hub.name} (${hub.area})\n- Dari ${aName}: ${formatDuration(hub.routeFromA.totalMinutes)} (${formatRupiah(hub.routeFromA.fare.finalTotal)})\n- Dari ${bName}: ${formatDuration(hub.routeFromB.totalMinutes)} (${formatRupiah(hub.routeFromB.fare.finalTotal)})\nSelisih waktu cuma ±${hub.diffMinutes} menit!\nCek peta: https://jabotransit.vercel.app/?to=${encodeURIComponent(hub.stationId)}`;
+    const text = `Rekomendasi Titik Temu di JaboTransit:\nHub: ${hub.name} (${hub.area})\n- Dari ${aName}: ${formatDuration(hub.routeFromA.totalMinutes)} (${formatRupiah(hub.routeFromA.fare.finalTotal)})\n- Dari ${bName}: ${formatDuration(hub.routeFromB.totalMinutes)} (${formatRupiah(hub.routeFromB.fare.finalTotal)})\nSelisih waktu cuma ±${hub.diffMinutes} menit!\nCek peta: ${SITE_URL}/?to=${encodeURIComponent(hub.stationId)}`;
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(hub.stationId);

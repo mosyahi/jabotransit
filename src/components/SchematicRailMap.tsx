@@ -201,16 +201,8 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
     anchor: "end",
     major: true,
   },
-  "krl-karet": {
-    x: 382,
-    y: 320,
-    label: "Karet",
-    labelDx: 0,
-    labelDy: -13,
-    anchor: "middle",
-  },
   "kab-bni-city": {
-    x: 438,
+    x: 414,
     y: 320,
     label: "BNI City",
     labelDx: 0,
@@ -1066,7 +1058,7 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
   "lrtjkt-pramuka": {
     x: 800,
     y: 264,
-    label: "Pramuka",
+    label: "Pramuka BPKP",
     labelDx: 12,
     labelDy: 4,
     anchor: "start",
@@ -1074,7 +1066,7 @@ const SCHEMATIC_NODES: Record<string, NodeCoord> = {
   "lrtjkt-kayu-manis": {
     x: 756,
     y: 284,
-    label: "Kayu Manis",
+    label: "Pasar Pramuka",
     labelDx: -10,
     labelDy: -8,
     anchor: "end",

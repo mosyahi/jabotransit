@@ -1,3 +1,8 @@
+import { SITE_URL } from "./siteConfig";
+import {
+  getActiveSpecialFareEvent,
+  isModeEligibleForSpecialFare,
+} from "./specialFareEvents";
 import {
   buildSegmentCoordinates,
   LINE_MAP,
@@ -24,6 +29,7 @@ import {
   RouteLeg,
   RouteOption,
   RoutePriority,
+  SpecialFareEventInfo,
   Station,
   TransitLine,
   TransitMode,
@@ -63,7 +69,15 @@ export interface TimeScheduleContext {
   isMorningPromo: boolean; // 05:00 - 06:59 WIB (TJ Rp 2.000)
   isPeakHour: boolean; // 06:30 - 09:00 or 16:30 - 19:30
   isNightAmari: boolean; // 22:00 - 04:59 WIB
+  specialFareEvent: SpecialFareEventInfo | null;
 }
+
+const WIB_CLOCK_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Jakarta",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 
 export function getTimeScheduleContext(date?: Date | null): TimeScheduleContext {
   // Use deterministic neutral daytime (12:00 WIB) during SSR / initial hydration
@@ -76,10 +90,14 @@ export function getTimeScheduleContext(date?: Date | null): TimeScheduleContext 
       isMorningPromo: false,
       isPeakHour: false,
       isNightAmari: false,
+      specialFareEvent: null,
     };
   }
-  const hour = date.getHours();
-  const minute = date.getMinutes();
+  const parts = WIB_CLOCK_FORMATTER.formatToParts(date);
+  const hourPart = parts.find((p) => p.type === "hour")?.value ?? "12";
+  const minutePart = parts.find((p) => p.type === "minute")?.value ?? "0";
+  const hour = Number(hourPart) % 24;
+  const minute = Number(minutePart);
   const totalMinutesOfDay = hour * 60 + minute;
 
   const isMorningPromo = hour >= 5 && hour < 7;
@@ -87,6 +105,7 @@ export function getTimeScheduleContext(date?: Date | null): TimeScheduleContext 
     (totalMinutesOfDay >= 390 && totalMinutesOfDay <= 540) || // 06:30 - 09:00
     (totalMinutesOfDay >= 990 && totalMinutesOfDay <= 1170); // 16:30 - 19:30
   const isNightAmari = hour >= 22 || hour < 5;
+  const specialFareEvent = getActiveSpecialFareEvent(date);
 
   return {
     hour,
@@ -95,6 +114,7 @@ export function getTimeScheduleContext(date?: Date | null): TimeScheduleContext 
     isMorningPromo,
     isPeakHour,
     isNightAmari,
+    specialFareEvent,
   };
 }
 
@@ -321,6 +341,12 @@ function calculateSingleLegFare(
   leg: RideLeg,
   ctx: TimeScheduleContext
 ): number {
+  if (
+    ctx.specialFareEvent?.isActiveNow &&
+    isModeEligibleForSpecialFare(leg.mode, ctx.specialFareEvent)
+  ) {
+    return ctx.specialFareEvent.promoFare;
+  }
   const distKm = leg.distanceKm;
   switch (leg.mode) {
     case "krl": {
@@ -372,6 +398,7 @@ function calculateRouteFare(
 
   const modeTotals: Partial<Record<TransitMode, number>> = {};
   const items: FareBreakdownItem[] = [];
+  let appliedSpecialFare = false;
 
   const flushKrl = () => {
     if (!krlActive) return;
@@ -448,14 +475,24 @@ function calculateRouteFare(
       flushKrl();
       flushLrtJbd();
       if (!tjPaid) {
-        const tjFare = ctx.isMorningPromo ? 2000 : 3500;
+        const hasSpecialTj =
+          ctx.specialFareEvent?.isActiveNow &&
+          isModeEligibleForSpecialFare(leg.mode, ctx.specialFareEvent);
+        const tjFare = hasSpecialTj
+          ? ctx.specialFareEvent!.promoFare
+          : ctx.isMorningPromo
+          ? 2000
+          : 3500;
+        if (hasSpecialTj) appliedSpecialFare = true;
         modeTotals[leg.mode] = (modeTotals[leg.mode] ?? 0) + tjFare;
         leg.fare = tjFare;
         items.push({
           mode: leg.mode,
           label: `${MODE_META[leg.mode].label} (flat)`,
           amount: tjFare,
-          note: ctx.isMorningPromo
+          note: hasSpecialTj
+            ? `Tarif Khusus Rp 1 aktif — ${ctx.specialFareEvent!.title}`
+            : ctx.isMorningPromo
             ? "Tarif Promo Pagi aktif (05:00–07:00 WIB)"
             : "Rp 2.000 jika tap pukul 05:00–07:00 WIB",
         });
@@ -467,14 +504,22 @@ function calculateRouteFare(
       flushKrl();
       flushLrtJbd();
       tjPaid = false;
+      const hasSpecialMode =
+        ctx.specialFareEvent?.isActiveNow &&
+        isModeEligibleForSpecialFare(leg.mode, ctx.specialFareEvent);
       const f = calculateSingleLegFare(leg, ctx);
+      if (hasSpecialMode) appliedSpecialFare = true;
       leg.fare = f;
       modeTotals[leg.mode] = (modeTotals[leg.mode] ?? 0) + f;
       items.push({
         mode: leg.mode,
         label: `${MODE_META[leg.mode].label} (${leg.distanceKm.toFixed(1)} km)`,
         amount: f,
-        note: leg.mode === "jaklingko" ? "Gratis (wajib tap kartu)" : undefined,
+        note: hasSpecialMode
+          ? `Tarif Khusus Rp 1 aktif — ${ctx.specialFareEvent!.title}`
+          : leg.mode === "jaklingko"
+          ? "Gratis (wajib tap kartu)"
+          : undefined,
       });
     }
   }
@@ -484,16 +529,26 @@ function calculateRouteFare(
   let accessEstimatedTotal = 0;
   for (const acc of accessLegs) {
     if (acc.estimatedFare > 0) {
-      accessEstimatedTotal += acc.estimatedFare;
+      const hasSpecialFeeder =
+        acc.transportType === "gtfs_feeder" &&
+        Boolean(ctx.specialFareEvent?.isActiveNow) &&
+        isModeEligibleForSpecialFare("transjakarta", ctx.specialFareEvent);
+      const effectiveAccFare = hasSpecialFeeder
+        ? ctx.specialFareEvent!.promoFare
+        : acc.estimatedFare;
+      if (hasSpecialFeeder) appliedSpecialFare = true;
+      accessEstimatedTotal += effectiveAccFare;
       items.push({
         mode: "access",
         label: `${acc.transportLabel} (${
           acc.stage === "first_mile" ? "Akses Awal" : "Akses Akhir"
         }, ${acc.distanceKm.toFixed(1)} km)`,
-        amount: acc.estimatedFare,
+        amount: effectiveAccFare,
         note:
           acc.transportType === "gtfs_feeder"
-            ? ctx.isMorningPromo
+            ? hasSpecialFeeder
+              ? "Tarif Khusus Rp 1 aktif (Transjakarta)"
+              : ctx.isMorningPromo
               ? "Tarif Promo Pagi Transjakarta (05:00–07:00 WIB)"
               : "Tarif resmi bus Transjakarta Non-BRT / Feeder"
             : "Estimasi fleksibel; bisa lebih hemat jika naik angkot lokal",
@@ -589,6 +644,7 @@ function calculateRouteFare(
       : integratedBuckets.size >= 2
       ? "Kombinasi moda berada dalam jaringan integrasi JakLingko."
       : undefined,
+    specialFareEvent: appliedSpecialFare ? ctx.specialFareEvent : null,
     items,
     cardsRecommended,
   };
@@ -1584,6 +1640,7 @@ export function findMultiStopTransitRoutes(
     let isJaklingkoIntegrated = false;
     let isNightAmariMode = false;
     let isMorningPromo = false;
+    let specialFareEvent: SpecialFareEventInfo | null = null;
 
     stageOptions.forEach((stage, idx) => {
       const fromBadge = WAYPOINT_BADGES[idx] ?? String(idx + 1);
@@ -1631,6 +1688,9 @@ export function findMultiStopTransitRoutes(
       if (stage.fare.isJaklingkoIntegrated) isJaklingkoIntegrated = true;
       if (stage.isNightAmariMode) isNightAmariMode = true;
       if (stage.isMorningPromo) isMorningPromo = true;
+      if (stage.fare.specialFareEvent?.isActiveNow && !specialFareEvent) {
+        specialFareEvent = stage.fare.specialFareEvent;
+      }
     });
 
     const sig = combinedLegs
@@ -1674,6 +1734,7 @@ export function findMultiStopTransitRoutes(
         integrationNote: isJaklingkoIntegrated
           ? "Sebagian etape memenuhi Tarif Integrasi JakLingko (maks Rp 10.000 per perjalanan 3 jam)."
           : undefined,
+        specialFareEvent,
         items: combinedFareItems,
         cardsRecommended: Array.from(cardsSet),
       },
@@ -1712,7 +1773,7 @@ export function buildShareableRouteUrl(
   const base =
     typeof window !== "undefined"
       ? `${window.location.origin}${window.location.pathname}`
-      : "https://jabotransit.vercel.app/";
+      : `${SITE_URL}/`;
   const params = new URLSearchParams();
 
   if (origin.kind === "station" && origin.stationId) {

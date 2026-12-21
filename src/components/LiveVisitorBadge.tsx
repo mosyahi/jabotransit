@@ -105,10 +105,10 @@ function ensureSharedHeartbeat() {
   if (heartbeatStarted || typeof window === "undefined") return;
   heartbeatStarted = true;
 
-  // Defer initial ping by 900ms so first paint / LCP has zero network contention
+  // Defer initial ping by 1500ms so first paint / LCP has zero network contention
   setTimeout(() => {
     void sendPresencePing(true);
-  }, 900);
+  }, 1500);
 
   setInterval(() => {
     if (!document.hidden) {

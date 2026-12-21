@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
-
-const SITE_URL = "https://jabotransit.vercel.app";
+import { SITE_URL } from "@/lib/siteConfig";
+import { STATIONS } from "@/lib/transitData";
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
@@ -134,7 +134,7 @@ const jsonLd = {
       },
       featureList: [
         "Rute door-to-door 8 moda transportasi umum Jabodetabek",
-        "192 stasiun & halte inti serta 7.045 titik GTFS resmi Transjakarta",
+        `${STATIONS.length} stasiun & halte inti serta 7.045 titik GTFS resmi Transjakarta`,
         "Rute multi-titik singgah (A sampai E) dengan tautan berbagi",
         "Peta Skematik Rel SVG 100% lokal dengan pinch-to-zoom",
         "Mode Mulai Jalan dengan alarm GPS sebelum stasiun tujuan",

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import HelpCenterClient from "@/components/HelpCenterClient";
+import { SITE_URL } from "@/lib/siteConfig";
 
 export const metadata: Metadata = {
   title: "Panduan, FAQ & Saran Komunitas",
@@ -12,7 +13,7 @@ export const metadata: Metadata = {
     title: "Panduan, FAQ & Saran Komunitas | JaboTransit",
     description:
       "Pelajari cara menggunakan JaboTransit, baca FAQ seputar KRL/MRT/LRT/Transjakarta & tarif JakLingko, atau kirim saran fitur baru.",
-    url: "https://jabotransit.vercel.app/bantuan",
+    url: `${SITE_URL}/bantuan`,
   },
 };
 
