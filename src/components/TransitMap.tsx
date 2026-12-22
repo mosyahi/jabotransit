@@ -210,6 +210,8 @@ function TransitMap({
   const zoomTextRef = useRef<HTMLSpanElement | null>(null);
   const isMapInteractingRef = useRef(false);
   const [showVehicles, setShowVehicles] = useState(false);
+  const showVehiclesRef = useRef(false);
+  showVehiclesRef.current = showVehicles;
 
   // Defer continuous animation loops until first user interaction so initial load TBT stays ultra-low
   useEffect(() => {
@@ -646,26 +648,49 @@ function TransitMap({
   const simulationTracksRef = useRef(simulationTracks);
   simulationTracksRef.current = simulationTracks;
 
-  const ensureFleet3DLoaded = useCallback(async () => {
-    const attachLayer = (controller: Fleet3DLayerController) => {
-      const map = mapRef.current;
-      if (map && map.isStyleLoaded() && !map.getLayer("jabotran-3d-fleet")) {
-        controller.rebuildViaducts(simulationTracksRef.current);
-        const beforeId = map.getLayer("sim-vehicles-layer")
-          ? "sim-vehicles-layer"
-          : undefined;
+  const attachFleet3DLayer = useCallback(
+    (map: maplibregl.Map, controller: Fleet3DLayerController): boolean => {
+      if (map.getLayer("jabotran-3d-fleet")) return true;
+      const style = map.getStyle();
+      if (!style || !style.layers || style.layers.length === 0) return false;
+      controller.rebuildViaducts(simulationTracksRef.current);
+      const beforeId = map.getLayer("sim-vehicles-layer")
+        ? "sim-vehicles-layer"
+        : undefined;
+      try {
         map.addLayer(controller.layer, beforeId);
+      } catch {
+        return false;
       }
+      controller.setState(
+        simulationTracksRef.current,
+        Array.from(vehiclesMapRef.current.values()),
+        showVehiclesRef.current && is3DRef.current,
+        is3DRef.current,
+        isDarkRef.current,
+        showWorld3DRef.current,
+        STATIONS
+      );
+      map.triggerRepaint();
+      return true;
+    },
+    []
+  );
+
+  const ensureFleet3DLoaded = useCallback(async () => {
+    const attachIfReady = (controller: Fleet3DLayerController) => {
+      const map = mapRef.current;
+      if (map) attachFleet3DLayer(map, controller);
     };
 
     if (fleet3dRef.current) {
-      attachLayer(fleet3dRef.current);
+      attachIfReady(fleet3dRef.current);
       return fleet3dRef.current;
     }
 
     if (fleet3dLoadPromiseRef.current) {
       const existing = await fleet3dLoadPromiseRef.current;
-      attachLayer(existing);
+      attachIfReady(existing);
       return existing;
     }
 
@@ -680,13 +705,13 @@ function TransitMap({
     fleet3dLoadPromiseRef.current = loadPromise;
     try {
       const controller = await loadPromise;
-      attachLayer(controller);
+      attachIfReady(controller);
       return controller;
     } finally {
       fleet3dLoadPromiseRef.current = null;
       setIs3DLoading(false);
     }
-  }, []);
+  }, [attachFleet3DLayer]);
 
   const handleToggle3D = useCallback(() => {
     setHasUserInteracted(true);
@@ -1454,11 +1479,7 @@ function TransitMap({
 
     // Pure WebGL Procedural Low-Poly 3D Fleet & Elevated Viaducts (lazy-loaded on demand when 3D is activated)
     if (fleet3dRef.current && !map.getLayer("jabotran-3d-fleet")) {
-      fleet3dRef.current.rebuildViaducts(simulationTracksRef.current);
-      const beforeId = map.getLayer("sim-vehicles-layer")
-        ? "sim-vehicles-layer"
-        : undefined;
-      map.addLayer(fleet3dRef.current.layer, beforeId);
+      attachFleet3DLayer(map, fleet3dRef.current);
     }
 
     // Live Flood / Genangan Markers (PetaBencana.id / BPBD)
@@ -1560,9 +1581,10 @@ function TransitMap({
           ],
         },
         paint: {
-          "icon-opacity": is3DRef.current
-            ? ["step", ["zoom"], 1, 13.8, 0]
-            : 1,
+          "icon-opacity":
+            is3DRef.current && Boolean(map.getLayer("jabotran-3d-fleet"))
+              ? ["step", ["zoom"], 1, 13.8, 0]
+              : 1,
         },
       });
       map.addLayer({
@@ -2247,13 +2269,42 @@ function TransitMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    if (is3D) {
+      if (fleet3dRef.current && !map.getLayer("jabotran-3d-fleet")) {
+        attachFleet3DLayer(map, fleet3dRef.current);
+      } else if (!fleet3dRef.current) {
+        void ensureFleet3DLoaded().then((controller) => {
+          const activeMap = mapRef.current;
+          if (!activeMap || !is3DRef.current) return;
+          const attached = attachFleet3DLayer(activeMap, controller);
+          if (attached && activeMap.getLayer("sim-vehicles-layer")) {
+            activeMap.setPaintProperty(
+              "sim-vehicles-layer",
+              "icon-opacity",
+              ["step", ["zoom"], 1, 13.8, 0]
+            );
+          }
+          controller.setState(
+            simulationTracksRef.current,
+            Array.from(vehiclesMapRef.current.values()),
+            showVehiclesRef.current && is3DRef.current,
+            is3DRef.current,
+            isDarkRef.current,
+            showWorld3DRef.current,
+            STATIONS
+          );
+          activeMap.triggerRepaint();
+        });
+      }
+    }
     ensure3DBuildingsLayer(map, is3D, isDark);
     applySkyAtmosphere(map, is3D, isDark);
+    const has3DFleetLayer = Boolean(map.getLayer("jabotran-3d-fleet"));
     if (map.getLayer("sim-vehicles-layer")) {
       map.setPaintProperty(
         "sim-vehicles-layer",
         "icon-opacity",
-        is3D ? ["step", ["zoom"], 1, 13.8, 0] : 1
+        is3D && has3DFleetLayer ? ["step", ["zoom"], 1, 13.8, 0] : 1
       );
     }
     fleet3dRef.current?.setState(
@@ -2291,7 +2342,16 @@ function TransitMap({
         duration: 550,
       });
     }
-  }, [is3D, mapReady, isDark, showVehicles, showWorld3D, simulationTracks]);
+  }, [
+    is3D,
+    mapReady,
+    isDark,
+    showVehicles,
+    showWorld3D,
+    simulationTracks,
+    attachFleet3DLayer,
+    ensureFleet3DLoaded,
+  ]);
 
   // Keep living 3D world (ambient cars, pedestrians, soaring birds) animated smoothly even if transit fleet is OFF
   useEffect(() => {
@@ -3818,6 +3878,11 @@ function TransitMap({
                   if (!is3D) {
                     exitLiteFor3D();
                     void ensureFleet3DLoaded().then(() => setIs3D(true));
+                  } else if (
+                    !fleet3dRef.current ||
+                    !mapRef.current?.getLayer("jabotran-3d-fleet")
+                  ) {
+                    void ensureFleet3DLoaded();
                   }
                   const isWide =
                     typeof window !== "undefined" && window.innerWidth >= 768;
