@@ -71,6 +71,7 @@ import {
   LiveStatusPayload,
   LocationPoint,
   RecentTrip,
+  RouteOption,
   RoutePriority,
   TransitMode,
 } from "@/lib/types";
@@ -135,6 +136,7 @@ import { APP_VERSION, APP_VERSION_SHORT } from "@/lib/appVersion";
 import { getNextDeparturesForStation } from "@/lib/departureBoard";
 import { useLiveTransitData } from "@/hooks/useLiveTransitData";
 import { useTransitFavorites } from "@/hooks/useTransitFavorites";
+import { useLiveTrip } from "@/contexts/LiveTripContext";
 
 const LiveTripNavigator = dynamic(() => import("./LiveTripNavigator"), {
   ssr: false,
@@ -360,7 +362,15 @@ export default function JaboTransitApp() {
 
   const [priority, setPriority] = useState<RoutePriority>("fastest");
   const [preferCovered, setPreferCovered] = useState(false);
-  const [isNavigating, setIsNavigating] = useState(false);
+  const {
+    tripRoute,
+    isExpanded: isTripExpanded,
+    startTrip,
+    expandTrip,
+    minimizeTrip,
+  } = useLiveTrip();
+  const isTripSheetOpen = Boolean(tripRoute && isTripExpanded);
+  const isTripMinimized = Boolean(tripRoute && !isTripExpanded);
   const [selectedRouteIndex, setSelectedRouteIndex] = useState(0);
 
   const [userGps, setUserGps] = useState<{ lat: number; lng: number } | null>(
@@ -694,6 +704,9 @@ export default function JaboTransitApp() {
       ? routes[Math.min(selectedRouteIndex, routes.length - 1)]
       : null;
 
+  const mapHighlightedRoute =
+    activeRoute ?? (activeTab !== "lines" ? tripRoute : null);
+
   const nearestFromGps = useMemo(() => {
     if (!userGps) return [];
     return findNearestStations(userGps.lat, userGps.lng, visibleModes, 4);
@@ -809,28 +822,38 @@ export default function JaboTransitApp() {
     setMobileSheet("peek");
   }, []);
 
-  const handleSelectStationFromMap = useCallback((id: string) => {
-    setClearVehicleNonce((n) => n + 1);
-    setSelectedStationId(id);
-    setMobileSheet("peek");
-  }, []);
-
-  const handleVehicleSelectChange = useCallback((hasVehicle: boolean) => {
-    setHasSelectedVehicle(hasVehicle);
-    if (hasVehicle) {
-      setSelectedStationId(null);
-      setIsNavigating(false);
-    }
-  }, []);
-
-  const handleOverlayStateChange = useCallback((hasOverlay: boolean) => {
-    setHasMapOverlay(hasOverlay);
-    if (hasOverlay) {
-      setSelectedStationId(null);
-      setIsNavigating(false);
+  const handleSelectStationFromMap = useCallback(
+    (id: string) => {
+      setClearVehicleNonce((n) => n + 1);
+      setSelectedStationId(id);
+      minimizeTrip();
       setMobileSheet("peek");
-    }
-  }, []);
+    },
+    [minimizeTrip]
+  );
+
+  const handleVehicleSelectChange = useCallback(
+    (hasVehicle: boolean) => {
+      setHasSelectedVehicle(hasVehicle);
+      if (hasVehicle) {
+        setSelectedStationId(null);
+        minimizeTrip();
+      }
+    },
+    [minimizeTrip]
+  );
+
+  const handleOverlayStateChange = useCallback(
+    (hasOverlay: boolean) => {
+      setHasMapOverlay(hasOverlay);
+      if (hasOverlay) {
+        setSelectedStationId(null);
+        minimizeTrip();
+        setMobileSheet("peek");
+      }
+    },
+    [minimizeTrip]
+  );
 
   const handleResetModes = useCallback(() => {
     setVisibleModes([...MODE_ORDER]);
@@ -850,15 +873,32 @@ export default function JaboTransitApp() {
   const handleCancelMapPick = useCallback(() => setMapPickTarget(null), []);
   const handleSwitchToGeoMap = useCallback(() => setMapViewMode("geo"), []);
 
-  const handleStartNavigation = useCallback(() => {
-    setSelectedStationId(null);
-    setIsNavigating(true);
-    setMobileSheet("peek");
-  }, []);
+  const handleStartNavigation = useCallback(
+    (routeToStart?: RouteOption) => {
+      const targetRoute = routeToStart ?? activeRoute;
+      if (!targetRoute) return;
+      setSelectedStationId(null);
+      setMobileSheet("peek");
+      if (
+        tripRoute &&
+        tripRoute.id === targetRoute.id &&
+        tripRoute.legs.length === targetRoute.legs.length
+      ) {
+        expandTrip();
+        return;
+      }
+      startTrip(targetRoute, effectiveDepartureDate, { autoAlarm: true });
+    },
+    [activeRoute, tripRoute, effectiveDepartureDate, expandTrip, startTrip]
+  );
 
-  const handleCloseNavigation = useCallback(() => {
-    setIsNavigating(false);
-  }, []);
+  // Clear conflicting station/vehicle/overlay sheets whenever the trip panel opens/expands
+  useEffect(() => {
+    if (!isTripSheetOpen) return;
+    setSelectedStationId(null);
+    setClearVehicleNonce((n) => n + 1);
+    setClearOverlaysNonce((n) => n + 1);
+  }, [isTripSheetOpen]);
 
   const handleSwitchToSchematic = useCallback(() => {
     setMapPickTarget(null);
@@ -1001,7 +1041,7 @@ export default function JaboTransitApp() {
           dragHeightPx !== null ? { height: `${dragHeightPx}px` } : undefined
         }
         className={`${
-          selectedStation || isNavigating || hasSelectedVehicle || hasMapOverlay
+          selectedStation || isTripSheetOpen || hasSelectedVehicle || hasMapOverlay
             ? "hidden md:flex"
             : "flex"
         } fixed md:static bottom-[56px] md:bottom-0 left-0 right-0 z-40 md:w-[360px] lg:w-[410px] md:h-full ${
@@ -1237,7 +1277,9 @@ export default function JaboTransitApp() {
           ref={sidebarScrollRef}
           className={`${
             mobileSheet === "peek" ? "hidden md:block" : "block"
-          } flex-1 overflow-y-auto p-3.5 md:p-4 space-y-3.5 bg-[#FAF9F7]`}
+          } flex-1 overflow-y-auto p-3.5 md:p-4 space-y-3.5 bg-[#FAF9F7] ${
+            isTripMinimized ? "pb-24 md:pb-4" : ""
+          }`}
         >
           {/* ==================== TAB 1: FLEXIBLE ROUTE PLANNER ==================== */}
           {activeTab === "route" && (
@@ -1819,7 +1861,12 @@ export default function JaboTransitApp() {
                         }
                         onOpenLiveReports={handleOpenLiveReports}
                         onFocusStation={handleFocusStation}
-                        onStartNavigation={handleStartNavigation}
+                        onStartNavigation={() => handleStartNavigation(route)}
+                        isActiveTrip={Boolean(
+                          tripRoute &&
+                            tripRoute.id === route.id &&
+                            tripRoute.legs.length === route.legs.length
+                        )}
                         isFavorite={isCurrentTripFavorite}
                         onToggleFavorite={toggleFavoriteTrip}
                       />
@@ -2706,6 +2753,7 @@ export default function JaboTransitApp() {
                 setClearVehicleNonce((n) => n + 1);
                 setClearOverlaysNonce((n) => n + 1);
                 setSelectedStationId(null);
+                minimizeTrip();
                 setActiveTab("route");
                 setMobileSheet("full");
               }}
@@ -2771,6 +2819,7 @@ export default function JaboTransitApp() {
                 type="button"
                 onClick={() => {
                   setClearOverlaysNonce((n) => n + 1);
+                  minimizeTrip();
                   setActiveTab("live");
                   setLiveSubTabReq({ tab: "cuaca", nonce: Date.now() });
                   setMobileSheet("half");
@@ -2906,7 +2955,7 @@ export default function JaboTransitApp() {
               visibleModes={visibleModes}
               selectedLineId={selectedLineId}
               selectedGtfsRoute={selectedGtfsOverlay}
-              selectedRoute={activeRoute}
+              selectedRoute={mapHighlightedRoute}
               selectedStationId={selectedStationId}
               waypoints={waypoints}
               userGps={userGps}
@@ -2969,7 +3018,7 @@ export default function JaboTransitApp() {
             <SchematicRailMap
               visibleModes={visibleModes}
               selectedLineId={selectedLineId}
-              selectedRoute={activeRoute}
+              selectedRoute={mapHighlightedRoute}
               selectedStationId={selectedStationId}
               waypoints={waypoints}
               onSelectStation={handleSelectStationFromMap}
@@ -2979,14 +3028,11 @@ export default function JaboTransitApp() {
           </div>
         )}
 
-        {/* Live Step-by-Step Trip Navigator + GPS Arrival Alarm (lazy-loaded on demand) */}
-        {isNavigating && activeRoute && (
+        {/* Live Step-by-Step Trip Navigator + GPS Arrival Alarm (persistent across tabs, lazy-loaded on demand) */}
+        {isTripSheetOpen && (
           <LiveTripNavigator
-            route={activeRoute}
-            departureTime={effectiveDepartureDate}
             liveReports={liveReports}
             nowMs={nowMs}
-            onClose={handleCloseNavigation}
             onFocusStation={(id) => handleFocusStation(id, false)}
           />
         )}
@@ -3360,7 +3406,7 @@ export default function JaboTransitApp() {
                 setClearVehicleNonce((n) => n + 1);
                 setClearOverlaysNonce((n) => n + 1);
                 setSelectedStationId(null);
-                setIsNavigating(false);
+                minimizeTrip();
                 if (id === "route") {
                   setActiveTab("route");
                   setMobileSheet((prev) =>

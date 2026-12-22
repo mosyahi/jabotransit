@@ -184,3 +184,61 @@ body {
 .jt-coffee-wiggle {
   animation: jtCoffeeWiggle 0.9s ease-in-out 0.45s 1;
 }
+
+/* Live journey track & GPS radar motion (GPU-friendly CSS animations) */
+@keyframes jtTrackFlow {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 24px 0;
+  }
+}
+
+@keyframes jtVehicleBob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes jtRadarExpand {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+
+.jt-track-flow {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.34) 0px,
+    rgba(255, 255, 255, 0.34) 6px,
+    transparent 6px,
+    transparent 12px
+  );
+  background-size: 24px 100%;
+  animation: jtTrackFlow 1.15s linear infinite;
+}
+
+.jt-vehicle-bob {
+  animation: jtVehicleBob 1.8s ease-in-out infinite;
+}
+
+.jt-radar-ring {
+  animation: jtRadarExpand 1.9s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jt-track-flow,
+  .jt-vehicle-bob,
+  .jt-radar-ring {
+    animation: none;
+  }
+}

@@ -85,9 +85,10 @@ const GUIDE_ITEMS = [
     icon: BellRing,
     title: "Panduan Perjalanan Live, Notifikasi HP & Alarm GPS",
     summary:
-      "Setelah memilih rute, tekan tombol Mulai Jalan untuk panduan langkah demi langkah lengkap dengan Notifikasi HP Live (tampil di bilah notifikasi HP) dan alarm jarak GPS anti-bablas sebelum stasiun turun.",
+      "Setelah memilih rute, tekan tombol Mulai Jalan + Alarm GPS untuk langsung mengaktifkan panduan langkah demi langkah, alarm jarak GPS anti-bablas, dan kartu Notifikasi HP Live.",
     tips: [
-      "Tekan tombol Notif HP Live agar setiap langkah perjalanan & peringatan turun muncul di bar notifikasi HP (aktif di HTTPS / aplikasi PWA).",
+      "Tekan tombol Notif HP Live agar progres rute & peringatan siap turun muncul di bar notifikasi HP (aktif di HTTPS / aplikasi PWA).",
+      "Saat Anda memperkecil panel (swipe ke bawah) atau membuka menu lain (Jalur, Live, Tarif, Layer, Bantuan), Alarm GPS & Notif HP tetap aktif di latar belakang lewat kapsul mini melayang. Tekan Akhiri untuk berhenti.",
       "Pilih radius alarm turun (500 m, 800 m, atau 1,2 km); seluruh pelacakan GPS berjalan lokal di perangkat Anda tanpa disimpan ke server.",
     ],
   },

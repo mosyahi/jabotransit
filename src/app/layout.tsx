@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
+import { LiveTripProvider } from "@/contexts/LiveTripContext";
 import { SITE_URL } from "@/lib/siteConfig";
 import { STATIONS } from "@/lib/transitData";
 
@@ -157,7 +158,7 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
-        {children}
+        <LiveTripProvider>{children}</LiveTripProvider>
         <Analytics />
       </body>
     </html>

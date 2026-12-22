@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bell,
   BellOff,
   BellRing,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -19,8 +20,11 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { STATION_MAP } from "@/lib/transitData";
-import { haversineKm } from "@/lib/routing";
+import LiveJourneyTrack from "@/components/LiveJourneyTrack";
+import {
+  AlertRadiusOption,
+  useLiveTrip,
+} from "@/contexts/LiveTripContext";
 import {
   getLastServiceAlert,
   getPlatformGuidance,
@@ -31,363 +35,69 @@ import {
   LiveReportItem,
   matchLiveReportsToLeg,
 } from "@/lib/liveReportMatcher";
-import { RouteLeg, RouteOption } from "@/lib/types";
-import { SITE_HOST } from "@/lib/siteConfig";
+import { formatDistanceId } from "@/lib/liveTripNotification";
 
 interface LiveTripNavigatorProps {
-  route: RouteOption;
-  departureTime: Date | null;
   liveReports?: LiveReportItem[];
   nowMs?: number | null;
-  onClose: () => void;
   onFocusStation: (stationId: string) => void;
-}
-
-function playWayfindingChime(): void {
-  try {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate([260, 110, 260, 110, 380]);
-    }
-    const AudioCtx =
-      window.AudioContext ||
-      (window as Window & { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const notes = [587.33, 880, 1174.66];
-    notes.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      const start = ctx.currentTime + i * 0.16;
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.22, start + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.34);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.36);
-    });
-    setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 1200);
-  } catch {
-    // ignore audio restrictions
-  }
-}
-
-async function sendLiveTripNotification(
-  title: string,
-  body: string,
-  urgent = false
-): Promise<boolean> {
-  if (typeof window === "undefined" || typeof Notification === "undefined") {
-    return false;
-  }
-  if (Notification.permission !== "granted") return false;
-
-  const opts: NotificationOptions = {
-    body,
-    icon: "/icon.svg",
-    badge: "/icon.svg",
-    tag: "jabotran-live-trip",
-    requireInteraction: urgent,
-    silent: !urgent,
-  };
-
-  try {
-    if ("serviceWorker" in navigator) {
-      const reg = await navigator.serviceWorker.ready;
-      if (reg && typeof reg.showNotification === "function") {
-        await reg.showNotification(title, opts);
-        return true;
-      }
-    }
-  } catch {
-    // fall back to window Notification
-  }
-
-  try {
-    new Notification(title, opts);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function buildStepNotificationSummary(
-  leg: RouteLeg,
-  stepNum: number,
-  totalSteps: number
-): { title: string; body: string } {
-  if (leg.type === "ride") {
-    return {
-      title: `JaboTransit Live (${stepNum}/${totalSteps}) · Naik ${leg.lineCode}`,
-      body: `${leg.fromStationName} → Turun di ${leg.toStationName} (${leg.stopCount} perhentian · ±${leg.rideMinutes} mnt)`,
-    };
-  }
-  if (leg.type === "transfer") {
-    return {
-      title: `JaboTransit Live (${stepNum}/${totalSteps}) · Transit`,
-      body: `Jalan kaki ±${leg.walkMinutes} mnt via ${leg.facility} menuju ${leg.toStationName}`,
-    };
-  }
-  if (leg.type === "access") {
-    return {
-      title: `JaboTransit Live (${stepNum}/${totalSteps}) · ${leg.transportLabel}`,
-      body: `${leg.fromName} → ${leg.toName} (±${leg.minutes} mnt)`,
-    };
-  }
-  return {
-    title: `JaboTransit Live (${stepNum}/${totalSteps}) · Tiba Titik ${leg.badge}`,
-    body: `${leg.pointName} · Lanjut ke ${leg.nextPointName}`,
-  };
-}
-
-function getLegTarget(leg: RouteLeg): {
-  name: string;
-  lat: number;
-  lng: number;
-  stationId?: string;
-} | null {
-  if (leg.type === "ride") {
-    const st = STATION_MAP[leg.toStationId];
-    if (!st) return null;
-    return { name: st.name, lat: st.lat, lng: st.lng, stationId: st.id };
-  }
-  if (leg.type === "access") {
-    return {
-      name: leg.toName,
-      lat: leg.toCoords[1],
-      lng: leg.toCoords[0],
-      stationId: leg.stage === "first_mile" ? leg.stationId : undefined,
-    };
-  }
-  if (leg.type === "transfer") {
-    const st = STATION_MAP[leg.toStationId];
-    if (!st) return null;
-    return { name: st.name, lat: st.lat, lng: st.lng, stationId: st.id };
-  }
-  if (leg.type === "waypoint" && leg.stationId) {
-    const st = STATION_MAP[leg.stationId];
-    if (!st) return null;
-    return { name: st.name, lat: st.lat, lng: st.lng, stationId: st.id };
-  }
-  return null;
 }
 
 const EMPTY_LIVE_REPORTS: LiveReportItem[] = [];
 
 export default function LiveTripNavigator({
-  route,
-  departureTime,
   liveReports = EMPTY_LIVE_REPORTS,
   nowMs = null,
-  onClose,
   onFocusStation,
 }: LiveTripNavigatorProps) {
-  const [stepIdx, setStepIdx] = useState(0);
-  const [alarmEnabled, setAlarmEnabled] = useState(false);
-  const [alertRadiusM, setAlertRadiusM] = useState<500 | 800 | 1200>(800);
-  const [distanceM, setDistanceM] = useState<number | null>(null);
-  const [alarmTriggered, setAlarmTriggered] = useState(false);
-  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const {
+    tripRoute,
+    departureDate,
+    safeIdx,
+    totalSteps,
+    currentLeg,
+    target,
+    progressPct,
+    alarmEnabled,
+    alertRadiusM,
+    distanceM,
+    baselineDistanceM,
+    alarmTriggered,
+    gpsStatus,
+    notifEnabled,
+    notifHint,
+    liveClockMs,
+    minimizeTrip,
+    stopTrip,
+    setStepIdx,
+    nextStep,
+    prevStep,
+    dismissAlarmAndAdvance,
+    toggleAlarm,
+    setAlertRadiusM,
+    togglePhoneNotif,
+    testAlarmSound,
+  } = useLiveTrip();
 
-  // Live Phone Notification state
-  const [notifEnabled, setNotifEnabled] = useState(false);
-  const [notifHint, setNotifHint] = useState<string | null>(null);
-
-  // Mobile swipe-down to close
+  // Mobile swipe-down to MINIMIZE (keeps GPS alarm & notifications running!)
   const [dragY, setDragY] = useState(0);
   const dragRef = useRef<{ startY: number; startTime: number } | null>(null);
 
-  const watchIdRef = useRef<number | null>(null);
-  const triggeredForStepRef = useRef<number | null>(null);
-
-  // Lightweight 30s live clock for Last Train Countdown ticking while navigating
-  const [liveClockMs, setLiveClockMs] = useState<number>(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setLiveClockMs(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const totalSteps = route.legs.length;
-  const safeIdx = Math.min(stepIdx, Math.max(0, totalSteps - 1));
-  const currentLeg = route.legs[safeIdx];
-  const target = useMemo(
-    () => (currentLeg ? getLegTarget(currentLeg) : null),
-    [currentLeg]
-  );
-
   const effectiveCountdownDate = useMemo(
-    () => departureTime ?? new Date(liveClockMs),
-    [departureTime, liveClockMs]
+    () => departureDate ?? new Date(liveClockMs),
+    [departureDate, liveClockMs]
   );
 
   const lastTrainCountdown = useMemo(
     () =>
-      getRouteLastTrainCountdown(
-        route.legs.slice(safeIdx),
-        effectiveCountdownDate
-      ),
-    [route.legs, safeIdx, effectiveCountdownDate]
+      tripRoute
+        ? getRouteLastTrainCountdown(
+            tripRoute.legs.slice(safeIdx),
+            effectiveCountdownDate
+          )
+        : null,
+    [tripRoute, safeIdx, effectiveCountdownDate]
   );
-
-  // Auto-enable live phone notifications on mount if user already granted permission earlier
-  useEffect(() => {
-    if (
-      typeof Notification !== "undefined" &&
-      Notification.permission === "granted"
-    ) {
-      setNotifEnabled(true);
-    }
-  }, []);
-
-  // Push/update persistent phone notification whenever step changes & notifEnabled is ON
-  useEffect(() => {
-    if (!notifEnabled || !currentLeg) return;
-    const { title, body } = buildStepNotificationSummary(
-      currentLeg,
-      safeIdx + 1,
-      totalSteps
-    );
-    sendLiveTripNotification(title, body, false);
-  }, [notifEnabled, currentLeg, safeIdx, totalSteps]);
-
-  // Reset triggered banner when user moves to a different step
-  useEffect(() => {
-    setAlarmTriggered(false);
-    setDistanceM(null);
-    triggeredForStepRef.current = null;
-  }, [safeIdx]);
-
-  // Manage GPS watchPosition cleanly while alarm is active
-  useEffect(() => {
-    if (!alarmEnabled || !target) {
-      if (watchIdRef.current !== null && typeof navigator !== "undefined") {
-        navigator.geolocation?.clearWatch(watchIdRef.current);
-        watchIdRef.current = null;
-      }
-      setGpsStatus(null);
-      return;
-    }
-
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setGpsStatus("Browser tidak mendukung GPS untuk alarm otomatis.");
-      setAlarmEnabled(false);
-      return;
-    }
-
-    setGpsStatus("Memantau posisi GPS secara real-time...");
-    const id = navigator.geolocation.watchPosition(
-      (pos) => {
-        const km = haversineKm(
-          pos.coords.latitude,
-          pos.coords.longitude,
-          target.lat,
-          target.lng
-        );
-        const meters = Math.round(km * 1000);
-        setDistanceM(meters);
-        setGpsStatus(null);
-
-        if (meters <= alertRadiusM && triggeredForStepRef.current !== safeIdx) {
-          triggeredForStepRef.current = safeIdx;
-          setAlarmTriggered(true);
-          playWayfindingChime();
-          sendLiveTripNotification(
-            "JaboTransit — Siap Turun Sekarang!",
-            `Anda sudah dekat ${target.name} (±${meters} m lagi). Bersiap menuju pintu keluar.`,
-            true
-          );
-        }
-      },
-      () => {
-        setGpsStatus(
-          "Izin GPS tidak aktif atau sinyal lemah (mis. bawah tanah MRT)."
-        );
-      },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 }
-    );
-    watchIdRef.current = id;
-
-    return () => {
-      navigator.geolocation.clearWatch(id);
-      watchIdRef.current = null;
-    };
-  }, [alarmEnabled, target, alertRadiusM, safeIdx]);
-
-  const handleTogglePhoneNotif = useCallback(async () => {
-    setNotifHint(null);
-    if (notifEnabled) {
-      setNotifEnabled(false);
-      return;
-    }
-    if (typeof window !== "undefined" && !window.isSecureContext) {
-      setNotifHint(
-        `Notifikasi HP aktif otomatis di alamat HTTPS (${SITE_HOST}) atau localhost.`
-      );
-      return;
-    }
-    if (typeof Notification === "undefined") {
-      setNotifHint(
-        "Di iPhone, tambahkan JaboTransit ke Layar Utama (Add to Home Screen) agar Notifikasi HP aktif."
-      );
-      return;
-    }
-    if (Notification.permission === "denied") {
-      setNotifHint(
-        "Izin notifikasi diblokir browser. Aktifkan lewat ikon gembok di bilah alamat."
-      );
-      return;
-    }
-    try {
-      const perm =
-        Notification.permission === "granted"
-          ? "granted"
-          : await Notification.requestPermission();
-      if (perm === "granted") {
-        setNotifEnabled(true);
-        if (currentLeg) {
-          const { title, body } = buildStepNotificationSummary(
-            currentLeg,
-            safeIdx + 1,
-            totalSteps
-          );
-          await sendLiveTripNotification(title, body, false);
-        }
-      } else {
-        setNotifHint("Izin notifikasi belum disetujui.");
-      }
-    } catch {
-      setNotifHint("Browser membatasi notifikasi pada halaman ini.");
-    }
-  }, [notifEnabled, currentLeg, safeIdx, totalSteps]);
-
-  const toggleAlarm = useCallback(async () => {
-    setAlarmEnabled((prev) => {
-      const next = !prev;
-      if (!next) {
-        setAlarmTriggered(false);
-      }
-      return next;
-    });
-    if (
-      !alarmEnabled &&
-      typeof window !== "undefined" &&
-      window.isSecureContext &&
-      typeof Notification !== "undefined" &&
-      Notification.permission === "default"
-    ) {
-      try {
-        const perm = await Notification.requestPermission();
-        if (perm === "granted") setNotifEnabled(true);
-      } catch {
-        // ignore
-      }
-    }
-  }, [alarmEnabled]);
 
   const legLiveAlert = useMemo(
     () =>
@@ -397,7 +107,7 @@ export default function LiveTripNavigator({
     [currentLeg, liveReports, nowMs]
   );
 
-  if (!currentLeg) return null;
+  if (!tripRoute || !currentLeg) return null;
 
   const platformTip =
     currentLeg.type === "ride"
@@ -410,7 +120,7 @@ export default function LiveTripNavigator({
 
   const lastService =
     currentLeg.type === "ride"
-      ? getLastServiceAlert(currentLeg.lineId, departureTime)
+      ? getLastServiceAlert(currentLeg.lineId, departureDate)
       : null;
 
   const activeAccent =
@@ -420,14 +130,22 @@ export default function LiveTripNavigator({
       ? "#D97706"
       : "#0284C7";
 
+  const handleFocusOnMap = () => {
+    if (!target?.stationId) return;
+    onFocusStation(target.stationId);
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      minimizeTrip();
+    }
+  };
+
   return (
     <div
       style={dragY > 0 ? { transform: `translateY(${dragY}px)` } : undefined}
-      className={`fixed md:absolute bottom-[56px] md:bottom-4 left-0 right-0 md:left-4 md:right-auto md:w-[416px] max-h-[68dvh] md:max-h-[82vh] flex flex-col z-40 bg-white border-t md:border border-zinc-200 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden ${
+      className={`fixed md:absolute bottom-[56px] md:bottom-4 left-0 right-0 md:left-4 md:right-auto md:w-[416px] max-h-[70dvh] md:max-h-[84vh] flex flex-col z-40 bg-white border-t md:border border-zinc-200 rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden ${
         dragY === 0 ? "transition-transform duration-200 ease-out" : ""
       }`}
     >
-      {/* Crisp Light Swipeable Header */}
+      {/* Crisp Light Swipeable Header (swipe down = Minimize, keep Alarm GPS ON) */}
       <div
         onPointerDown={(e) => {
           if (typeof window !== "undefined" && window.innerWidth >= 768) return;
@@ -445,7 +163,7 @@ export default function LiveTripNavigator({
           const dt = Math.max(1, Date.now() - dragRef.current.startTime);
           dragRef.current = null;
           setDragY(0);
-          if (dy > 60 || dy / dt > 0.35) onClose();
+          if (dy > 60 || dy / dt > 0.35) minimizeTrip();
         }}
         onPointerCancel={() => {
           dragRef.current = null;
@@ -461,23 +179,37 @@ export default function LiveTripNavigator({
               Live
             </span>
             <span className="text-xs font-extrabold text-zinc-900 truncate">
-              Panduan Perjalanan · Langkah {safeIdx + 1}/{totalSteps}
+              Panduan · Langkah {safeIdx + 1}/{totalSteps}
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-400 text-[11px] font-bold text-zinc-700 transition shrink-0"
-            aria-label="Tutup panduan jalan"
-          >
-            <X className="w-3.5 h-3.5" />
-            Tutup
-          </button>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={minimizeTrip}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-[#F6F5F1] border border-zinc-200 hover:border-zinc-900 text-[11px] font-bold text-zinc-700 transition"
+              aria-label="Perkecil panduan perjalanan"
+              title="Perkecil panel — Alarm GPS & Notif tetap aktif di latar belakang"
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+              <span>Perkecil</span>
+            </button>
+            <button
+              type="button"
+              onClick={stopTrip}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:border-rose-600 hover:text-white text-[11px] font-bold text-rose-700 transition"
+              aria-label="Akhiri perjalanan"
+              title="Akhiri perjalanan & matikan Alarm GPS"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Akhiri</span>
+            </button>
+          </div>
         </div>
 
         {/* Segmented Step Progress Indicator */}
         <div className="flex items-center gap-1 mt-2.5">
-          {route.legs.map((leg, i) => {
+          {tripRoute.legs.map((leg, i) => {
             const isDone = i < safeIdx;
             const isActive = i === safeIdx;
             return (
@@ -551,25 +283,37 @@ export default function LiveTripNavigator({
               <div className="text-xs font-extrabold">SIAP TURUN SEKARANG!</div>
               <div className="text-[11px] text-emerald-100 truncate">
                 {target.name}{" "}
-                {distanceM !== null ? `(±${distanceM} m lagi)` : "sudah dekat"}
+                {distanceM !== null
+                  ? `(±${formatDistanceId(distanceM)} lagi)`
+                  : "sudah dekat"}
               </div>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => {
-              setAlarmTriggered(false);
-              if (safeIdx < totalSteps - 1) setStepIdx(safeIdx + 1);
-            }}
+            onClick={dismissAlarmAndAdvance}
             className="px-3 py-1 rounded-lg bg-white text-emerald-900 text-[11px] font-extrabold shrink-0"
           >
-            Lanjut
+            {safeIdx < totalSteps - 1 ? "Lanjut" : "OK"}
           </button>
         </div>
       )}
 
       {/* Scrollable Main Step Card */}
       <div className="p-3.5 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#FAF9F7]">
+        {/* Animated Live Journey Progress Card */}
+        <LiveJourneyTrack
+          leg={currentLeg}
+          progressPct={progressPct}
+          distanceM={distanceM}
+          baselineDistanceM={baselineDistanceM}
+          alarmEnabled={alarmEnabled}
+          alertRadiusM={alertRadiusM}
+          alarmTriggered={alarmTriggered}
+          gpsStatus={gpsStatus}
+          variant="full"
+        />
+
         {currentLeg.type === "ride" && (
           <div
             className="rounded-2xl bg-white border border-zinc-200 border-l-4 p-3 space-y-2.5 shadow-2xs"
@@ -722,13 +466,13 @@ export default function LiveTripNavigator({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={handleTogglePhoneNotif}
+              onClick={togglePhoneNotif}
               className={`flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border text-[11px] font-extrabold transition ${
                 notifEnabled
                   ? "bg-sky-50 border-sky-400 text-sky-900"
-                  : "bg-[#FAF9F7] border-zinc-200 text-zinc-800 hover:border-zinc-900"
+                  : "bg-sky-600 border-sky-600 text-white hover:bg-sky-700"
               }`}
-              title="Tampilkan update langkah perjalanan di bilah notifikasi HP"
+              title="Tampilkan kartu & progress perjalanan live di bilah notifikasi HP"
             >
               <Smartphone className="w-3.5 h-3.5 shrink-0" />
               <span>{notifEnabled ? "Notif HP Aktif" : "Notif HP Live"}</span>
@@ -761,7 +505,7 @@ export default function LiveTripNavigator({
 
             <button
               type="button"
-              onClick={playWayfindingChime}
+              onClick={testAlarmSound}
               title="Tes bunyi & getar alarm"
               className="inline-flex items-center justify-center p-2 rounded-xl bg-[#FAF9F7] border border-zinc-200 hover:border-zinc-900 text-zinc-700 shrink-0 transition"
               aria-label="Tes bunyi alarm"
@@ -783,7 +527,7 @@ export default function LiveTripNavigator({
                   Radius alarm turun:
                 </span>
                 <div className="inline-flex items-center gap-1">
-                  {([500, 800, 1200] as const).map((rad) => (
+                  {([500, 800, 1200] as AlertRadiusOption[]).map((rad) => (
                     <button
                       key={rad}
                       type="button"
@@ -806,10 +550,7 @@ export default function LiveTripNavigator({
               {distanceM !== null ? (
                 <span className="inline-flex items-center gap-1 font-bold text-emerald-800 tabular-nums">
                   <LocateFixed className="w-3.5 h-3.5 shrink-0" />±
-                  {distanceM >= 1000
-                    ? `${(distanceM / 1000).toFixed(1)} km`
-                    : `${distanceM} m`}{" "}
-                  ke {target.name}
+                  {formatDistanceId(distanceM)} ke {target.name}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 text-zinc-600">
@@ -827,6 +568,18 @@ export default function LiveTripNavigator({
               </button>
             </div>
           )}
+
+          {!alarmEnabled && gpsStatus && (
+            <div className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[10.5px] text-amber-900 leading-snug">
+              {gpsStatus}
+            </div>
+          )}
+
+          <p className="text-[10px] text-zinc-500 leading-relaxed pt-1 border-t border-zinc-100">
+            Aman pindah tab atau <strong>Perkecil</strong> panel — Alarm GPS &amp;
+            Notif HP tetap aktif di latar belakang. Tekan{" "}
+            <strong>Akhiri</strong> untuk mematikan.
+          </p>
         </div>
       </div>
 
@@ -835,7 +588,7 @@ export default function LiveTripNavigator({
         <button
           type="button"
           disabled={safeIdx === 0}
-          onClick={() => setStepIdx((s) => Math.max(0, s - 1))}
+          onClick={prevStep}
           className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#F6F5F1] border border-zinc-200 disabled:opacity-40 text-xs font-bold text-zinc-800 hover:border-zinc-900 transition"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -845,7 +598,7 @@ export default function LiveTripNavigator({
         {target?.stationId && (
           <button
             type="button"
-            onClick={() => onFocusStation(target.stationId!)}
+            onClick={handleFocusOnMap}
             className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-sky-50 border border-sky-200 hover:border-sky-500 text-xs font-bold text-sky-900 transition"
             title="Fokus tujuan langkah ini di peta"
           >
@@ -857,7 +610,7 @@ export default function LiveTripNavigator({
         {safeIdx < totalSteps - 1 ? (
           <button
             type="button"
-            onClick={() => setStepIdx((s) => Math.min(totalSteps - 1, s + 1))}
+            onClick={nextStep}
             className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition"
           >
             Berikutnya
@@ -866,7 +619,7 @@ export default function LiveTripNavigator({
         ) : (
           <button
             type="button"
-            onClick={onClose}
+            onClick={stopTrip}
             className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition"
           >
             <CheckCircle2 className="w-4 h-4" />
