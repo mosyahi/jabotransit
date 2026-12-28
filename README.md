@@ -1,4 +1,4 @@
-# JaboTransit v3.6.0 — Peta & Panduan Transportasi Umum Jabodetabek
+# JaboTransit v3.6.1 — Peta & Panduan Transportasi Umum Jabodetabek
 
 **Live Production:** https://jabotransit.mosyahi.my.id  
 **Showroom Armada 3D (360° Interaktif):** https://jabotransit.mosyahi.my.id/showroom-3d  
@@ -64,7 +64,7 @@
 | **KA Bandara (Railink)** | Manggarai ↔ BNI City ↔ Duri ↔ **Rawa Buaya** ↔ Batu Ceper ↔ Bandara Soekarno-Hatta | Rp 10.000 – Rp 70.000 |
 | **Mikrotrans & Non-BRT** | 98 rute Mikrotrans (`JAK`) + 78 Non-BRT + 13 Royaltrans + 3 Wisata (GTFS Resmi Transjakarta, 7.045 halte) | Mikrotrans **Rp 0 (Gratis — wajib tap kartu)** |
 
-> **Tarif Integrasi JakLingko:** Perpindahan minimal 2 moda dalam ekosistem MRT Jakarta, LRT Jakarta, Transjakarta, Transjabodetabek, atau Mikrotrans dalam 3 jam otomatis dihitung maksimal **Rp 10.000**.
+> **Skema Tarif Baru 2027 (Otomatis WIB — Pergub DKI No. 31/2026):** Mulai **2 Januari 2027**, mesin tarif JaboTransit otomatis menghitung Transjakarta BRT/Non-BRT **maks Rp 5.000 / 3 jam**, Mikrotrans **Rp 2.000 / 3 jam** (gabung TJ total **Rp 5.000**), serta Transjabodetabek & integrasi antarmoda DKI (MRT, LRTJ, TJ, Mikrotrans) **`Rp 2.500 + Rp 250/km` maks Rp 10.000 / 3 jam**. **BisKita Trans Depok** Rp 6.000 (umum) / Rp 4.000 (khusus) mulai **1 Jan 2027**. Promo **Tahun Baru Rp 1** (`31 Des 2026 – 1 Jan 2027`) turut mencakup **KRL & LRT Jabodebek**. 21 golongan masyarakat tetap gratis.
 
 ---
 

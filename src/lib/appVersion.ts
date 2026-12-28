@@ -1,7 +1,7 @@
-export const APP_VERSION = "3.6.0";
-export const APP_VERSION_SHORT = "v3.6";
+export const APP_VERSION = "3.6.1";
+export const APP_VERSION_SHORT = "v3.6.1";
 export const APP_CODENAME =
-  "Update Jaringan 2026 (258 Stasiun · 55 Koridor), Pantauan Banjir Live, Mode Hemat Data & Optimasi PageSpeed Mobile";
+  "Skema Tarif Baru 2027 Otomatis (Pergub DKI 31/2026 & BisKita Depok) + PageSpeed 100/100/100";
 
 export type ChangelogTag =
   | "Perbaikan Jalur"
@@ -24,6 +24,31 @@ export interface ChangelogRelease {
 }
 
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
+  {
+    version: "v3.6.1",
+    date: "Desember 2026",
+    label: "Tarif Jabodetabek 2027 Otomatis (Pergub DKI 31/2026 & BisKita Depok) + PageSpeed Fase 2",
+    summary:
+      "Mesin hitung tarif otomatis mengikuti tanggal WIB untuk transisi tarif 1–2 Januari 2027 (Pergub DKI No. 31/2026, BisKita Trans Depok Rp 6.000, serta Promo Tahun Baru Rp 1 mencakup KRL & LRT Jabodebek), ditambah optimasi PageSpeed Mobile Fase 2 (Accessibility 100, Best Practices 100, SEO 100).",
+    items: [
+      {
+        tag: "Fitur Baru",
+        text: "Transisi tarif otomatis 2 Januari 2027 (Pergub DKI No. 31/2026): Transjakarta BRT/Non-BRT maks Rp 5.000/3 jam (bebas pindah layanan TJ, tanpa promo pagi Rp 2.000), Mikrotrans Rp 2.000/3 jam (gabung TJ total maks Rp 5.000), Transjabodetabek & integrasi antarmoda DKI Rp 2.500 + Rp 250/km maksimal Rp 10.000/3 jam.",
+      },
+      {
+        tag: "Fitur Baru",
+        text: "Tarif regional otomatis BisKita Trans Depok (Rp 6.000 umum / Rp 4.000 pelajar, lansia & disabilitas mulai 1 Jan 2027) serta perluasan Promo Tahun Baru Rp 1 (31 Des 2026 – 1 Jan 2027) mencakup KRL Commuter Line, LRT Jabodebek, MRT, LRT Jakarta, Transjakarta, Transjabodetabek & Mikrotrans.",
+      },
+      {
+        tag: "Cuaca & Info",
+        text: "Banner & rincian perubahan tarif 2027 (termasuk 21 golongan masyarakat gratis & opsi langganan bulanan ~Rp 200rb–400rb) pada tab Info Live, Tarif & Hub, dan FAQ.",
+      },
+      {
+        tag: "Performa & Cache",
+        text: "Optimasi PageSpeed Mobile Fase 2 (penghentian RAF idle mode 2D & hujan, hapus batas zoom viewport, perbaikan kontras WCAG AA): Accessibility 100, Best Practices 100, SEO 100, TBT turun 90% (29.460 ms → 3.030 ms), dan pembaruan cache Service Worker jabotran-shell-v3.6.1.",
+      },
+    ],
+  },
   {
     version: "v3.6.0",
     date: "Desember 2026",

@@ -24,6 +24,7 @@ import {
   Wind,
 } from "lucide-react";
 import { MODE_META, MODE_ORDER } from "@/lib/transitData";
+import { getTariff2027BannerInfo } from "@/lib/farePolicy";
 import { LiveStatusPayload, TransitMode } from "@/lib/types";
 import LiveVisitorBadge from "./LiveVisitorBadge";
 import LiveReportsBoard from "./LiveReportsBoard";
@@ -576,6 +577,33 @@ export default function LiveDashboardPanel({
                 );
               })}
             </div>
+            {(() => {
+              const info2027 = getTariff2027BannerInfo(
+                liveStatus?.updatedAt ? new Date(liveStatus.updatedAt) : null
+              );
+              return (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/75 p-2.5 text-amber-950 space-y-1">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900">
+                      {info2027.badge}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSubTab("update")}
+                      className="text-[10px] font-bold text-amber-900 underline"
+                    >
+                      Rincian →
+                    </button>
+                  </div>
+                  <div className="text-[11.5px] font-extrabold leading-snug">
+                    {info2027.title}
+                  </div>
+                  <p className="text-[10.5px] leading-relaxed text-amber-900/95">
+                    {info2027.summary}
+                  </p>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Hub Transit Crowd Radar (Horizontal Scroll, 1-Tap Focus on Map) */}

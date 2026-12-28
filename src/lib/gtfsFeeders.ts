@@ -226,7 +226,8 @@ function buildFeederMatchFromIndices(
   toIdx: number,
   dFromKm: number,
   dToKm: number,
-  isMorningPromo: boolean
+  isMorningPromo: boolean,
+  isDki2027Fare = false
 ): GtfsFeederMatch {
   const lo = Math.min(fromIdx, toIdx);
   const hi = Math.max(fromIdx, toIdx);
@@ -273,12 +274,19 @@ function buildFeederMatchFromIndices(
   const rideMinutes = estimateSegmentRideMinutes(route.cat, rideKm);
   const estimatedMinutes = walkMin + waitMinutes + rideMinutes;
 
-  const fare =
-    route.cat === "mikrotrans"
-      ? 0
-      : isMorningPromo
+  const fare = isDki2027Fare
+    ? route.cat === "mikrotrans"
       ? 2000
-      : route.fare;
+      : route.cat === "transjabodetabek"
+      ? Math.min(10000, Math.max(5000, Math.round((2500 + rideKm * 250) / 500) * 500))
+      : route.cat === "brt" || route.cat === "non_brt"
+      ? 5000
+      : route.fare
+    : route.cat === "mikrotrans"
+    ? 0
+    : isMorningPromo
+    ? 2000
+    : route.fare;
 
   // Deduplicate consecutive identical stop names for clean display
   const stopNames: string[] = [];
@@ -317,7 +325,8 @@ export function findGtfsFeederMatch(
   toLat: number,
   toLng: number,
   isMorningPromo = false,
-  allowedModes?: Set<TransitMode>
+  allowedModes?: Set<TransitMode>,
+  isDki2027Fare = false
 ): GtfsFeederMatch | null {
   if (!network) return null;
 
@@ -374,7 +383,8 @@ export function findGtfsFeederMatch(
       closestToIdx,
       closestFromKm,
       closestToKm,
-      isMorningPromo
+      isMorningPromo,
+      isDki2027Fare
     );
 
     const score =
@@ -404,7 +414,8 @@ export function findGtfsStationBridges(
   allowedModes: Set<TransitMode>,
   candidateStations: Station[],
   isMorningPromo = false,
-  maxStations = 10
+  maxStations = 10,
+  isDki2027Fare = false
 ): GtfsStationBridge[] {
   if (!network || candidateStations.length === 0) return [];
 
@@ -472,7 +483,8 @@ export function findGtfsStationBridges(
         toIdx,
         dFrom,
         dTo,
-        isMorningPromo
+        isMorningPromo,
+        isDki2027Fare
       );
 
       // Ignore trivial micro-hops where walking directly is already faster
@@ -517,7 +529,8 @@ export function findDirectGtfsMatches(
   toLng: number,
   allowedModes: Set<TransitMode>,
   isMorningPromo = false,
-  limit = 2
+  limit = 2,
+  isDki2027Fare = false
 ): GtfsFeederMatch[] {
   if (!network) return [];
 
@@ -567,7 +580,8 @@ export function findDirectGtfsMatches(
       closestToIdx,
       closestFromKm,
       closestToKm,
-      isMorningPromo
+      isMorningPromo,
+      isDki2027Fare
     );
 
     if (match.rideDistanceKm < 0.7) continue;

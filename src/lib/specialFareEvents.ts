@@ -18,6 +18,20 @@ export const SPECIAL_FARE_ELIGIBLE_MODES: TransitMode[] = [
   "transjabodetabek",
 ];
 
+/**
+ * Year-end 2026 / New Year 2027 Rp 1 promo officially expands to include KRL Commuter Line,
+ * LRT Jabodebek, and Mikrotrans alongside DKI BUMD modes on 31 Dec 2026 – 1 Jan 2027.
+ */
+export const NEW_YEAR_2027_ELIGIBLE_MODES: TransitMode[] = [
+  "krl",
+  "lrt_jabodebek",
+  "mrt",
+  "lrt_jakarta",
+  "transjakarta",
+  "transjabodetabek",
+  "jaklingko",
+];
+
 export interface SpecialFareRule {
   id: string;
   title: string;
@@ -27,18 +41,31 @@ export interface SpecialFareRule {
   dateRangeLabel: string;
   exactDates?: string[];
   annualMonthDays?: string[];
+  eligibleModes?: TransitMode[];
 }
 
 export const SPECIAL_FARE_RULES: SpecialFareRule[] = [
   {
-    id: "nataru-rp1-2026",
-    title: "Tarif Khusus Nataru Rp 1 (Pemprov DKI)",
-    badge: "Tarif Nataru Rp 1",
+    id: "natal-rp1-2026",
+    title: "Tarif Khusus Natal Rp 1 (Pemprov DKI)",
+    badge: "Natal Rp 1",
     detail:
-      "Berlaku Rp 1 untuk Transjakarta, Transjabodetabek, MRT Jakarta & LRT Jakarta. KRL, LRT Jabodebek & KA Bandara berlaku tarif normal.",
+      "Berlaku Rp 1 pada 24–25 Des 2026 untuk Transjakarta, Transjabodetabek, MRT Jakarta & LRT Jakarta. KRL, LRT Jabodebek & KA Bandara berlaku tarif normal.",
     promoFare: 1,
-    dateRangeLabel: "24–25 Des 2026 & 31 Des – 1 Jan 2027",
-    exactDates: ["2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"],
+    dateRangeLabel: "24–25 Des 2026",
+    exactDates: ["2026-12-24", "2026-12-25"],
+    eligibleModes: SPECIAL_FARE_ELIGIBLE_MODES,
+  },
+  {
+    id: "tahun-baru-rp1-2027",
+    title: "Tarif Khusus Tahun Baru Rp 1 (KRL, LRT, MRT & TJ)",
+    badge: "Tahun Baru Rp 1",
+    detail:
+      "Berlaku Rp 1 pada 31 Des 2026 – 1 Jan 2027 untuk KRL Commuter Line, LRT Jabodebek, MRT Jakarta, LRT Jakarta, Transjakarta, Transjabodetabek & Mikrotrans (tidak termasuk KA Bandara, KA Lokal Merak/Walahar, & DAMRI).",
+    promoFare: 1,
+    dateRangeLabel: "31 Des 2026 – 1 Jan 2027",
+    exactDates: ["2026-12-31", "2027-01-01"],
+    eligibleModes: NEW_YEAR_2027_ELIGIBLE_MODES,
   },
   {
     id: "hut-dki-rp1",
@@ -49,6 +76,7 @@ export const SPECIAL_FARE_RULES: SpecialFareRule[] = [
     promoFare: 1,
     dateRangeLabel: "22 Juni",
     annualMonthDays: ["06-22"],
+    eligibleModes: SPECIAL_FARE_ELIGIBLE_MODES,
   },
   {
     id: "hut-ri-rp1",
@@ -59,6 +87,7 @@ export const SPECIAL_FARE_RULES: SpecialFareRule[] = [
     promoFare: 1,
     dateRangeLabel: "17 Agustus",
     annualMonthDays: ["08-17"],
+    eligibleModes: SPECIAL_FARE_ELIGIBLE_MODES,
   },
 ];
 
@@ -81,7 +110,7 @@ function toEventInfo(
     detail: rule.detail,
     promoFare: rule.promoFare,
     dateRangeLabel: rule.dateRangeLabel,
-    eligibleModes: SPECIAL_FARE_ELIGIBLE_MODES,
+    eligibleModes: rule.eligibleModes ?? SPECIAL_FARE_ELIGIBLE_MODES,
     isActiveNow,
   };
 }

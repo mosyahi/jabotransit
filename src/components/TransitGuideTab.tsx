@@ -66,20 +66,51 @@ export default function TransitGuideTab({
         <ArrowRight className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
       </button>
 
-      <div className="rounded-xl bg-white border border-zinc-200 border-l-4 border-l-emerald-700 p-3.5">
-        <div className="flex items-center gap-1.5 font-extrabold text-xs text-zinc-900">
-          <ShieldCheck className="w-4 h-4 text-emerald-700" />
-          Skema Tarif Integrasi JakLingko (Maks Rp 10.000)
+      <div className="rounded-xl bg-white border border-zinc-200 border-l-4 border-l-emerald-700 p-3.5 space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 font-extrabold text-xs text-zinc-900">
+            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+            Skema Tarif Integrasi DKI 2027 (Pergub 31/2026)
+          </div>
+          <span className="text-[9.5px] font-extrabold px-1.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200">
+            Efektif 1–2 Jan 2027
+          </span>
         </div>
-        <p className="text-[11.5px] text-zinc-600 mt-1.5 leading-relaxed">
-          Berpindah minimal 2 moda di ekosistem{" "}
-          <strong className="text-zinc-900">
-            MRT Jakarta, LRT Jakarta (sampai Manggarai), Transjakarta,
-            Transjabodetabek, atau Mikrotrans
-          </strong>{" "}
-          dalam 3 jam memakai Aplikasi atau Kartu JakLingko dibatasi maksimal{" "}
-          <strong className="text-emerald-800">Rp 10.000</strong>.
-        </p>
+        <ul className="text-[11px] text-zinc-600 space-y-1 leading-relaxed list-disc pl-4">
+          <li>
+            <strong className="text-zinc-900">Transjakarta BRT/Non-BRT:</strong>{" "}
+            maks <strong className="text-emerald-800">Rp 5.000 / 3 jam</strong>{" "}
+            (bebas pindah antar-layanan TJ, tanpa promo pagi Rp 2.000).
+          </li>
+          <li>
+            <strong className="text-zinc-900">Mikrotrans (JakLingko):</strong>{" "}
+            <strong className="text-emerald-800">Rp 2.000 / 3 jam</strong>;
+            kombinasi Mikrotrans + Transjakarta total maks{" "}
+            <strong className="text-emerald-800">Rp 5.000</strong>.
+          </li>
+          <li>
+            <strong className="text-zinc-900">
+              Transjabodetabek &amp; Integrasi Antarmoda:
+            </strong>{" "}
+            <strong className="text-emerald-800">
+              Rp 2.500 + Rp 250/km, maks Rp 10.000 / 3 jam
+            </strong>{" "}
+            (MRT, LRT Jakarta, TJ, Mikrotrans). Tarif dasar MRT, LRT Jakarta
+            &amp; KRL tetap.
+          </li>
+          <li>
+            <strong className="text-zinc-900">BisKita Trans Depok:</strong>{" "}
+            <strong className="text-emerald-800">Rp 6.000</strong> umum / Rp
+            4.000 pelajar, lansia &amp; disabilitas (mulai 1 Jan 2027).
+          </li>
+          <li>
+            <strong className="text-zinc-900">21 Golongan Gratis</strong>{" "}
+            (KJP/KJMU, Kartu Pekerja, lansia, disabilitas, pencari kerja aktif,
+            UMKM binaan, pasien rutin, dll) &amp; opsi{" "}
+            <strong className="text-zinc-900">Langganan Bulanan</strong>{" "}
+            (~Rp 200rb 1 moda / ~Rp 400rb multimoda).
+          </li>
+        </ul>
       </div>
 
       <div>

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSpecialFareBannerEvent } from "@/lib/specialFareEvents";
+import { isDki2027FareActive } from "@/lib/farePolicy";
 import { STATIONS } from "@/lib/transitData";
 import {
   LiveFloodPoint,
@@ -83,14 +84,16 @@ function getWibContext(): {
     "0"
   )} WIB`;
 
-  if (hour >= 5 && hour < 7) {
+  const is2027 = isDki2027FareActive(now);
+
+  if (!is2027 && hour >= 5 && hour < 7) {
     return {
       wibTime,
       wibHour: hour,
       servicePeriod: "pagi_promo",
       servicePeriodLabel: "Tarif Pagi Transjakarta Rp 2.000",
       servicePeriodDetail:
-        "Berlaku pukul 05:00–07:00 WIB untuk Transjakarta BRT & Transjabodetabek. Kepadatan KRL arah pusat mulai meningkat.",
+        "Berlaku pukul 05:00–07:00 WIB (s.d. 1 Jan 2027) untuk Transjakarta BRT & Transjabodetabek. Mulai 2 Jan 2027 berlaku tarif integrasi Pergub DKI 31/2026.",
       crowdLevel: "sedang",
       activeTariffHint: "Promo TJ Rp 2.000 · LRT JBD Peak Rp 5–20rb",
       isTjMorningPromo: true,
@@ -105,7 +108,9 @@ function getWibContext(): {
       servicePeriodDetail:
         "Interval MRT (5 mnt), KRL (5–7 mnt), dan LRT Jabodebek (6–8 mnt) dipercepat. Hub Manggarai, Tanah Abang, dan Dukuh Atas padat.",
       crowdLevel: "padat",
-      activeTariffHint: "Peak Hour · LRT JBD maks Rp 20rb · JakLingko maks Rp 10rb",
+      activeTariffHint: is2027
+        ? "Peak Hour · TJ maks Rp 5rb/3j · Integrasi maks Rp 10rb"
+        : "Peak Hour · LRT JBD maks Rp 20rb · JakLingko maks Rp 10rb",
       isTjMorningPromo: false,
     };
   }
@@ -118,7 +123,9 @@ function getWibContext(): {
       servicePeriodDetail:
         "Arus pulang kerja tinggi dari Sudirman, Kuningan, dan SCBD menuju Bogor, Bekasi, Serpong, dan Cibubur.",
       crowdLevel: "padat",
-      activeTariffHint: "Peak Hour · LRT JBD maks Rp 20rb · JakLingko maks Rp 10rb",
+      activeTariffHint: is2027
+        ? "Peak Hour · TJ maks Rp 5rb/3j · Integrasi maks Rp 10rb"
+        : "Peak Hour · LRT JBD maks Rp 20rb · JakLingko maks Rp 10rb",
       isTjMorningPromo: false,
     };
   }
@@ -131,7 +138,9 @@ function getWibContext(): {
       servicePeriodDetail:
         "Koridor utama Transjakarta (1, 2, 3, 5, 7, 8, 9, 10) beroperasi 24 jam. MRT beroperasi hingga 24:00 WIB dan KRL hingga ±23:55 WIB.",
       crowdLevel: "rendah",
-      activeTariffHint: "AMARI Rp 3.500 (24 Jam) · Periksa jam kereta terakhir",
+      activeTariffHint: is2027
+        ? "AMARI maks Rp 5.000/3 jam · Periksa jam kereta terakhir"
+        : "AMARI Rp 3.500 (24 Jam) · Periksa jam kereta terakhir",
       isTjMorningPromo: false,
     };
   }
@@ -140,15 +149,36 @@ function getWibContext(): {
     wibHour: hour,
     servicePeriod: "normal",
     servicePeriodLabel: "Operasional Normal",
-    servicePeriodDetail:
-      "Seluruh 8 moda beroperasi normal dan lengang. Tarif LRT Jabodebek di luar jam sibuk dibatasi maksimal Rp 10.000.",
+    servicePeriodDetail: is2027
+      ? "Seluruh 8 moda beroperasi normal. Tarif Pergub DKI 31/2026 aktif: TJ maks Rp 5rb/3 jam, Mikrotrans Rp 2rb, integrasi antarmoda maks Rp 10rb."
+      : "Seluruh 8 moda beroperasi normal dan lengang. Tarif LRT Jabodebek di luar jam sibuk dibatasi maksimal Rp 10.000.",
     crowdLevel: "rendah",
-    activeTariffHint: "Off-Peak · LRT JBD maks Rp 10rb · JakLingko maks Rp 10rb",
+    activeTariffHint: is2027
+      ? "TJ maks Rp 5rb/3j · Mikrotrans Rp 2rb · Integrasi maks Rp 10rb"
+      : "Off-Peak · LRT JBD maks Rp 10rb · JakLingko maks Rp 10rb",
     isTjMorningPromo: false,
   };
 }
 
 const LATEST_2026_UPDATES: LiveUpdateItem[] = [
+  {
+    id: "tarif-baru-2027",
+    category: "tarif",
+    title: "Penyesuaian Tarif Jabodetabek 1–2 Januari 2027 (Pergub DKI 31/2026)",
+    summary:
+      "Mulai 2 Jan 2027: Transjakarta BRT/Non-BRT maks Rp 5.000/3 jam, Mikrotrans Rp 2.000/3 jam (gabung TJ total Rp 5.000), Transjabodetabek & integrasi antarmoda DKI maks Rp 10.000/3 jam (Rp 2.500 + Rp 250/km). BisKita Trans Depok Rp 6.000 (umum) / Rp 4.000 (khusus) mulai 1 Jan 2027. Tarif dasar MRT, LRT Jakarta & KRL tetap. 21 golongan masyarakat gratis + opsi langganan Rp 200rb–400rb/bulan. Promo Tahun Baru Rp 1 (31 Des 2026 – 1 Jan 2027) mencakup KRL & LRT Jabodebek!",
+    dateLabel: "Efektif 1–2 Jan 2027",
+    affectedModes: [
+      "transjakarta",
+      "transjabodetabek",
+      "jaklingko",
+      "mrt",
+      "lrt_jakarta",
+      "krl",
+      "lrt_jabodebek",
+    ],
+    focusStationId: "mrt-dukuh-atas",
+  },
   {
     id: "krl-merak-walahar",
     category: "baru",

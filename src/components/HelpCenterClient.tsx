@@ -148,8 +148,8 @@ const FAQ_ITEMS = [
     a: "Perhitungan rute menggunakan data resmi jaringan stasiun/halte 2026 (258 stasiun & halte inti — termasuk KRL Merak & Walahar, Transjabodetabek tol B51/P11/S11/B11/B25/T11/T31/D21, feeder BisKita, Tayo, BSD Link & DAMRI — plus 7.045 titik GTFS Transjakarta) dengan jadwal interval jam sibuk/non-sibuk (WIB). Untuk kondisi lapangan aktual seperti kepadatan, hujan, atau pantauan banjir (PetaBencana.id), cek tab Info Live.",
   },
   {
-    q: "Bagaimana cara kerja tarif integrasi JakLingko dan Mikrotrans Rp 0?",
-    a: "Untuk perpindahan antar moda Transjakarta, MRT, dan LRT Jakarta dengan kartu uang elektronik/aplikasi JakLingko dalam batas waktu integrasi, sistem menampilkan estimasi tarif integrasi maksimal Rp 10.000. Angkot Mikrotrans (JAK) bertarif Rp 0 (wajib tap kartu uang elektronik).",
+    q: "Bagaimana cara kerja tarif integrasi JakLingko & perubahan tarif 2027 (Pergub DKI 31/2026)?",
+    a: "Mulai 2 Januari 2027 berlaku Pergub DKI No. 31/2026: Transjakarta BRT/Non-BRT maks Rp 5.000/3 jam (bebas pindah antar-layanan TJ, tanpa tarif pagi Rp 2.000), Mikrotrans Rp 2.000/3 jam (kombinasi Mikrotrans + TJ total maks Rp 5.000), Transjabodetabek & integrasi antarmoda DKI (TJ, MRT, LRT Jakarta) menggunakan skema Rp 2.500 + Rp 250/km maksimal Rp 10.000/3 jam. BisKita Trans Depok resmi berbayar Rp 6.000 umum (Rp 4.000 khusus) mulai 1 Jan 2027. Tarif dasar MRT, LRT Jakarta & KRL tetap, 21 golongan masyarakat tetap gratis, dan JaboTransit otomatis menghitung sesuai tanggal WIB!",
   },
   {
     q: "Kenapa rute Mikrotrans (JAK) kadang muncul di awal atau akhir perjalanan?",

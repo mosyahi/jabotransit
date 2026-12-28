@@ -7,7 +7,7 @@ const PRECACHE_URLS = [
   "/api/notification-badge",
   "/icon.svg",
   "/manifest.webmanifest",
-  "/data/core-road-shapes.json?v=3.6.0",
+  "/data/core-road-shapes.json?v=3.6.1",
 ];
 
 self.addEventListener("install", (event) => {

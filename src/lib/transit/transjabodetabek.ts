@@ -1072,7 +1072,8 @@ export const TRANSJABODETABEK_LINES: TransitLine[] = [
     lastDeparture: "21:00",
     operatingHours: "05:00 – 21:00 WIB",
     description: "Feeder Depok ↔ Cibubur: Stasiun Depok Baru ↔ Jl. Juanda / Pesona Square ↔ LRT Harjamukti",
-    fareNote: "Rp 4.000 flat (tap kartu uang elektronik)",
+    fareNote:
+      "Rp 6.000 umum / Rp 4.000 pelajar-lansia-disabilitas (mulai 1 Jan 2027, wajib e-money)",
     isUpdated2026: true,
     stops: [
       { stationId: "krl-depok-baru", minutesFromPrev: 0 },

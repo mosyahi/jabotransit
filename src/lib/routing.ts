@@ -4,6 +4,12 @@ import {
   isModeEligibleForSpecialFare,
 } from "./specialFareEvents";
 import {
+  computeDki2027DistanceFare,
+  getRegionalLineFarePolicy,
+  isBisKitaDepok2027FareActive,
+  isDki2027FareActive,
+} from "./farePolicy";
+import {
   buildSegmentCoordinates,
   LINE_MAP,
   MODE_META,
@@ -66,9 +72,12 @@ export interface TimeScheduleContext {
   hour: number;
   minute: number;
   totalMinutesOfDay: number;
-  isMorningPromo: boolean; // 05:00 - 06:59 WIB (TJ Rp 2.000)
+  isMorningPromo: boolean; // 05:00 - 06:59 WIB (TJ Rp 2.000, pre-2027 only)
   isPeakHour: boolean; // 06:30 - 09:00 or 16:30 - 19:30
   isNightAmari: boolean; // 22:00 - 04:59 WIB
+  isDki2027Fare: boolean; // Pergub DKI No. 31/2026 effective 2 Jan 2027
+  isBisKitaDepok2027Fare: boolean; // BisKita Trans Depok effective 1 Jan 2027
+  date: Date | null;
   specialFareEvent: SpecialFareEventInfo | null;
 }
 
@@ -90,6 +99,9 @@ export function getTimeScheduleContext(date?: Date | null): TimeScheduleContext 
       isMorningPromo: false,
       isPeakHour: false,
       isNightAmari: false,
+      isDki2027Fare: false,
+      isBisKitaDepok2027Fare: false,
+      date: null,
       specialFareEvent: null,
     };
   }
@@ -100,7 +112,9 @@ export function getTimeScheduleContext(date?: Date | null): TimeScheduleContext 
   const minute = Number(minutePart);
   const totalMinutesOfDay = hour * 60 + minute;
 
-  const isMorningPromo = hour >= 5 && hour < 7;
+  const isDki2027Fare = isDki2027FareActive(date);
+  const isBisKitaDepok2027Fare = isBisKitaDepok2027FareActive(date);
+  const isMorningPromo = !isDki2027Fare && hour >= 5 && hour < 7;
   const isPeakHour =
     (totalMinutesOfDay >= 390 && totalMinutesOfDay <= 540) || // 06:30 - 09:00
     (totalMinutesOfDay >= 990 && totalMinutesOfDay <= 1170); // 16:30 - 19:30
@@ -114,6 +128,9 @@ export function getTimeScheduleContext(date?: Date | null): TimeScheduleContext 
     isMorningPromo,
     isPeakHour,
     isNightAmari,
+    isDki2027Fare,
+    isBisKitaDepok2027Fare,
+    date,
     specialFareEvent,
   };
 }
@@ -179,11 +196,13 @@ function buildGtfsAccessLeg(
   stage: "first_mile" | "last_mile",
   point: LocationPoint,
   station: Station,
-  match: GtfsFeederMatch
+  match: GtfsFeederMatch,
+  ctx?: TimeScheduleContext
 ): AccessLeg {
   const isMikro = match.route.cat === "mikrotrans";
   const isNonBrt = match.route.cat === "non_brt";
   const isTransjabo = match.route.cat === "transjabodetabek";
+  const is2027 = Boolean(ctx?.isDki2027Fare);
   const label = isMikro
     ? `Mikrotrans ${match.route.code}`
     : isNonBrt
@@ -202,7 +221,13 @@ function buildGtfsAccessLeg(
       : [point.lng, point.lat];
 
   const fareText = isMikro
-    ? "Gratis Rp 0 — wajib tap kartu JakLingko/e-Money"
+    ? is2027
+      ? "Rp 2.000 / 3 jam (Pergub DKI 31/2026)"
+      : "Gratis Rp 0 — wajib tap kartu JakLingko/e-Money"
+    : is2027 && isTransjabo
+    ? `Rp ${match.fare.toLocaleString("id-ID")} (maks Rp 10.000 / 3 jam)`
+    : is2027 && (isNonBrt || match.route.cat === "brt")
+    ? "Maks Rp 5.000 / 3 jam (Pergub DKI 31/2026)"
     : match.fare === 2000
     ? "Rp 2.000 (Promo Pagi 05:00–07:00 WIB)"
     : match.route.fareLabel;
@@ -251,7 +276,8 @@ function buildAccessLeg(
             station.lat,
             station.lng,
             ctx.isMorningPromo,
-            allowedModes
+            allowedModes,
+            ctx.isDki2027Fare
           )
         : findGtfsFeederMatch(
             gtfsNetwork,
@@ -260,11 +286,12 @@ function buildAccessLeg(
             point.lat,
             point.lng,
             ctx.isMorningPromo,
-            allowedModes
+            allowedModes,
+            ctx.isDki2027Fare
           );
 
     if (match) {
-      return buildGtfsAccessLeg(stage, point, station, match);
+      return buildGtfsAccessLeg(stage, point, station, match, ctx);
     }
   }
 
@@ -341,6 +368,10 @@ function calculateSingleLegFare(
   leg: RideLeg,
   ctx: TimeScheduleContext
 ): number {
+  const regionalPolicy = getRegionalLineFarePolicy(leg.lineId, ctx.date);
+  if (regionalPolicy) {
+    return regionalPolicy.fare;
+  }
   if (
     ctx.specialFareEvent?.isActiveNow &&
     isModeEligibleForSpecialFare(leg.mode, ctx.specialFareEvent)
@@ -366,10 +397,15 @@ function calculateSingleLegFare(
     case "lrt_jakarta":
       return 5000;
     case "transjakarta":
+      return ctx.isDki2027Fare ? 5000 : ctx.isMorningPromo ? 2000 : 3500;
     case "transjabodetabek":
-      return ctx.isMorningPromo ? 2000 : 3500;
+      return ctx.isDki2027Fare
+        ? computeDki2027DistanceFare(distKm, 5000, 10000)
+        : ctx.isMorningPromo
+        ? 2000
+        : 3500;
     case "jaklingko":
-      return 0;
+      return ctx.isDki2027Fare ? 2000 : 0;
     case "ka_bandara": {
       const touchesAirport =
         leg.fromStationId === "kab-soetta" || leg.toStationId === "kab-soetta";
@@ -393,25 +429,37 @@ function calculateRouteFare(
   let krlAccumulatedKm = 0;
   let krlActive = false;
   let tjPaid = false;
+  let tjPaidAmount = 0;
+  let mikroPaid = false;
   let lrtJbdAccumulatedKm = 0;
   let lrtJbdActive = false;
 
   const modeTotals: Partial<Record<TransitMode, number>> = {};
+  let nonIntegratedRegionalTotal = 0;
+  let integratedDistanceKm = 0;
+  const integratedBuckets = new Set<string>();
   const items: FareBreakdownItem[] = [];
   let appliedSpecialFare = false;
 
   const flushKrl = () => {
     if (!krlActive) return;
-    const fare =
-      krlAccumulatedKm <= 25
-        ? 3000
-        : 3000 + Math.ceil((krlAccumulatedKm - 25) / 10) * 1000;
+    const hasSpecialKrl =
+      Boolean(ctx.specialFareEvent?.isActiveNow) &&
+      isModeEligibleForSpecialFare("krl", ctx.specialFareEvent);
+    const fare = hasSpecialKrl
+      ? ctx.specialFareEvent!.promoFare
+      : krlAccumulatedKm <= 25
+      ? 3000
+      : 3000 + Math.ceil((krlAccumulatedKm - 25) / 10) * 1000;
+    if (hasSpecialKrl) appliedSpecialFare = true;
     modeTotals.krl = (modeTotals.krl ?? 0) + fare;
     items.push({
       mode: "krl",
       label: `KRL Commuter Line (${krlAccumulatedKm.toFixed(1)} km)`,
       amount: fare,
-      note: "Transit antar lin KRL di dalam stasiun tanpa biaya tambahan",
+      note: hasSpecialKrl
+        ? `Tarif Khusus Rp 1 aktif — ${ctx.specialFareEvent!.title}`
+        : "Transit antar lin KRL di dalam stasiun tanpa biaya tambahan",
     });
     krlAccumulatedKm = 0;
     krlActive = false;
@@ -419,18 +467,26 @@ function calculateRouteFare(
 
   const flushLrtJbd = () => {
     if (!lrtJbdActive) return;
+    const hasSpecialLrtJbd =
+      Boolean(ctx.specialFareEvent?.isActiveNow) &&
+      isModeEligibleForSpecialFare("lrt_jabodebek", ctx.specialFareEvent);
     const maxCap = ctx.isPeakHour ? 20000 : 10000;
     const raw =
       lrtJbdAccumulatedKm <= 1
         ? 5000
         : 5000 + Math.round((lrtJbdAccumulatedKm - 1) * 700);
-    const fare = Math.min(maxCap, Math.max(5000, Math.ceil(raw / 500) * 500));
+    const fare = hasSpecialLrtJbd
+      ? ctx.specialFareEvent!.promoFare
+      : Math.min(maxCap, Math.max(5000, Math.ceil(raw / 500) * 500));
+    if (hasSpecialLrtJbd) appliedSpecialFare = true;
     modeTotals.lrt_jabodebek = (modeTotals.lrt_jabodebek ?? 0) + fare;
     items.push({
       mode: "lrt_jabodebek",
       label: `LRT Jabodebek (${lrtJbdAccumulatedKm.toFixed(1)} km)`,
       amount: fare,
-      note: ctx.isPeakHour
+      note: hasSpecialLrtJbd
+        ? `Tarif Khusus Rp 1 aktif — ${ctx.specialFareEvent!.title}`
+        : ctx.isPeakHour
         ? "Tarif jam sibuk (maks Rp 20.000)"
         : "Tarif luar jam sibuk (maks Rp 10.000)",
     });
@@ -439,14 +495,32 @@ function calculateRouteFare(
   };
 
   for (const leg of rideLegs) {
+    const regionalPolicy = getRegionalLineFarePolicy(leg.lineId, ctx.date);
+    if (regionalPolicy) {
+      flushKrl();
+      flushLrtJbd();
+      tjPaid = false;
+      tjPaidAmount = 0;
+      leg.fare = regionalPolicy.fare;
+      nonIntegratedRegionalTotal += regionalPolicy.fare;
+      items.push({
+        mode: leg.mode,
+        label: regionalPolicy.label,
+        amount: regionalPolicy.fare,
+        note: regionalPolicy.note,
+      });
+      continue;
+    }
+
     if (leg.lineId === "krl-merak" || leg.lineId === "krl-walahar") {
       // KA Lokal Merak / Walahar: separate flat ticket via Access by KAI (NOT merged into KRL KMT distance fare)
       flushKrl();
       flushLrtJbd();
       tjPaid = false;
+      tjPaidAmount = 0;
       const localFare = leg.lineId === "krl-merak" ? 3000 : 4000;
       leg.fare = localFare;
-      modeTotals.krl = (modeTotals.krl ?? 0) + localFare;
+      nonIntegratedRegionalTotal += localFare;
       items.push({
         mode: "krl",
         label:
@@ -459,44 +533,152 @@ function calculateRouteFare(
     } else if (leg.mode === "krl") {
       flushLrtJbd();
       tjPaid = false;
+      tjPaidAmount = 0;
       krlActive = true;
       krlAccumulatedKm += leg.distanceKm;
       leg.fare = calculateSingleLegFare(leg, ctx);
     } else if (leg.mode === "lrt_jabodebek") {
       flushKrl();
       tjPaid = false;
+      tjPaidAmount = 0;
       lrtJbdActive = true;
       lrtJbdAccumulatedKm += leg.distanceKm;
       leg.fare = calculateSingleLegFare(leg, ctx);
+    } else if (leg.mode === "jaklingko") {
+      flushKrl();
+      flushLrtJbd();
+      integratedBuckets.add("jaklingko");
+      integratedDistanceKm += leg.distanceKm;
+      const hasSpecialMikro =
+        Boolean(ctx.specialFareEvent?.isActiveNow) &&
+        isModeEligibleForSpecialFare("jaklingko", ctx.specialFareEvent);
+      if (hasSpecialMikro) {
+        appliedSpecialFare = true;
+        const promoF = ctx.specialFareEvent!.promoFare;
+        leg.fare = mikroPaid ? 0 : promoF;
+        if (!mikroPaid) {
+          modeTotals.jaklingko = (modeTotals.jaklingko ?? 0) + promoF;
+          items.push({
+            mode: "jaklingko",
+            label: `${MODE_META.jaklingko.label} (${leg.distanceKm.toFixed(1)} km)`,
+            amount: promoF,
+            note: `Tarif Khusus Rp 1 aktif — ${ctx.specialFareEvent!.title}`,
+          });
+          mikroPaid = true;
+        }
+      } else if (!ctx.isDki2027Fare) {
+        leg.fare = 0;
+        if (!mikroPaid) {
+          modeTotals.jaklingko = (modeTotals.jaklingko ?? 0) + 0;
+          items.push({
+            mode: "jaklingko",
+            label: `${MODE_META.jaklingko.label} (${leg.distanceKm.toFixed(1)} km)`,
+            amount: 0,
+            note: "Gratis s.d. 1 Jan 2027 (wajib tap kartu) · Mulai 2 Jan 2027 Rp 2.000/3 jam",
+          });
+          mikroPaid = true;
+        }
+      } else {
+        // Pergub DKI 31/2026: Mikrotrans Rp 2.000 / 3 jam; combined w/ TJ capped at Rp 5.000
+        if (!mikroPaid && !tjPaid) {
+          modeTotals.jaklingko = (modeTotals.jaklingko ?? 0) + 2000;
+          leg.fare = 2000;
+          items.push({
+            mode: "jaklingko",
+            label: `${MODE_META.jaklingko.label} (3 jam)`,
+            amount: 2000,
+            note: "Tarif 2027 (Pergub DKI 31/2026): pindah ke Transjakarta cukup +Rp 3.000",
+          });
+          mikroPaid = true;
+        } else {
+          leg.fare = 0;
+          mikroPaid = true;
+        }
+      }
     } else if (
       leg.mode === "transjakarta" ||
       leg.mode === "transjabodetabek"
     ) {
       flushKrl();
       flushLrtJbd();
-      if (!tjPaid) {
-        const hasSpecialTj =
-          ctx.specialFareEvent?.isActiveNow &&
-          isModeEligibleForSpecialFare(leg.mode, ctx.specialFareEvent);
-        const tjFare = hasSpecialTj
-          ? ctx.specialFareEvent!.promoFare
-          : ctx.isMorningPromo
-          ? 2000
-          : 3500;
-        if (hasSpecialTj) appliedSpecialFare = true;
+      integratedBuckets.add(
+        leg.mode === "transjabodetabek" ? "transjakarta" : leg.mode
+      );
+      integratedDistanceKm += leg.distanceKm;
+
+      const hasSpecialTj =
+        Boolean(ctx.specialFareEvent?.isActiveNow) &&
+        isModeEligibleForSpecialFare(leg.mode, ctx.specialFareEvent);
+
+      if (hasSpecialTj) {
+        if (!tjPaid) {
+          const promoF = ctx.specialFareEvent!.promoFare;
+          appliedSpecialFare = true;
+          modeTotals[leg.mode] = (modeTotals[leg.mode] ?? 0) + promoF;
+          leg.fare = promoF;
+          items.push({
+            mode: leg.mode,
+            label: `${MODE_META[leg.mode].label} (flat)`,
+            amount: promoF,
+            note: `Tarif Khusus Rp 1 aktif — ${ctx.specialFareEvent!.title}`,
+          });
+          tjPaid = true;
+          tjPaidAmount = promoF;
+        } else {
+          leg.fare = 0;
+        }
+      } else if (ctx.isDki2027Fare) {
+        const targetTjFare =
+          leg.mode === "transjabodetabek"
+            ? computeDki2027DistanceFare(leg.distanceKm, 5000, 10000)
+            : 5000;
+        if (!tjPaid) {
+          const mikroOffset =
+            leg.mode === "transjakarta" && mikroPaid ? 2000 : 0;
+          const charge = Math.max(0, targetTjFare - mikroOffset);
+          modeTotals[leg.mode] = (modeTotals[leg.mode] ?? 0) + charge;
+          leg.fare = charge;
+          items.push({
+            mode: leg.mode,
+            label:
+              leg.mode === "transjabodetabek"
+                ? `${MODE_META[leg.mode].label} (${leg.distanceKm.toFixed(1)} km)`
+                : `${MODE_META[leg.mode].label} (3 jam)`,
+            amount: charge,
+            note:
+              leg.mode === "transjabodetabek"
+                ? "Tarif 2027 (Pergub DKI 31/2026): maks Rp 10.000/3 jam termasuk integrasi"
+                : mikroOffset > 0
+                ? "Selisih integrasi intramoda Mikrotrans + TJ (total maks Rp 5.000/3 jam)"
+                : "Tarif 2027 (Pergub DKI 31/2026): bebas pindah BRT/Non-BRT 3 jam",
+          });
+          tjPaid = true;
+          tjPaidAmount = targetTjFare;
+        } else if (
+          leg.mode === "transjabodetabek" &&
+          targetTjFare > tjPaidAmount
+        ) {
+          const diff = targetTjFare - tjPaidAmount;
+          modeTotals[leg.mode] = (modeTotals[leg.mode] ?? 0) + diff;
+          leg.fare = diff;
+          tjPaidAmount = targetTjFare;
+        } else {
+          leg.fare = 0;
+        }
+      } else if (!tjPaid) {
+        const tjFare = ctx.isMorningPromo ? 2000 : 3500;
         modeTotals[leg.mode] = (modeTotals[leg.mode] ?? 0) + tjFare;
         leg.fare = tjFare;
         items.push({
           mode: leg.mode,
           label: `${MODE_META[leg.mode].label} (flat)`,
           amount: tjFare,
-          note: hasSpecialTj
-            ? `Tarif Khusus Rp 1 aktif — ${ctx.specialFareEvent!.title}`
-            : ctx.isMorningPromo
+          note: ctx.isMorningPromo
             ? "Tarif Promo Pagi aktif (05:00–07:00 WIB)"
-            : "Rp 2.000 jika tap pukul 05:00–07:00 WIB",
+            : "Rp 2.000 jika tap pukul 05:00–07:00 WIB (s.d. 1 Jan 2027)",
         });
         tjPaid = true;
+        tjPaidAmount = tjFare;
       } else {
         leg.fare = 0;
       }
@@ -504,8 +686,13 @@ function calculateRouteFare(
       flushKrl();
       flushLrtJbd();
       tjPaid = false;
+      tjPaidAmount = 0;
+      if (MODE_META[leg.mode].jaklingkoIntegrated) {
+        integratedBuckets.add(leg.mode);
+        integratedDistanceKm += leg.distanceKm;
+      }
       const hasSpecialMode =
-        ctx.specialFareEvent?.isActiveNow &&
+        Boolean(ctx.specialFareEvent?.isActiveNow) &&
         isModeEligibleForSpecialFare(leg.mode, ctx.specialFareEvent);
       const f = calculateSingleLegFare(leg, ctx);
       if (hasSpecialMode) appliedSpecialFare = true;
@@ -517,8 +704,6 @@ function calculateRouteFare(
         amount: f,
         note: hasSpecialMode
           ? `Tarif Khusus Rp 1 aktif — ${ctx.specialFareEvent!.title}`
-          : leg.mode === "jaklingko"
-          ? "Gratis (wajib tap kartu)"
           : undefined,
       });
     }
@@ -527,51 +712,67 @@ function calculateRouteFare(
   flushLrtJbd();
 
   let accessEstimatedTotal = 0;
+  let gtfsIntegratedAccessTotal = 0;
   for (const acc of accessLegs) {
     if (acc.estimatedFare > 0) {
+      const isGtfsMikro =
+        acc.transportType === "gtfs_feeder" &&
+        acc.transportLabel.toLowerCase().includes("mikrotrans");
       const hasSpecialFeeder =
         acc.transportType === "gtfs_feeder" &&
         Boolean(ctx.specialFareEvent?.isActiveNow) &&
-        isModeEligibleForSpecialFare("transjakarta", ctx.specialFareEvent);
-      const effectiveAccFare = hasSpecialFeeder
+        isModeEligibleForSpecialFare(
+          isGtfsMikro ? "jaklingko" : "transjakarta",
+          ctx.specialFareEvent
+        );
+      let effectiveAccFare = hasSpecialFeeder
         ? ctx.specialFareEvent!.promoFare
         : acc.estimatedFare;
       if (hasSpecialFeeder) appliedSpecialFare = true;
-      accessEstimatedTotal += effectiveAccFare;
-      items.push({
-        mode: "access",
-        label: `${acc.transportLabel} (${
-          acc.stage === "first_mile" ? "Akses Awal" : "Akses Akhir"
-        }, ${acc.distanceKm.toFixed(1)} km)`,
-        amount: effectiveAccFare,
-        note:
-          acc.transportType === "gtfs_feeder"
-            ? hasSpecialFeeder
-              ? "Tarif Khusus Rp 1 aktif (Transjakarta)"
-              : ctx.isMorningPromo
-              ? "Tarif Promo Pagi Transjakarta (05:00–07:00 WIB)"
-              : "Tarif resmi bus Transjakarta Non-BRT / Feeder"
-            : "Estimasi fleksibel; bisa lebih hemat jika naik angkot lokal",
-      });
+
+      if (acc.transportType === "gtfs_feeder") {
+        // Avoid double charging when combined with DKI Transjakarta/Mikrotrans legs in 2027
+        if (ctx.isDki2027Fare && isGtfsMikro && (mikroPaid || tjPaid)) {
+          effectiveAccFare = 0;
+        } else if (ctx.isDki2027Fare && !isGtfsMikro && tjPaid) {
+          effectiveAccFare = 0;
+        } else {
+          integratedBuckets.add(isGtfsMikro ? "jaklingko" : "transjakarta");
+          integratedDistanceKm += acc.distanceKm;
+          gtfsIntegratedAccessTotal += effectiveAccFare;
+        }
+        if (isGtfsMikro) mikroPaid = true;
+      }
+
+      if (effectiveAccFare > 0) {
+        if (acc.transportType !== "gtfs_feeder") {
+          accessEstimatedTotal += effectiveAccFare;
+        }
+        items.push({
+          mode: "access",
+          label: `${acc.transportLabel} (${
+            acc.stage === "first_mile" ? "Akses Awal" : "Akses Akhir"
+          }, ${acc.distanceKm.toFixed(1)} km)`,
+          amount: effectiveAccFare,
+          note:
+            acc.transportType === "gtfs_feeder"
+              ? hasSpecialFeeder
+                ? "Tarif Khusus Rp 1 aktif"
+                : ctx.isDki2027Fare
+                ? isGtfsMikro
+                  ? "Tarif Mikrotrans 2027 (Pergub DKI 31/2026)"
+                  : "Tarif bus Transjakarta 2027 (Pergub DKI 31/2026)"
+                : ctx.isMorningPromo
+                ? "Tarif Promo Pagi Transjakarta (05:00–07:00 WIB)"
+                : "Tarif resmi bus Transjakarta Non-BRT / Feeder"
+              : "Estimasi fleksibel; bisa lebih hemat jika naik angkot lokal",
+        });
+      }
     }
   }
 
-  const transitNormalTotal = Object.values(modeTotals).reduce(
-    (sum, v) => sum + (v ?? 0),
-    0
-  );
-
-  const integratedBuckets = new Set<string>();
-  for (const leg of rideLegs) {
-    if (MODE_META[leg.mode].jaklingkoIntegrated) {
-      const bucket =
-        leg.mode === "transjabodetabek" ? "transjakarta" : leg.mode;
-      integratedBuckets.add(bucket);
-    }
-  }
-
-  let integratedSubtotal = 0;
-  let nonIntegratedSubtotal = 0;
+  let integratedSubtotal = gtfsIntegratedAccessTotal;
+  let nonIntegratedSubtotal = nonIntegratedRegionalTotal;
   for (const [m, amount] of Object.entries(modeTotals) as [
     TransitMode,
     number
@@ -583,14 +784,56 @@ function calculateRouteFare(
     }
   }
 
-  const eligibleForCap =
-    integratedBuckets.size >= 2 && integratedSubtotal > 10000;
-  const finalIntegrated = eligibleForCap ? 10000 : integratedSubtotal;
-  const transitFinalTotal = finalIntegrated + nonIntegratedSubtotal;
-  const integrationSavings = Math.max(0, transitNormalTotal - transitFinalTotal);
+  const transitNormalTotal =
+    integratedSubtotal + nonIntegratedSubtotal - gtfsIntegratedAccessTotal;
 
-  const normalTotal = transitNormalTotal + accessEstimatedTotal;
-  const finalTotal = transitFinalTotal + accessEstimatedTotal;
+  // Apply 2027 Pergub DKI No. 31/2026 or 2026 JakLingko cap
+  const onlyTjAndMikro =
+    integratedBuckets.size > 0 &&
+    Array.from(integratedBuckets).every(
+      (b) => b === "transjakarta" || b === "jaklingko"
+    );
+
+  let finalIntegrated = integratedSubtotal;
+  let eligibleForCap = false;
+  let integrationNote: string | undefined;
+
+  if (ctx.isDki2027Fare && !appliedSpecialFare) {
+    if (onlyTjAndMikro && integratedBuckets.size >= 2 && integratedSubtotal > 5000) {
+      finalIntegrated = 5000;
+      eligibleForCap = true;
+      integrationNote =
+        "Intramoda Transjakarta + Mikrotrans maks Rp 5.000 / 3 jam (Pergub DKI 31/2026).";
+    } else if (integratedBuckets.size >= 2) {
+      const cap = computeDki2027DistanceFare(integratedDistanceKm, 2500, 10000);
+      if (integratedSubtotal > cap) {
+        finalIntegrated = cap;
+        eligibleForCap = true;
+        integrationNote = `Berlaku Tarif Integrasi DKI 2027 (Pergub 31/2026: Rp 2.500 + Rp 250/km, maks Rp 10.000 / 3 jam).`;
+      } else {
+        integrationNote =
+          "Kombinasi moda berada dalam jaringan integrasi DKI 2027 (maks Rp 10.000 / 3 jam).";
+      }
+    }
+  } else {
+    eligibleForCap =
+      integratedBuckets.size >= 2 && integratedSubtotal > 10000;
+    finalIntegrated = eligibleForCap ? 10000 : integratedSubtotal;
+    integrationNote = eligibleForCap
+      ? "Berlaku Tarif Integrasi JakLingko (maks Rp 10.000 untuk kombinasi MRT + LRT Jakarta + Transjakarta dalam 3 jam)."
+      : integratedBuckets.size >= 2
+      ? "Kombinasi moda berada dalam jaringan integrasi JakLingko."
+      : undefined;
+  }
+
+  const transitFinalTotal =
+    finalIntegrated - gtfsIntegratedAccessTotal + nonIntegratedSubtotal;
+  const effectiveAccessTotal =
+    accessEstimatedTotal + gtfsIntegratedAccessTotal;
+  const integrationSavings = Math.max(0, integratedSubtotal - finalIntegrated);
+
+  const normalTotal = transitNormalTotal + effectiveAccessTotal;
+  const finalTotal = finalIntegrated + nonIntegratedSubtotal + accessEstimatedTotal;
 
   const modesSet = new Set(rideLegs.map((l) => l.mode));
   const hasLocalRail = rideLegs.some(
@@ -607,7 +850,7 @@ function calculateRouteFare(
   }
   if (eligibleForCap) {
     cardsRecommended.push(
-      "Aplikasi / Kartu JakLingko (syarat tarif maks Rp 10.000)"
+      "Aplikasi / Kartu JakLingko (syarat tarif integrasi maks Rp 10.000)"
     );
   }
   if (
@@ -631,7 +874,7 @@ function calculateRouteFare(
   return {
     transitNormalTotal,
     transitFinalTotal,
-    accessEstimatedTotal,
+    accessEstimatedTotal: effectiveAccessTotal,
     normalTotal,
     finalTotal,
     roundTripTotal: finalTotal * 2,
@@ -639,11 +882,7 @@ function calculateRouteFare(
     estimatedTaxiComparison,
     isJaklingkoIntegrated: eligibleForCap,
     integrationSavings,
-    integrationNote: eligibleForCap
-      ? "Berlaku Tarif Integrasi JakLingko (maks Rp 10.000 untuk kombinasi MRT + LRT Jakarta + Transjakarta dalam 3 jam)."
-      : integratedBuckets.size >= 2
-      ? "Kombinasi moda berada dalam jaringan integrasi JakLingko."
-      : undefined,
+    integrationNote,
     specialFareEvent: appliedSpecialFare ? ctx.specialFareEvent : null,
     items,
     cardsRecommended,
@@ -898,12 +1137,13 @@ function buildGraph(
         allowedModes,
         operatingCoreStations,
         ctx.isMorningPromo,
-        10
+        10,
+        ctx.isDki2027Fare
       );
       for (const bridge of bridges) {
         if (connectedOriginStations.has(bridge.station.id)) continue;
         connectedOriginStations.add(bridge.station.id);
-        const acc = buildGtfsAccessLeg("first_mile", origin, bridge.station, bridge);
+        const acc = buildGtfsAccessLeg("first_mile", origin, bridge.station, bridge, ctx);
         const accessCost =
           acc.minutes * (priority === "cheapest" ? 0.55 : 1.05) +
           (priority === "cheapest" ? acc.estimatedFare / 500 : 0);
@@ -975,12 +1215,13 @@ function buildGraph(
         allowedModes,
         operatingCoreStations,
         ctx.isMorningPromo,
-        10
+        10,
+        ctx.isDki2027Fare
       );
       for (const bridge of bridges) {
         if (connectedDestStations.has(bridge.station.id)) continue;
         connectedDestStations.add(bridge.station.id);
-        const acc = buildGtfsAccessLeg("last_mile", dest, bridge.station, bridge);
+        const acc = buildGtfsAccessLeg("last_mile", dest, bridge.station, bridge, ctx);
         const accessCost =
           acc.minutes * (priority === "cheapest" ? 0.55 : 1.05) +
           (priority === "cheapest" ? acc.estimatedFare / 500 : 0);
@@ -1480,7 +1721,8 @@ export function findFlexibleTransitRoutes(
       dest.lng,
       modeSet,
       ctx.isMorningPromo,
-      2
+      2,
+      ctx.isDki2027Fare
     );
     for (const dm of directMatches) {
       const directOpt = buildDirectGtfsRouteOption(
